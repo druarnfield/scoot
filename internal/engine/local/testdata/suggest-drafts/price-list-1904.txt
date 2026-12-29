@@ -1,0 +1,41 @@
+scoot suggest price-list-1904.xlsx
+
+RIGHT: its preview is the expected table: 5 rows, every column
+
+---- The declaration the tests hold (price_list, messy_workbooks_test.go), which gives price-list-1904.price-list.expected.csv: 5 rows
+excel:
+  excel_table: PriceList
+  every_row_has: [sku, description]
+columns:
+  sku: nvarchar(10)
+  description: nvarchar(60)
+  price: float
+  effective_from: date
+
+---- The draft
+# A draft by scoot suggest from price-list-1904.xlsx, sheet "Price list".
+# Every line is a guess, made once: check it against the preview below.
+# Other sheets look like tables too: Rates. For one of those, give --sheet.
+source:
+files: price-list-1904.xlsx
+format: excel
+excel:
+  excel_table: PriceList
+  every_row_has: [sku]  # filled on every row of data in this file
+columns:
+  sku: nvarchar(10)
+  description: nvarchar(30)
+  price: float
+  effective_from: date
+target:
+strategy:
+
+---- The draft's preview: what a pipeline run would read through it
+Sheet "Price list", within A3:D9: 5 rows of data read. Header: rows 3 to 3. Ended by: sheet, after row 9.
+Rows dropped: blank 0, repeated_header 0, totals_row 1.
+  ROW  sku       description         price    effective_from
+  4    "TW-500"  "Twine, 500 m"      "5.3"    "2026-07-01"
+  5    "HS-001"  "Hessian sack"      "2.95"   "2026-07-01"
+  6    "GP-010"  "Galvanised pail"   "12.49"  "2026-09-14"
+  7    "RP-012"  "Rope, 12 mm"       "46.5"   "2025-02-28"
+  8    "TT-LIN"  "Tea towel, linen"  "5.95"   "2024-02-29"

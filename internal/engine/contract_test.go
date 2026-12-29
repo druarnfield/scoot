@@ -25,7 +25,7 @@ var codeSets = map[string][]string{
 	"ErrorCode": {
 		"invalid_project", "no_project", "unknown_environment", "selector_matches_nothing", "empty_selection",
 		"engine_version_mismatch", "missing_env_var", "environment_unreachable",
-		"state_schema_newer", "state_schema_older", "state_unwritable", "unknown_run", "unknown_pipeline", "preview_refused", "reread_refused", "sweep_refused",
+		"state_schema_newer", "state_schema_older", "state_unwritable", "unknown_run", "unknown_pipeline", "preview_refused", "suggest_refused", "reread_refused", "sweep_refused",
 		"files_refused", "target_lock_held", "source_unreachable", "internal",
 	},
 	"PipelineErrorCode": {

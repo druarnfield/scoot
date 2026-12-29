@@ -18,7 +18,9 @@ import (
 //
 // A Parquet file's preview is of its columns: its footer against the
 // declaration. A CSV file's is of its header and its records, each beside
-// what it became. What a file's name gives is the same for each.
+// what it became. A workbook's is of its sheets, row by row, with what became
+// of each row; one whose pipeline declares no columns yet shows its cells as
+// they are stored. What a file's name gives is the same for each.
 
 // PreviewRefused is the error of a preview that cannot be made, in words
 // for whoever asked for it.
@@ -44,12 +46,19 @@ type FilePreview struct {
 	// for one that could not be read to its end. Its values are in the order
 	// of the columns of the data.
 	Records *extract.FileRecords
+	// Sheets are a workbook's sheets, row by row; nil for any other format.
+	// Undeclared says the pipeline declares no columns yet, and the rows
+	// are the sheets' cells as stored.
+	Sheets     []fileSheet
+	Undeclared bool
 	// Compared is the whole file set compared; nil unless it was asked for.
 	Compared *extract.FilesCompared
 	// Problems are what a run would fail on, as far as the file and the
 	// names of the matching files show.
 	Problems []string
 }
+
+type fileSheet = extract.FileSheet
 
 // NotLoadedColumn is a column of the file the pipeline does not load: its
 // name as the file writes it, its place from 1, and the type the file states,
@@ -85,60 +94,39 @@ type PreviewColumn struct {
 // PreviewFile previews one data file of a pipeline that reads them: the one
 // named, or with no name the newest that matches. With all it compares the
 // whole file set too. most is how many records are shown of a file read as
-// records, or negative for every one. The error is a
+// records, or negative for every one, and last how many of the last rows of
+// data of each sheet of a workbook are shown too. The error is a
 // *PreviewRefused, or that of a file that could not be read.
-func PreviewFile(ctx context.Context, conn *extract.Connection, p *project.Pipeline, named string, all bool, most int) (FilePreview, error) {
+func PreviewFile(ctx context.Context, conn *extract.Connection, p *project.Pipeline, named string, all bool, most, last int) (FilePreview, error) {
 	if !p.ReadsFiles() {
 		return FilePreview{}, refused("the pipeline %s reads no data file: preview shows what a pipeline would read from one", p.Name)
 	}
 	switch {
-	case p.File.Format != project.FormatParquet && p.File.Format != project.FormatCSV:
-		return FilePreview{}, refused("preview is not yet built for the format %s: it shows a CSV file's records and a Parquet file's columns", p.File.Format)
+	case p.File.Format != project.FormatParquet && p.File.Format != project.FormatCSV && p.File.Format != project.FormatExcel:
+		return FilePreview{}, refused("preview is not yet built for the format %s: it shows a CSV file's records, a workbook's rows and a Parquet file's columns", p.File.Format)
 	case p.File.Format == project.FormatCSV && all:
 		return FilePreview{}, refused("only Parquet files are compared with each other: each CSV file is matched to the pipeline's columns by its own header, so name the one to preview")
+	case p.File.Format == project.FormatExcel && all:
+		return FilePreview{}, refused("only Parquet files are compared with each other: each workbook's sheet table is found by its own header, so name the one to preview")
 	}
-	query, err := conn.Open(ctx, queryOf(p), extract.Options{Once: true})
-	if err != nil {
-		return FilePreview{}, refused("the data files %s could not be listed on the source %s: %v", p.File.Files, p.File.Source, err)
-	}
-	defer query.Close()
-	listing := query.Files()
-	if listing == nil {
-		return FilePreview{}, refused("the source %s lists no data file", p.File.Source)
-	}
-	misnamed := plan.NameProblems(p.File.Source, *filesOf(p, listing))
-	switch {
-	case len(listing.FileSet) == 0 && len(misnamed) > 0:
-		return FilePreview{}, refused("%s", strings.Join(misnamed, "; "))
-	case len(listing.FileSet) == 0:
-		return FilePreview{}, refused("no data file matches %s on the source %s, so there is none to preview", p.File.Files, p.File.Source)
-	}
-	out := FilePreview{Matched: listing.Matched, Problems: misnamed}
-	// The newest by its modified time, and of two as new the later name.
-	shown := listing.FileSet[0]
-	for _, file := range listing.FileSet {
-		if named == "" && !file.Modified.Before(shown.Modified) {
-			shown = file
-		}
-		if named != "" && file.Name == named {
-			shown = file
-		}
-	}
-	if named != "" && shown.Name != named {
-		return FilePreview{}, refused("%s is not a data file that matches %s on the source %s: give a name as scoot lists it under the root, such as %s",
-			named, p.File.Files, p.File.Source, listing.FileSet[0].Name)
-	}
-	out.File = shown.Name
-	fromName, err := query.NameColumns(shown.Name)
+	query, out, fromName, err := pickFile(ctx, conn, p, named, "preview")
 	if err != nil {
 		return FilePreview{}, err
 	}
+	defer query.Close()
 	if p.File.Format == project.FormatCSV {
-		records, err := query.FileRecords(ctx, shown.Name, most)
+		records, err := query.FileRecords(ctx, out.File, most)
 		if err != nil {
 			return FilePreview{}, err
 		}
 		out.asRecords(p, records)
+		out.fileColumns(p, fromName)
+		return out, nil
+	}
+	if p.File.Format == project.FormatExcel {
+		if err := out.asSheets(ctx, p, query, out.File, most, last); err != nil {
+			return FilePreview{}, err
+		}
 		out.fileColumns(p, fromName)
 		return out, nil
 	}
@@ -153,6 +141,7 @@ func PreviewFile(ctx context.Context, conn *extract.Connection, p *project.Pipel
 	out.against(p, footer)
 	out.fileColumns(p, fromName)
 	if all {
+		listing := query.Files()
 		names := make([]string, len(listing.FileSet))
 		for i, file := range listing.FileSet {
 			names[i] = file.Name
@@ -164,6 +153,56 @@ func PreviewFile(ctx context.Context, conn *extract.Connection, p *project.Pipel
 		out.Compared = &compared
 	}
 	return out, nil
+}
+
+// pickFile lists a pipeline's data files and picks the one to show: the one
+// named, or with no name the newest that matches. It gives the opened query,
+// which its caller closes, the preview as far as the listing fills it, and
+// what the file's name gives the pipeline's file columns. to says what is
+// done with the file, for the refusal of a pattern that matches none.
+func pickFile(ctx context.Context, conn *extract.Connection, p *project.Pipeline, named, to string) (*extract.SourceQuery, FilePreview, []extract.NameColumn, error) {
+	query, err := conn.Open(ctx, queryOf(p), extract.Options{Once: true})
+	if err != nil {
+		return nil, FilePreview{}, nil, refused("the data files %s could not be listed on the source %s: %v", p.File.Files, p.File.Source, err)
+	}
+	out, fromName, err := pickListed(query, p, named, to)
+	if err != nil {
+		query.Close()
+		return nil, FilePreview{}, nil, err
+	}
+	return query, out, fromName, nil
+}
+
+func pickListed(query *extract.SourceQuery, p *project.Pipeline, named, to string) (FilePreview, []extract.NameColumn, error) {
+	listing := query.Files()
+	if listing == nil {
+		return FilePreview{}, nil, refused("the source %s lists no data file", p.File.Source)
+	}
+	misnamed := plan.NameProblems(p.File.Source, *filesOf(p, listing))
+	switch {
+	case len(listing.FileSet) == 0 && len(misnamed) > 0:
+		return FilePreview{}, nil, refused("%s", strings.Join(misnamed, "; "))
+	case len(listing.FileSet) == 0:
+		return FilePreview{}, nil, refused("no data file matches %s on the source %s, so there is none to %s", p.File.Files, p.File.Source, to)
+	}
+	out := FilePreview{Matched: listing.Matched, Problems: misnamed}
+	// The newest by its modified time, and of two as new the later name.
+	shown := listing.FileSet[0]
+	for _, file := range listing.FileSet {
+		if named == "" && !file.Modified.Before(shown.Modified) {
+			shown = file
+		}
+		if named != "" && file.Name == named {
+			shown = file
+		}
+	}
+	if named != "" && shown.Name != named {
+		return FilePreview{}, nil, refused("%s is not a data file that matches %s on the source %s: give a name as scoot lists it under the root, such as %s",
+			named, p.File.Files, p.File.Source, listing.FileSet[0].Name)
+	}
+	out.File = shown.Name
+	fromName, err := query.NameColumns(shown.Name)
+	return out, fromName, err
 }
 
 // declaredColumn is a column of the data as the pipeline declares it.
@@ -223,6 +262,26 @@ func (v *FilePreview) asRecords(p *project.Pipeline, records extract.FileRecords
 	if records.Complete {
 		v.Records = &records
 	}
+}
+
+// asSheets goes through one workbook's sheets row by row: as a run would
+// read them, or as their stored cells where the pipeline declares no columns
+// yet.
+func (v *FilePreview) asSheets(ctx context.Context, p *project.Pipeline, query *extract.SourceQuery, name string, most, last int) error {
+	v.Undeclared = p.DeclaresNoColumns()
+	sheets, err := query.FileSheets(ctx, name, most, last, !v.Undeclared)
+	if err != nil {
+		return err
+	}
+	if v.Sheets = sheets.Sheets; v.Sheets == nil {
+		v.Sheets = []fileSheet{}
+	}
+	if sheets.Failure != nil {
+		v.Problems = append(v.Problems, sheets.Failure.Error())
+	}
+	// Where each column is on a sheet is said sheet by sheet.
+	v.unread(p)
+	return nil
 }
 
 // unread lists the pipeline's columns of a file that could not be read.

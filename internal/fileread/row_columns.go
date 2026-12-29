@@ -18,16 +18,24 @@ const (
 	RowNumber = "row_number"
 	// SheetName is the name of the sheet the row sat on: Row.Sheet.
 	SheetName = "sheet_name"
+	// SheetPart is a name part of the sheet pattern: the text the sheet's
+	// name gives it, read as the column's type (Row.Parts).
+	SheetPart = "sheet_name_part"
 )
 
 // RowColumn is one file column the reader fills.
 type RowColumn struct {
 	// Name is the column's name in the extract.
 	Name string
-	// From is RowNumber or SheetName. The table has the first as BIGINT and
-	// the second as VARCHAR: the check before writing converts each to the
-	// type its entry declares.
+	// From is RowNumber, SheetName or SheetPart. The table has the first as
+	// BIGINT and the others as VARCHAR: the check before writing converts
+	// each to the type its entry declares.
 	From string
+	// Type and Format are a sheet pattern's name part's alone: the SQL
+	// Server type its column has and, for a date, how it is written in the
+	// sheet's name. Its value in the table is written as DuckDB casts text
+	// to that type.
+	Type, Format string
 }
 
 // Row is where a row of the extract sat in its data file.
@@ -37,6 +45,9 @@ type Row struct {
 	Number int64
 	// Sheet is the sheet's name; empty in a format that has none.
 	Sheet string
+	// Parts are the values of the sheet pattern's name parts, each at the
+	// place of its row column; nil where there is none.
+	Parts []string
 }
 
 // rowColumns are the table function's columns of the read's row columns, in
@@ -48,7 +59,7 @@ func (r Read) rowColumns() ([]tablefunc.Column, error) {
 		switch {
 		case c.From == RowNumber:
 			column.Kind = tablefunc.Integer
-		case c.From == SheetName && r.Format != CSV && r.Format != Parquet:
+		case (c.From == SheetName || c.From == SheetPart) && r.Format == Excel:
 			column.Kind = tablefunc.Text
 		default:
 			return nil, fmt.Errorf("column %s: a %s file gives no %s", c.Name, r.Format, c.From)
@@ -63,9 +74,12 @@ func (r Read) rowColumns() ([]tablefunc.Column, error) {
 func (r Read) handRow(b *tablefunc.Batch, row Row) {
 	for i, c := range r.RowColumns {
 		at := len(r.Columns) + i
-		if c.From == SheetName {
+		switch c.From {
+		case SheetName:
 			b.Text(at, row.Sheet)
-		} else {
+		case SheetPart:
+			b.Text(at, row.Parts[i])
+		default:
 			b.Int(at, row.Number)
 		}
 	}

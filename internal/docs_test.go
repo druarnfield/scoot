@@ -329,6 +329,7 @@ func TestTheFloorWorkflowsRunOnAPushToFloorBranches(t *testing.T) {
 		".github/workflows/oracle-read-floor.yml": "oracle-floor/",
 		".github/workflows/mssql-write-floor.yml": "mssql-floor/",
 		".github/workflows/csv-read-floor.yml":    "csv-floor/",
+		".github/workflows/excel-read-floor.yml":  "excel-floor/",
 	} {
 		branches := prefix + "**"
 		if !strings.Contains(benchmarks, "`"+prefix+"<name>`") {

@@ -41,7 +41,7 @@ func Schema(kind string) ([]byte, error) {
 		// Exactly one way to say what is read, and a format with data files
 		// and with nothing else.
 		doc["oneOf"] = oneKeyOf(readKeys...)
-		doc["dependentRequired"] = map[string]any{"files": []any{"format"}, "format": []any{"files"}, "except": []any{"files"}, "no_files": []any{"files"}, "settled_for": []any{"files"}, "csv": []any{"files"}}
+		doc["dependentRequired"] = map[string]any{"files": []any{"format"}, "format": []any{"files"}, "except": []any{"files"}, "no_files": []any{"files"}, "settled_for": []any{"files"}, "csv": []any{"files"}, "excel": []any{"files"}}
 	default:
 		return nil, fmt.Errorf("project: no schema for file kind %q", kind)
 	}
@@ -223,6 +223,12 @@ func (g *schemaGen) typ(t reflect.Type, f reflect.StructField, refOnly bool) map
 		}
 		lit, _ := t.FieldByName("Literal")
 		return map[string]any{"$ref": "#/$defs/" + g.value(lit.Type)}
+	}
+	if t == reflect.TypeFor[ColumnPlace]() {
+		return map[string]any{"oneOf": []any{
+			map[string]any{"type": "integer", "minimum": 1},
+			map[string]any{"type": "string", "pattern": "^[A-Za-z]{1,3}$"},
+		}}
 	}
 	if t == reflect.TypeFor[Texts]() {
 		one := map[string]any{"type": "string", "minLength": 1}

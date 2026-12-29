@@ -69,7 +69,7 @@ GOLANGCI_LINT_PLATFORM := $(shell go env GOOS)_$(shell go env GOARCH)
 GOLANGCI_LINT_ARCHIVE   = golangci-lint-$(GOLANGCI_LINT_VERSION)-$(subst _,-,$(GOLANGCI_LINT_PLATFORM))
 GOLANGCI_LINT           = $(CURDIR)/.cache/bin/golangci-lint-$(GOLANGCI_LINT_VERSION)
 
-.PHONY: check lint lint-workflows lint-shell test-lint test-databases test-agents test-documents-only test-dev-servers third-party schemas licences test databases databases-fixtures databases-guard databases-logs databases-down database-codepage database-codepage-stop test-integration test-crash test-race test-one test-one-codepage test-one-usage save-records test-oracle-floor test-mssql-write-floor test-csv-read-floor measure-run-record measure-merge measure-sweep measure-sweep-large measure-sweep-far measure-sweep-dev-servers measure-oracle-fetch measure-oracle-fetch-dev-servers image test-image test-upgrade test-ssas test-ssas-large test-ssas-dropped test-ssas-parity bench-ssas bench-ssas-compare bench-ssas-profile
+.PHONY: check lint lint-workflows lint-shell test-lint test-databases test-agents test-documents-only test-dev-servers third-party schemas licences test databases databases-fixtures databases-guard databases-logs databases-down database-codepage database-codepage-stop test-integration test-crash test-race test-one test-one-codepage test-one-usage save-records test-oracle-floor test-mssql-write-floor test-csv-read-floor test-excel-read-floor measure-run-record measure-merge measure-sweep measure-sweep-large measure-sweep-far measure-sweep-dev-servers measure-oracle-fetch measure-oracle-fetch-dev-servers image test-image test-upgrade test-ssas test-ssas-large test-ssas-dropped test-ssas-parity bench-ssas bench-ssas-compare bench-ssas-profile proof-workbooks
 
 # The build tag that puts the crash-safety tests' stage points into scoot.
 # Nothing that is released is built with it.
@@ -302,6 +302,13 @@ test-csv-read-floor: ROWS = 3000000
 test-csv-read-floor:
 	SCOOT_CSV_FLOOR_ROWS=$(ROWS) go test -count=1 -v -timeout 15m -run '^TestCSVReadFloor$$' ./internal/fileread
 
+## test-excel-read-floor: the Excel read floor, a pipeline's extract stage over the generated ledger, a workbook of 30 columns (docs/maintainers/benchmarks.md); it needs no database. ROWS is the ledger's rows, 400000 for the design size, the only one the floor is held for: make test-excel-read-floor ROWS=20000. The ledger, about 200 MB with its expected table, stays in .cache/excel-read-floor, where the next run writes over it
+EXCEL_FLOOR_LEDGER = $(CURDIR)/.cache/excel-read-floor
+test-excel-read-floor: ROWS = 400000
+test-excel-read-floor:
+	cd internal/fileread/testdata/messy-workbooks && go run . -large -rows $(ROWS) -out '$(EXCEL_FLOOR_LEDGER)'
+	SCOOT_EXCEL_FLOOR_LEDGER='$(EXCEL_FLOOR_LEDGER)' SCOOT_EXCEL_FLOOR_ROWS=$(ROWS) go test -count=1 -v -timeout 15m -run '^TestExcelReadFloor$$' ./internal/extract
+
 ## measure-run-record: what the run record's queries and its migration take on a large run record (docs/maintainers/run-record-indexes.md); RUNS is the runs it holds and MEASURE one of the two, Queries or Migration: make measure-run-record RUNS=300000 MEASURE=Migration
 RUNS    ?= 100000
 MEASURE ?= Queries|Migration
@@ -489,3 +496,8 @@ bench-ssas-profile:
 	  go tool pprof -top -nodecount 25 -ignore '/xmlatest\.' "$$out.test" "$$out.cpu"; \
 	  echo "profiles: $$out.cpu and $$out.heap (go tool pprof -http : -ignore '/xmlatest\.' $$out.test $$out.cpu)"; \
 	done
+
+## proof-workbooks: the proof of the Excel format reader outside the pull-request suite (ADR 0027): the public workbooks, fetched against their checksums into WORKBOOKS, a folder outside the repo, and compared cell by cell with an independent parser. It needs the network and python3: make proof-workbooks WORKBOOKS=~/.cache/scoot-workbooks
+proof-workbooks:
+	@test -n "$(WORKBOOKS)" || { echo "usage: make proof-workbooks WORKBOOKS=<a folder outside the repo>"; exit 2; }
+	scripts/workbook-proof.sh "$(WORKBOOKS)"

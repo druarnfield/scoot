@@ -18,6 +18,7 @@ import (
 
 	"github.com/druarnfield/scoot/internal/mssql"
 	"github.com/druarnfield/scoot/internal/testdb"
+	"github.com/druarnfield/scoot/internal/workbook/workbooktest"
 )
 
 // exeDrop is a folder of data files, and a project whose one pipeline,
@@ -132,6 +133,39 @@ func TestExeLoadsEachCSVFileOfAFolderOnce(t *testing.T) {
 	d.put(t, "orders-3.csv", "Order No,Shop,Units\nA-0004,South,9\n")
 	d.run(t, "the run after one more file", "; 1 new data file, 2 left out as loaded")
 	d.holds(t, "after the third run", orderRow, append(two, "A-0004 South 9")...)
+}
+
+func TestExeLoadsAWorkbook(t *testing.T) {
+	exe(t)
+	d := newExeDrop(t, testdb.New(t), t.TempDir(), t.TempDir(), `files: orders-*.xlsx
+format: excel
+excel:
+  sheet: Orders
+  every_row_has: [order_no, units]
+  drop_rows: [Total *]
+  ends_at: All shops
+strategy: append
+columns:
+  order_no: nvarchar(20)
+  order_date: date
+  units: int
+  net_sales: "decimal(18,2)"
+`)
+	b := workbooktest.New()
+	b.Sheet("Notes").Row(1, "Made for a test")
+	b.Sheet("Orders").
+		Row(1, "Orders of November").
+		Row(3, "Order No", "Order Date", "Units", "Net Sales").
+		Row(4, "A-0001", workbooktest.Formatted{Number: "46328", Format: "dd/mm/yyyy"}, 4, 12.34).
+		Row(5, "Total North", nil, 4, 12.34).
+		Row(6, "A-0002", nil, 5, nil).
+		Row(7, "All shops", nil, 9, 12.34).
+		Row(8, "Not an order")
+	d.put(t, "orders-11.xlsx", string(b.Bytes()))
+
+	d.run(t, "the run", "; from 1 data file")
+	d.holds(t, "after the run", "CONCAT_WS(N' ', order_no, ISNULL(CONVERT(nvarchar(10), order_date, 23), N'NULL'), units, ISNULL(CONVERT(nvarchar(20), net_sales), N'NULL'))",
+		"A-0001 2026-11-02 4 12.34", "A-0002 NULL 5 NULL")
 }
 
 // The project and the root are on paths with a space in them, and the root

@@ -152,6 +152,10 @@ _Avoid_: Line (a quoted value may hold a line break); "record" alone for what sc
 What `scoot preview` shows a person of one data file against what its pipeline declares: each column with where it was found, each record or row with what became of it, and what a run would fail on. Nothing of it is loaded.
 _Avoid_: Dry run (`scoot files` has one, which says what a change to the loaded files would be), "plan" for it (a plan says what a run would do and shows no row)
 
+**Draft**:
+The text of a pipeline file that `scoot suggest` guesses from one workbook, for a person to check and finish. It is not a pipeline: its source, target and strategy are blank, and `validate` refuses it as it stands.
+_Avoid_: "Declaration" for it (a declaration is what an author has written), "suggestion" (the command suggests; what it prints is a draft)
+
 **Null word**:
 A text the author lists that stands for no value, such as `-` or `N/A`. A cell or field that reads as one is loaded as NULL, whatever its column's type.
 _Avoid_: Null value, null string, missing marker, sentinel

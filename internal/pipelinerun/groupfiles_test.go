@@ -19,8 +19,12 @@ format: %s
 target: stg.sales
 strategy: group_replace
 group_by: [%s]
+excel:
+  sheets: Week {week}
+  every_row_has: [order_no]
 columns:
   order_no: nvarchar(20)
+  week: int
   month: {type: date, format: yyyy-MM}
   source_file: {from: file_name}
   source_sheet: {from: sheet_name}
@@ -30,9 +34,12 @@ columns:
 		{"order_no", "[]"},
 		{"source_sheet", "[]"},
 		{"source_row", "[]"},
+		// A name part of the sheet pattern is a row's, not a file's: every
+		// file may hold every week.
+		{"week", "[]"},
 		{"Month", "[{1 date false}]"},
 		{"source_file", "[{-1 nvarchar(450) true}]"},
-		{"order_no, source_sheet, month, REGION", "[{1 date false} {0 nvarchar(450) true}]"},
+		{"order_no, source_sheet, week, month, REGION", "[{1 date false} {0 nvarchar(450) true}]"},
 	} {
 		dir := t.TempDir()
 		for name, content := range map[string]string{

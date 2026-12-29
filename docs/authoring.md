@@ -132,11 +132,12 @@ wallet: /certs/oracle-wallet
 |---|---|
 | `source` | Required; must match a file in `sources/` |
 | `table`, `query`, `query_file`, `files` | Exactly one. `table` is the source object; `query` is inline SQL; `query_file` is a path under `queries/` ending `.sql`; `files` is the data file a pipeline reads from a file source, and no other source takes it. See [Files](#files) |
-| `format` | Required with `files`, an error otherwise: `csv` or `parquet` |
+| `format` | Required with `files`, an error otherwise: `csv`, `parquet` or `excel` |
 | `except` | Optional, needs `files`: a list of patterns of data files to leave out. [Picking files by a pattern](#picking-files-by-a-pattern) |
 | `no_files` | Optional, needs `files`: `ok` has a pipeline run succeed when no file matches. Left out, the pipeline run fails |
 | `settled_for` | Optional, needs `files`: how long a file must have gone unmodified before it is read, such as `15m`. [A file still being written](#a-file-still-being-written) |
 | `csv` | Optional, `format: csv` only: how the files are written. [The csv block](#the-csv-block) |
+| `excel` | Required with `format: excel`, an error otherwise: which sheet is read and which of its rows are data. [How a workbook is read](#how-a-workbook-is-read) |
 | `target` | Required: `schema.table`, or `database.schema.table` used as written in every environment. A two-part name uses the environment's default database |
 | `strategy` | Required, no default: `full`, `append`, `group_replace` or `merge` |
 | `group_by` | Required for group replace, an error otherwise |
@@ -689,7 +690,7 @@ The extract table promises no row order. An `ORDER BY` in a DAX or MDX statement
 
 ## Files
 
-A file source is a place where data files live, and a pipeline that reads one loads a file's rows as it would a table's. This much is built: a `local` source, an [`sftp` source](#an-sftp-source), an [`ftp` source](#an-ftp-source) and an [`s3` source](#an-s3-source), the CSV or [Parquet](#parquet-files) files a pattern picks, under any of the four [strategies](#strategies).
+A file source is a place where data files live, and a pipeline that reads one loads a file's rows as it would a table's. This much is built: a `local` source, an [`sftp` source](#an-sftp-source), an [`ftp` source](#an-ftp-source) and an [`s3` source](#an-s3-source), the CSV or [Parquet](#parquet-files) files or the workbooks a pattern picks, under any of the four [strategies](#strategies).
 
 ```yaml
 # sources/sales_share.yaml
@@ -911,6 +912,8 @@ columns:
 | The file's name | An entry with `from: file_name` | `nvarchar(450)`, or any text type. The whole name under the root, with `/` between folders, as the list of loaded files has it |
 | The row's number | An entry with `from: row_number` | `int`, or `bigint`. The record's place in its file from 1, the header not counted. Each file is numbered on its own |
 
+`from: sheet_name` is for `format: excel`, and `validate` refuses it for any other format. It holds the name of the sheet the row was on, exactly as the workbook has it, as `nvarchar(31)` where its entry gives no type. In a workbook `from: row_number` is the row's own number on its sheet, as Excel shows it down the side: a title above the table and a row that was dropped are counted, so the numbers have gaps.
+
 - **The entry of a name part takes `type`, `format` and `nullable`,** and no other key. The type is a text type; a whole number (`tinyint`, `smallint`, `int` or `bigint`), of digits alone, where `007` is 7; or `date`.
 - **A `date` needs `format`,** one way the date is written in the name, in [the letters of `formats`](#how-a-columns-values-are-written) without a time. It may leave out the day, which is then the first of the month, or the day and the month, which is then 1 January: under `yyyy-MM`, `2026-11` is 2026-11-01. It is taken only as written there: ISO text beside it is not.
 - **A name whose text does not fit fails the pipeline run** before anything is read, and blocks `plan` (`invalid_name_part`), naming the data file and the text. Every matching file is held to it, those already loaded included. Correct the name, or leave the file out with `except`.
@@ -965,7 +968,7 @@ columns:
 - **A changed file is read again whole,** with the new files of the run. The closing line counts changed files apart from new ones. A row the file no longer has stays in the target, with no warning: a merge deletes nothing but the rows it replaces.
 - **Without `duplicate_keys: newest` the later read wins.** A changed file read again, or an old file that arrives late, puts its values over newer ones. `plan` and the run warn when a changed file is read again (`changed_file_read_again`), and the closing line says so too. And one key on two rows of one run's files fails the run, as for any merge: the message names the files the rows came from.
 - **`watermark` says how old a row is, and nothing else.** It is a column of the data, or a name part that is a date or a whole number; it holds a whole or exact number, a date, or a date and time without a time zone. Loaded files already limit what is read, so it starts no read: no value of it is recorded, `status` shows none, `overlap` is refused, and `--sweep` has no effect.
-- **Under `duplicate_keys: newest` a row from a data file never replaces a newer one.** Of the rows of one key in a run's files the one with the greatest watermark is loaded; two that tie for it fail the run. A row is left out when the target's row of its key has a greater value, and a row with an equal value replaces it, so a corrected file still corrects its own rows. The closing line counts the rows left out, those the target has a newer row of apart from the others. A row with no watermark value, or a date more than a day ahead of scoot's clock, fails the check, as for any merge that keeps the newest row. A date that comes from the file's name is the exception: a file named for a day still to come, a forecast or a period's end, loads, and its rows are the newest of their keys until a file of an equal or a later date has them. So a year mistyped in a file's name, `2062` say, keeps its rows as the newest of their keys until then.
+- **Under `duplicate_keys: newest` a row from a data file never replaces a newer one.** Of the rows of one key in a run's files the one with the greatest watermark is loaded; two that tie for it fail the run. A row is left out when the target's row of its key has a greater value, and a row with an equal value replaces it, so a corrected file still corrects its own rows. The closing line counts the rows left out, those the target has a newer row of apart from the others. A row with no watermark value, or a date more than a day ahead of scoot's clock, fails the check, as for any merge that keeps the newest row. A date that comes from the file's name or the sheet's is the exception: a file named for a day still to come, a forecast or a period's end, loads, and its rows are the newest of their keys until a file of an equal or a later date has them. So a year mistyped in a file's name, `2062` say, keeps its rows as the newest of their keys until then.
 - **Parquet files merge as CSV files do.** A watermark that is a column of a Parquet file needs no entry under `columns`: its type is the file's, and it must land as one of the types above.
 - **One customer in each of 36 monthly files is ordinary.** With the month in the file's name as the watermark, the files may arrive in any order and the target ends with the newest row of each customer.
 
@@ -986,10 +989,10 @@ columns:
 
 - **When one file of a group is new or changed, every matching file of that group is read again,** and the group's rows in the target are replaced. Loaded files of other groups are left out and not opened. A run with nothing new and nothing changed reads nothing.
 - **The grouping columns that come from the file's name say which group a file is in:** a name part of `files`, or an entry with `from: file_name`. The type counts, so under `int` the files of `7` and `007` are one group, and text is compared as the target's database compares it: where case does not count there, `North` and `north` are one group.
-- **With no such column in `group_by`, every matching file is one group.** All of them are read when one is new or changed. Scoot cannot know what a column of the data or a row's number holds before it reads the file, so those never decide what is read. For a folder that keeps years of files, put the period in the pattern and group by it.
+- **With no such column in `group_by`, every matching file is one group.** All of them are read when one is new or changed. Scoot cannot know what a column of the data, a sheet's name or a row's number holds before it reads the file, so those never decide what is read. For a folder that keeps years of files, put the period in the pattern and group by it.
 - **Group by the file's name to have a corrected file replace its own rows and no others:** `source_file: {from: file_name}` and `group_by: [source_file]`.
 - **With every grouping column from the file's name, a group becomes exactly what its files hold.** A file corrected to hold no row, only its header, takes its old rows out of the target: its name says which group they are in. The same commit records the file as loaded with 0 rows. An empty file delivered by mistake does that too, and the closing line counts the rows deleted. A CSV file with no byte in it fails the pipeline run instead, unless the pipeline declares that its files have no header.
-- **With any other column in `group_by`,** which is a column of the data, what is replaced is each group present in what was read, as for [any group replace](#strategies). The rows of a value the files no longer hold stay, with no warning. A loaded file that gave rows and holds none now brings no group, and scoot cannot know which groups its old rows are in: they stay, and `plan` and the run warn with the file's name (`loaded_files_empty`). `--full-refresh` takes them out, unless no matching file holds a row: it fails on an empty extract.
+- **With any other column in `group_by`,** a column of the data or the sheet's name, what is replaced is each group present in what was read, as for [any group replace](#strategies). The rows of a value the files no longer hold stay, with no warning. A loaded file that gave rows and holds none now brings no group, and scoot cannot know which groups its old rows are in: they stay, and `plan` and the run warn with the file's name (`loaded_files_empty`). `--full-refresh` takes them out, unless no matching file holds a row: it fails on an empty extract.
 - **A loaded file gone from the source leaves its group when the group is read again.** Until then its rows stay. When another file of the group is new or changed, the group becomes the files that match now, and the gone file leaves the list of loaded files in the same commit. `plan` and the run warn first (`loaded_files_gone`), with the number of files and of the rows they gave. So a supplier's folder that is emptied after each delivery does not suit a group that arrives in parts.
 - **An accepted file is read when its group is read again,** because it may stand for rows the target holds. `plan` and the run warn first (`accepted_files_read`). One that still cannot be read fails the pipeline run with the target untouched.
 - **After a change of the file pattern,** a loaded file whose name the new pattern does not read is in no group scoot can tell when a name part is in `group_by`. Its record stays in the list and there is no warning, also when a file under the new pattern replaces its rows. [`scoot files forget`](operations.md#loaded-files-by-hand) takes it out.
@@ -1109,13 +1112,170 @@ columns:
 | `duration` | a number | `hours`, `minutes`, `seconds` or `days`. The text is read as `h:mm` or `h:mm:ss`, with a leading `-` and a fraction of a second allowed, and lands in that unit: `36:30` is 36.5 hours. A whole-number column takes only a whole number of the unit. Such a column takes no plain number and none of the keys above |
 | `formats` | a date or a time | A list of the ways the value is written besides ISO text, in the letters of T-SQL's `FORMAT()` (below) |
 | `yes`, `no` | `bit` | The words for each, in any case. Given together, they replace the whole set, `1` and `0` included, and share no word |
-| `null_words` | the `csv` block only | Texts that are NULL in every column, matched before anything else, with the spaces around them ignored and in any case. Not empty text, which is NULL already |
+| `null_words` | the `csv` or `excel` block only | Texts that are NULL in every column, matched before anything else, with the spaces around them ignored and in any case. Not empty text, which is NULL already |
 
-- **`decimal_mark`, `thousands_mark`, `negative`, `symbols` and `formats` may be given in the `csv` block,** for every column whose type takes them. A column's own key replaces the block's and does not add to it: `symbols: []` on a column takes none. A format with no date is passed over by a date column, and one with a date by a `time` column.
+- **`decimal_mark`, `thousands_mark`, `negative`, `symbols` and `formats` may be given in the `csv` block, or in the `excel` block of a pipeline that reads workbooks,** for every column whose type takes them. A column's own key replaces the block's and does not add to it: `symbols: []` on a column takes none. A format with no date is passed over by a date column, and one with a date by a `time` column.
 - **In a number a space may stand between any two of its pieces** (sign, bracket, symbol, percent sign, digits) and never inside the digits: `£ 124.00`, `15 %` and `( 5.00 )` fit where their keys are declared.
 - **The letters of a format** are `d dd ddd dddd M MM MMM MMMM yy yyyy H HH h hh m mm s ss tt` and `f` to `fffffff`. `d`, `M`, `H`, `h`, `m` and `s` take one digit or two, and the doubled letters exactly two. `yy` is 20xx from 00 to 49 and 19xx from 50 to 99. `MMM`, `MMMM`, `ddd`, `dddd` and `tt` are English and ignore case; `MMM` is the three letters only, so `Sept` fails, and a weekday's name must agree with the date. `h` goes with `tt`, and `H` is the hour of 24. Any other text stands for itself, and letters go in quotes or after a backslash: `yyyy-MM-dd'T'HH:mm`.
 - **A value that fits two formats with different results fails.** The order of the list never decides: under `[d/M/yyyy, M/d/yyyy]`, `27/12/2026` loads and `03/04/2026` fails. ISO text is always taken beside the formats, and counts as one of them.
 - **`validate` refuses** a key on a column whose type cannot take it; a mark of more or less than one character; a `thousands_mark` equal to the decimal mark; `symbols: ["%"]`, for which there is `percent: true`; `yes` without `no`, or a word in both; an empty null word; and a format with a letter that is not known, with a time zone offset (`z`, `K`), with two runs of digits and nothing between them where the first may be one digit or two (`Hmm`, `dMyyyy`), or with part of a date and not its day, month and year (`MMM yyyy`): scoot invents no day.
+
+### How a workbook is read
+
+`format: excel` reads a sheet table from each `.xlsx` or `.xlsm` workbook: a header and the rows of data below it, wherever on the sheet they start. The `excel` block says which sheet or sheets, where on them to look, how deep the header is, and which rows are data. A workbook is laid out for a person, so scoot takes nothing for a row of data unasked.
+
+```yaml
+source: sales_share
+files: branch-sales-*.xlsx
+format: excel
+excel:
+  sheet: Sales ???-??
+  every_row_has: [order_no, units]
+  drop_rows: [Total *]
+  ends_at: All shops
+  null_words: ["-", "#N/A"]
+columns:
+  order_no: nvarchar(20)
+  order_date: date
+  channel: {type: nvarchar(20), optional: true}
+  units: int
+  net_sales: "decimal(18,2)"
+target: staging.branch_sales
+strategy: append
+```
+
+| Key of `excel` | Meaning |
+|---|---|
+| `sheet` | A sheet's name, or a pattern that exactly one sheet fits. Without it the sheet read is the one sheet of cells that is not hidden; hidden sheets are not counted, as a pattern does not count them. A workbook whose only sheet of cells is hidden reads that one. Two or more in sight, or none in sight and two or more hidden, fail the read: name the sheet |
+| `sheets` | A pattern: every sheet that fits it is read, each as a sheet table of the same columns, and their rows are one file's. It may hold name parts, as `Budget - {department}`. Not with `sheet` |
+| `excel_table` | The name of an Excel table (one made with Insert, Table): its cells are where scoot looks. The name is one in its whole workbook, so it says the sheet too, and `sheet` and `sheets` are not given with it |
+| `named_range` | A defined name of the workbook: the cells it refers to are where scoot looks. It must refer to one block of one sheet's cells |
+| `range` | Where on the sheet scoot looks: columns, as `B:J`, rows, as `4:20`, or cells, as `B4:J20`. At most one of `excel_table`, `named_range` and `range` is given |
+| `password` | The password of an encrypted workbook, only ever as `{env: NAME}`. See [an encrypted workbook](#an-encrypted-workbook) |
+| `header_rows` | How many rows the header is: 1 unless given, up to 10. `0` says the sheet table has no header, and every column is found by `column:` |
+| `every_row_has` | Compulsory: a list of columns that every row of data holds. A row below the header with one of them blank fails the pipeline run, by its row number and the column, unless `drop_rows` drops it. An optional column cannot be listed |
+| `drop_rows` | A list of texts. A row with a cell that reads like one is dropped, whichever column the cell is in, listed or not |
+| `ends_at` | A text. The first row below the header with a cell that reads like it ends the table: that row and all below are not read. A sheet that never holds it fails the pipeline run |
+| `ends_at_blank_row: true` | The table ends at the first blank row below a row of data. Not with `ends_at`. With neither, the table runs to the sheet's last row |
+| `null_words`, `decimal_mark`, `thousands_mark`, `negative`, `symbols`, `formats` | As in the `csv` block ([above](#how-a-columns-values-are-written)) |
+| `short_date` | How a text column shows a cell under Excel's short date, written in the letters of `formats` with a day, a month and a year and no time: `dd/MM/yyyy`. See [the number as shown](#the-number-as-shown) |
+
+| Key of a column | Meaning |
+|---|---|
+| `header` | The column's header where it is not the column's name: a text, a pattern in Excel's wildcards, or a list of them for a header that changes from file to file |
+| `column` | The column's letter on the sheet, as Excel names it: `H`, `AB`. With `header`, or the column's name, both must hold, which tells two columns of one header apart. On a column whose header cell is empty, or under `header_rows: 0`, the letter alone finds it |
+| `optional: true` | A workbook whose header lacks the column still loads, and the column is NULL for its rows |
+| `fill_down: true` | A blank cell takes the value of the nearest row of data above it that has one, as a sheet that writes a group's name once is read. A new value in a column clears those filled down to its right on the sheet: where a row starts a new region and its depot is blank, the depot is NULL and not the last region's |
+| `heading_in` | The column is no cell of its row: it is the heading above the row's block. A heading is a row whose only filled cell, among the listed columns, is in the column named here. With `like`, only a text that fits that pattern is a heading. Without it every such row is one, a row of data that lost its other cells too: it is counted as a heading and `every_row_has` is never asked of it, so give `like` wherever the headings have a shape |
+| `right_of` | The column is no cell of its row: it is the first filled cell to the right of the cell that reads like this text, in a row above the header. Every row of the sheet takes it |
+| `serials: false` | On a date or a time: no stored number of the column is a date serial, so a number is read only as digits under `formats`, or fails |
+| `short_date` | On a text column: the same as the block's, which it replaces for this column |
+
+- **A text of `sheet`, `drop_rows` and `ends_at` is written in Excel's wildcards:** `*` is any run of characters, `?` is one, and `~` before either makes it that character. It must fit the whole of a cell's text or a sheet's name. Case does not count, nor the spaces around the text, and a run of spaces inside it is one space. So `Total` drops a row with a cell that reads `Total` and keeps an item called `Total Clean degreaser`, which `Total *` would drop.
+- **A sheet named exactly is read even when hidden.** A pattern passes over hidden sheets, chart sheets and macro sheets, and must fit exactly one of the rest: none or two fails the pipeline run, listing the workbook's sheets. Naming a chart sheet or a macro sheet fails as not a sheet a pipeline can read.
+- **The header is the first row that holds every listed column that is not optional,** each found by its header's name as [a CSV column is](#files). Rows above it, titles and notes, are passed over. Where no row holds them all, the pipeline run fails, naming the columns that are lost and the row nearest to a header. A header cell that holds a number, as a year or a date over its column does, is read as the cell shows it ([the number as shown](#the-number-as-shown)): `2026`, `Nov-26`, `Mon`. A cell scoot does not show, an error and a boolean are no header. Where every column is found by its letter alone no row can be told to be the header, and `validate` asks for a header on one of them or for `header_rows: 0`.
+- **A header over several rows is read as one text for each column,** its rows joined top to bottom with ` / ` between them: `Year to date / Actual / £000`. A merged cell counts for every column it covers, once, and an empty cell adds nothing, so a column whose header is one cell merged down three rows is found by that cell's text alone. Write the joined text in `header`, with wildcards for what changes: `"* 20?? / Actual / £000"`. The header is `header_rows` rows together that hold every listed column, and where rows just below would do as well the lowest such rows are taken, so a title that repeats the header's top row is not mistaken for it. Scoot reads the sheet's merged cells in a pass of its own before the rows, only when `header_rows` is above 1.
+- **`excel_table`, `named_range` and `range` narrow where scoot looks.** The header is still found, rows are still dropped by `drop_rows` and the table still ends by `ends_at`, inside those cells; a cell outside them is not there. One row is left out unasked: the totals row of an Excel table read by `excel_table`, which the workbook itself marks and Excel does not treat as data. It is counted as a dropped row under the rule `totals_row`. The same cells read by `range` or `named_range` have no totals row, since nothing says which row is one: drop it there by name. A `column:` letter is the sheet's own, not counted from the range's first column, and one outside the range fails. A named range that is local to a sheet is found when `sheet` names that sheet, or when the workbook holds one name of it.
+- **Several tables on one sheet load as several pipelines,** each with its own `range`, Excel table or named range, and its own target.
+- **Every workbook must satisfy the sheet rule on its own.** A workbook with no sheet that `sheets` fits fails the pipeline run by name, listing its sheets, as one does where `sheet` fits none or two. `sheets` passes over hidden sheets, chart sheets and macro sheets, and a sheet it fits must hold the table: each needs its header.
+- **A name part of `sheets` is a column,** declared as [a name part of `files`](#file-columns) is: `nvarchar(450)` unless its entry gives a `type`, a `format` for a date and `nullable`. It stands in the target after the name parts of `files`. It is a row's, not a file's, so it never decides which files a `group_replace` reads. One name is used in `files` or in `sheets`, not both, and `sheet` takes no name part. A sheet's name that fits the pattern two ways fails, naming both readings.
+- **A heading row is dropped unasked** and counted under `heading`. The heading above the first block may stand above the header. Rows take the heading nearest above them, and rows above the first heading take NULL. `fill_down` takes its value only from a row of data, never from a row that was dropped.
+- **A rule about a sheet's rows looks at their cells,** so `every_row_has` and `heading_in` name columns found in the row: no file column, no name part, and no column of `heading_in` or `right_of`. `validate` says which it was. A `right_of` label that no row above the header holds fails the pipeline run.
+- **Blank rows are dropped unasked, and so is the header where it is repeated,** as a sheet laid out for printing repeats it. A row is blank when every listed column is blank in it, and a cell is blank when it is not there or holds empty text or only spaces. A note beside the table does not make a blank row a row of data.
+- **A row can take the name of its sheet and its own row number on it,** as [file columns](#file-columns): an entry with `from: sheet_name` or `from: row_number`. A header of the sheet that is the name of a file column of the pipeline fails the pipeline run.
+- **A hidden row, a row a filter has hidden and a hidden column are loaded.** How a sheet is shown is not what it holds. [`scoot preview`](#preview-a-workbook) says which were.
+- **The rows dropped are counted** on each file's log line, in all and for each rule: `blank`, `repeated_header`, `heading` where a column has `heading_in`, `drop_rows: <text>` for each text, and `totals_row` where an Excel table has a totals row. Rows above the header and below the table's end are not counted, and the counts of a workbook's sheets are added together.
+
+A cell holds a stored value of a kind, and scoot converts that, not what the cell shows:
+
+| A cell that holds | Loads as |
+|---|---|
+| Text | The text, converted as a CSV field of the same text is, by the same keys. In a text column the spaces around it are dropped |
+| A number, in a number column | The number, as Excel would show it in full: its first 15 significant digits. A whole-number or `decimal` column refuses a number of 16 digits or more, which Excel itself cannot hold |
+| A number, in a date or time column | A date serial, counted in the workbook's own date system, 1900 or 1904. Day 0 and day 60 of the 1900 system, which are no dates, fail. `serials: false` turns this off. A number of digits that fits one of the column's `formats`, such as `20261227` under `yyyyMMdd`, is read that way, and a number that is both a serial and such digits, with different results, fails |
+| A number, in a column with `duration` | The stored fraction of a day in the column's unit, where the cell has a time format such as `[h]:mm`. Any other number fails |
+| A number, in a `bit` column | 1 or 0, nothing else |
+| A number, in a text column | [The number as shown](#the-number-as-shown): the text the number makes under its cell's number format, such as `0010442` for 10442 under `0000000` |
+| TRUE or FALSE | A `bit`, or the text `TRUE` or `FALSE` in a text column. It fails in any other |
+| A date written as ISO text by a strict workbook | A date or a time. In a text column, the date as its cell's number format shows it |
+| An error, such as `#N/A` | A failure, unless the error is one of `null_words`, where it is NULL |
+| A formula | The value Excel saved with it, as any other cell. A formula with no saved value fails: open the workbook in Excel and save it |
+| Nothing | NULL |
+
+- **A null word is matched against a number as its plain digits,** so `null_words: ["0"]` makes a stored 0 NULL in every column. It is never matched against the number as shown: a 0 that an accounting format shows as `-` loads as the text `-` in a text column, and is not NULL where `-` is a null word. The words are the whole block's, and no column has null words of its own.
+- **A file that is no workbook fails the pipeline run,** and so does one that is cut short and an `.xls` or `.xlsb` file, each by name. The target is untouched.
+
+#### An encrypted workbook
+
+A workbook that asks for a password when it is opened is encrypted. Give the password in the `excel` block, as a reference to an environment variable:
+
+```yaml
+# pipelines/people/payroll.yaml
+source: people_share
+files: payroll-{month}-protected.xlsx
+format: excel
+excel:
+  password: {env: PAYROLL_WORKBOOK_PASSWORD}
+  every_row_has: [emp_no]
+  drop_rows: [Total]
+```
+
+```
+export PAYROLL_WORKBOOK_PASSWORD='Harbour-Lane-26'
+```
+
+- **The password is a secret, like a source's.** A literal is refused. `scoot validate` lists the variable with the project's others, `scoot doctor` checks that it is set (`env_var_set`), and its value is replaced with `***` in everything scoot prints. It is never written to scoot's records.
+- **The value is used to the byte.** A space or a line break at its end is part of the password, and the workbook then does not open. A secret read from a mounted file often ends in a line break: take it off where the variable is set.
+- **A run refuses the variable unset or empty before it reads anything,** as it does a source's: `the environment variable PAYROLL_WORKBOOK_PASSWORD must be set and not empty`. Only a selected pipeline's variable is needed.
+- **One password opens every workbook of the file set.** A workbook it does not open fails the pipeline run.
+- **A workbook that is not encrypted is read as it is,** with a password declared or without.
+- **With no `password`, scoot tries the fixed password Excel itself uses** for a workbook that is encrypted and opens without a prompt, which is what protecting a workbook's structure can leave. Such a workbook needs no key. A declared password that does not open a workbook is followed by that fixed password before the run fails, so a file set under one `password` may hold such a workbook too.
+- **Both of Excel's schemes are read:** the one Excel 2007 writes and the one every later Excel writes, Excel for Mac included. The workbook is decrypted in memory and never written to disk, so an encrypted workbook takes about twice its size in memory. One over 1 GiB is refused. **Its rows are not written to disk either:** a pipeline that declares `excel.password` is run, previewed and drafted with nothing spilled to `SCOOT_TEMP_DIR`, so its rows must fit in memory with the load, and a pipeline run they do not fit in fails with `extract_failed`, or at the stage that ran out, with a message that says to raise `SCOOT_MEMORY_LIMIT`. What the operating system writes to its swap is outside scoot. A pipeline that declares no `password` and whose workbook opens with Excel's fixed one is run as any other: its rows may be spilled.
+- **Protecting a sheet or a workbook's structure is not encryption** where the workbook still opens without a password: it is read like any other.
+
+A workbook that does not open fails the pipeline run with `extract_failed`, and the target is untouched. There are four ways, each with its own sentence after the data file's name:
+
+| What is wrong | The failure says |
+|---|---|
+| The pipeline declares no password | `the workbook is encrypted, and no password is declared for it: excel.password declares one, as {env: NAME}` |
+| The password is not the workbook's, or the variable's value ends in a line break or a space, as a secret mounted from a file often does | `the workbook is encrypted, and the declared password does not open it: the value of excel.password's variable is used as it is, and a line break or a space at its end is part of it` |
+| The workbook is encrypted some way scoot does not read, such as rights management or the RC4 of old Office versions | `the workbook is encrypted by a scheme scoot does not read:` and the scheme's name |
+| The file is damaged or cut short | `the encrypted workbook is damaged, in` the place, and what was found there |
+
+`scoot preview` reports each of the four in the same words, and opens a workbook with the same password, also where the pipeline declares no columns yet.
+
+#### The number as shown
+
+A text column loads, from a cell that holds a number, the text the number makes under the cell's number format. Excel has no single answer for what a cell shows: the same workbook shows `12/27/2026` on one machine and `27/12/2026` on another. Scoot renders the number itself, one fixed way, so a pipeline run loads the same text wherever it runs, and it fails where the workbook leaves the reading to the machine that opens it.
+
+| The cell's number format | A text column loads |
+|---|---|
+| A format with a code, such as `0000000`, `#,##0.00` or `d mmm yyyy` | The number as the code is written, with `.` and `,` as the code has them and month and weekday names in English: `0010442`, `1,200.50`, `2 Nov 2026` |
+| General, or none | The stored number in plain digits, at its first 15 significant digits, whatever the column's width: `9312350001234`, where a narrow cell shows `9.31235E+12`. An exponent appears only for a number of more than 20 digits before or after the point |
+| Excel's short date, the built-in formats 14 and 22 | A failure that names the cell, until `short_date` says how the date is written. Format 14 is then shown as `short_date`, and format 22 as that date, a space and the time as `H:mm` |
+| Excel's long date or time, a format with the tag `[$-F800]` or `[$-F400]` | A failure that names the cell, with `short_date` or without |
+| A format scoot cannot show exactly | A failure that names the cell and the format: a fraction (`# ?/?`), a `[DBNum]` format, an era year, a month or weekday name under a tag of a language other than English, and a built-in format that Excel shows by the viewer's language or currency (ids 5 to 8, 27 to 36, 42, 44 and 50 to 58) |
+
+```yaml
+excel:
+  every_row_has: [order_no]
+  short_date: dd/MM/yyyy
+columns:
+  order_no: nvarchar(10)                               # 10442 under 0000000 loads as 0010442
+  raised: nvarchar(10)                                 # a short date loads as 02/11/2026
+  logged: {type: nvarchar(20), short_date: d.M.yyyy}   # this column's own: 2.11.2026 12:00
+  despatched: date                                     # a date column takes the cell whatever its format
+```
+
+- **A date column takes the cell whatever its format,** and a number column the stored number. `short_date` is for a column you want as text. Only a text column takes it, and `validate` refuses it on any other, on a CSV column, and where it holds a time or lacks a day, a month or a year.
+- **A format the workbook defines itself is shown as its code is written,** even when the code is the one a built-in format has: a custom `mm-dd-yy` loads `11-02-26`. Only the built-in formats 14 and 22 are the short date of whoever opens the workbook.
+- **Padding and fill show nothing, and the text is trimmed.** The `_` and `*` of an accounting format add no character, so a cell that shows ` $1 ` loads `$1`.
+- **A format that hides the value loads empty text,** not NULL: a zero under `0;;;@`.
+- **A negative number that rounds to zero keeps its sign,** `-0.00`, and serial 60 of the 1900 date system shows `29/02/1900` under a date format. A negative number under a date format fails, where Excel shows `########`.
+- **None of this has been compared with Excel itself yet:** the texts scoot is held to are Excel's as the authors of another library recorded them, and cases worked out by hand from the rules. [What is tested](operations.md#what-is-tested-of-file-sources). Look at a column of an unusual format with `scoot preview` before you rely on it.
+- **Only a number is shown through its format.** A cell of text loads its text, and TRUE or FALSE loads as that word.
+- **The texts of `drop_rows`, `ends_at`, `like` and `right_of` are matched against a cell of text, and against a boolean and an error as shown** (`TRUE`, `#N/A`), as a null word is, so `drop_rows: ["#N/A"]` drops a row that holds that error. They are not matched against a number or a date, which is not read as its cell shows it.
+- **[`scoot preview`](#preview-a-workbook) shows each number as a run would load it,** and marks a cell under Excel's short date, long date or time.
 
 ### The report of values that do not fit
 
@@ -1128,7 +1288,199 @@ A pipeline run converts every column of every file of the file set before it fai
 - **Where a key would have made the value fit, the message names it,** after `declare`. Scoot finds it by reading the value again with the key, so a key is named only when it works. Where two would, both are named with `or` between them, and which is right is yours to say: `03/04/2026` is a day in March or in April.
 - **A value longer than its column, or outside its type's range, is reported here** with the rest, and so is a NULL in a column declared `nullable: false`: an empty value, a null word, a value of spaces, or every record of a file that lacks the column where it is `optional`. The check before writing cannot name a record, so these are found while the file is read.
 
+A value of a workbook is named by its data file, its sheet and its cell: `branch-sales-11.xlsx, sheet "Sales Nov-26", H42: "five" is not a number`. A row without a column of `every_row_has` is named by its row number and the column only, the first five of them, since such a row is often a total.
+
 The error holds values from the file, so do not paste it into a tracker when the file's data is not yours to share.
+
+### Preview a workbook
+
+`scoot preview <pipeline>` goes through a workbook's sheets row by row and says what became of each row, before you load anything. It reads the newest matching workbook, or the one `--file` names as scoot lists it under the root, from its fetched copy where the source is remote. It needs only the source: no environment is connected to, and nothing is written.
+
+```
+$ scoot preview branch_sales
+Preview of branch_sales: the excel file branch-sales-11.xlsx on the source sales_share.
+
+  COLUMN      DECLARED       LANDS AS
+  region      nvarchar(20)   nvarchar(20)
+  order_no    nvarchar(20)   nvarchar(20)
+  order_date  date           date
+  units       int            int
+  net_sales   decimal(18,2)  decimal(18,2)
+  source_row  -              int            from the file: the row's number on its sheet
+
+Sheet "Sales Nov-26": 3 rows of data read. The header is row 3. The table ends after row 10, at the text of ends_at.
+Rows dropped, by rule: blank 1, heading 2, drop_rows: Total * 1.
+
+  Where its columns are:
+    region      -  -             the heading above, in order_no
+    order_no    A  "Order No"
+    order_date  B  "Order Date"
+    units       C  "Units"
+    net_sales   D  "Net Sales"
+  Headed and not loaded: "Buyer's note" (E).
+  Hidden in the workbook, and loaded as any other: row 6.
+
+  Row by row, each value as the sheet stores it and as it becomes:
+    row 1: above the header
+    row 3: the header
+    row 4: a heading, "North", for region
+    row 5: read
+        region      A4  "North"             North
+        order_no    A5  "S-0001"            S-0001
+        order_date  B5  46328 (dd/mm/yyyy)  2026-11-02
+        units       C5  12                  12
+        net_sales   D5  54.505000000000003  54.51       rounded
+    row 6 (hidden): read
+        region      A4  "North"                      North
+        order_no    A6  "S-0002"                     S-0002
+        order_date  B6  46329.75 (dd/mm/yyyy hh:mm)  2026-11-03    its time was dropped
+        units       C6  "three"                      does not fit  "three" is not a number written as digits, with a sign before them, one point and an exponent at most
+        net_sales   D6  18.989999999999998           18.99
+    row 7: dropped by drop_rows: Total *:  A7 "Total North"  C7 15  D7 73.495000000000005
+    row 8: blank
+    row 9: a heading, "South", for region
+    row 10: read
+        region      A9   "South"             South
+        order_no    A10  "S-0003"            S-0003
+        order_date  B10  46330 (dd/mm/yyyy)  2026-11-04
+        units       C10  46330 (dd/mm/yyyy)  46330       the cell is formatted as a date, and its stored number landed
+        net_sales   D10  7                   7.00
+    row 11: the end, by ends_at:  A11 "All shops"  C11 16  D11 80.495000000000005
+    row 12: below the end
+
+A run would fail:
+  1 value of the data file branch-sales-11.xlsx does not fit the types its columns declare. units: ...
+```
+
+- **The pipeline's columns come first,** each with its type, and the [file columns](#file-columns) marked `from the file`. Then each sheet the pipeline reads, in the workbook's order.
+- **Each sheet says where it found every column:** its letter and its header, joined ` / ` over a header more than one row deep, or that it takes the heading above, the cell beside a label, or is not on the sheet. The headed columns you do not load are named, and so are the hidden rows and hidden columns that were loaded: they load as any other.
+- **Every row is said, in the sheet's order:** above the header, the header, read, dropped and by which rule, a heading and the column that takes it, blank, a row without a column of `every_row_has`, the end and why, below the end. Rows next to each other that became the same are one line. A row that is neither data nor blank shows its cells as the workbook stores them, so you can see what a `drop_rows` text matched. Rows above the header are not counted among the rows dropped.
+- **Each value of a row of data is shown as the sheet stores it and as it becomes,** by its cell: text in quotes, a number as stored with its number format beside it. In a text column what it becomes is [the number as shown](#the-number-as-shown), as a run loads it: `A5  10442 (0000000)  0010442`. A number in a row that is not data, and in the stored cells of a workbook with no columns declared, has what its cell shows beside its format, `46328 (mmm-yy, shown as "Nov-26")`, and none where scoot does not show it. A value filled down, a heading and the cell beside a label show the cell they came from, on a row above.
+- **Four marks:** `rounded`, `its time was dropped`, a cell formatted as a date whose stored number landed in a number column, and a cell whose format shows by the viewer's settings (Excel's short date, formats 14 and 22, and the long date and time of `[$-F800]` and `[$-F400]`).
+- **A value that does not fit is worded as a run words it,** and what a run would fail on is given last in the run's own words: a lost column, a table whose end is not found, values that do not fit, and a workbook that is damaged or over a limit, with the sheet's name beside the part's, or [encrypted and not opened](#an-encrypted-workbook). The rows are shown as far as the read got.
+- **The values of the first 20 rows of data are shown,** counted over the workbook. `--records 100` shows those of the first 100, and `--all-records` of every one. Every other row is still said, whatever is shown: above the header, the header, dropped, a heading, blank, the end and below it, with rows next to each other that became the same as one line. The rows of data without their values are said as `read, and not among the rows shown`, the preview ends by saying how many are shown, and the whole workbook is still read and converted. Every value shown is held in memory, so `--all-records` of a long sheet takes time and memory.
+- **`--table` shows the table instead:** a line for each row of data with what its values became, what there is to say of any of them, and then the rows not read, by reason, with their row numbers. `--format json` holds both in one document, with or without it.
+
+```
+$ scoot preview branch_sales --table
+...
+  The table:
+    ROW  region  order_no  order_date  units         net_sales
+    5    North   S-0001    2026-11-02  12            54.51
+    6    North   S-0002    2026-11-03  does not fit  18.99
+    10   South   S-0003    2026-11-04  46330         7.00
+
+  Of its values:
+    net_sales, row 5 (D5): rounded
+    order_date, row 6 (B6): its time was dropped
+    units, row 6 (C6): "three" is not a number written as digits, with a sign before them, one point and an exponent at most
+    units, row 10 (C10): the cell is formatted as a date, and its stored number landed
+
+  Rows not read, by reason:
+    above the header               row 1
+    a heading, for region          rows 4, 9  A4 "North"
+    dropped by drop_rows: Total *  row 7      A7 "Total North"  C7 15  D7 73.495000000000005
+    blank                          row 8
+    the end, by ends_at            row 11     A11 "All shops"  C11 16  D11 80.495000000000005
+    below the end                  row 12
+```
+
+**With no `columns` in the pipeline file, preview shows the cells as the workbook stores them:** every sheet, or the ones an `excel` block with `sheet`, `sheets`, `excel_table`, `named_range` or `range` picks, each row with its cells. That is where to look before you write the declaration, and the preview ends by naming [`scoot suggest`](#draft-a-workbooks-declaration), which drafts it from those cells. `validate` still refuses such a pipeline and no run reads it; only preview lets it through, and only for a workbook.
+
+```
+$ scoot preview branch_sales --records 4
+Preview of branch_sales: the excel file branch-sales-11.xlsx on the source sales_share.
+
+The pipeline declares no columns, so these are the cells of its sheets as the workbook stores them.
+
+Sheet "Sales Nov-26": 10 rows hold a cell.
+    row 1:  B1 "Branch sales, November 2026"
+    row 3:  A3 "Order No"  B3 "Order Date"  C3 "Units"  D3 "Net Sales"  E3 "Buyer's note"
+    row 4:  A4 "North"
+    row 5:  A5 "S-0001"  B5 46328 (dd/mm/yyyy)  C5 12  D5 54.505000000000003  E5 "x"
+
+The first 4 rows that hold a cell are shown, of 10. --records N shows the first N, and --all-records every one.
+
+scoot suggest branch_sales drafts the pipeline's excel block and columns from these cells, for you to check.
+```
+
+### Draft a workbook's declaration
+
+`scoot suggest` reads a workbook and prints a draft of its pipeline file, and under it the preview of what a pipeline run would read through that draft. It writes no file: copy the draft from the terminal, or send it to a file yourself.
+
+```
+$ scoot suggest branch-sales-11.xlsx --table
+# A draft by scoot suggest from branch-sales-11.xlsx, sheet "Sales".
+# Every line is a guess, made once: check it against the preview below.
+source:
+files: branch-sales-11.xlsx
+format: excel
+excel:
+  every_row_has: [customer]  # filled on every row of data in this file
+  drop_rows: [Total]
+columns:
+  order_no: nvarchar(10)
+  customer: nvarchar(30)
+  units: int
+  net_sales: float
+  ordered: date
+target:
+strategy:
+
+What a pipeline run would read through this draft, once its source, target and strategy are filled in:
+
+Preview of draft: the excel file branch-sales-11.xlsx on the source folder.
+
+  COLUMN     DECLARED      LANDS AS
+  order_no   nvarchar(10)  nvarchar(10)
+  customer   nvarchar(30)  nvarchar(30)
+  units      int           int
+  net_sales  float         float
+  ordered    date          date
+
+Sheet "Sales": 2 rows of data read. The header is row 3. The table ends at row 6, where the sheet ends.
+Rows dropped, by rule: drop_rows: Total 1.
+
+  Where its columns are:
+    order_no   A  "Order No"
+    customer   B  "Customer"
+    units      C  "Units"
+    net_sales  D  "Net Sales"
+    ordered    E  "Ordered"
+
+  The table:
+    ROW  order_no  customer         units  net_sales  ordered
+    4    A-1001    Quill & Sons     40     212        2026-11-02
+    5    A-1002    Larkfield Mills  15     79.5       2026-11-03
+
+  Rows not read, by reason:
+    above the header             row 1
+    dropped by drop_rows: Total  row 6  A6 "Total"  C6 55  D6 291.5 (#,##0.00, shown as "291.50")
+```
+
+**The draft is a guess, and the only one scoot makes.** A run never guesses: it reads what the pipeline file declares. So check the draft against its preview before you keep it, and correct it by hand. On the generated workbooks scoot is tested with, about half the drafts of a table read it wrongly. What it most often gets wrong:
+
+- **A summary row that does not say "Total"** is read as a row of data: a row of counts, a subtotal with a name of its own, a last row for all of something. So is a row that does say "Total" where it fills every column of the table, since a row of data can begin with that word. Add its text to `drop_rows`, or end the table there with `ends_at`.
+- **Rows below the table**, such as a note or a sign-off, with no end guessed. The preview then says a run would fail on a row that lacks the `every_row_has` column: add `ends_at_blank_row: true` or `ends_at`.
+- **Numbers with a decimal comma** are not guessed: declare `decimal_mark` and `thousands_mark`.
+- **A column that is whole numbers in this file** is drafted as `int` though next month's file may hold a fraction, a number with decimals is drafted as `float` where you may want `decimal`, and a text column is as wide as this file's longest value, rounded up.
+- **What other files hold.** The draft is of one workbook. A column that only other months' files have, a header that is spelled another way there, and a sheet name that changes are yours to add, with `optional`, a list under `header`, and a wildcard in `sheet`.
+
+The comments in the draft say where a guess is weak: a column with no header, two columns of one header, a date that could be day first or month first, a value that does not fit its column, another table on the sheet. The names of the columns come from the headers; rename them freely, and add `header:` with the sheet's text when you do.
+
+**What to give it.** `scoot suggest FILE` takes the path of an `.xlsx` or `.xlsm` file and needs no project. `scoot suggest PIPELINE` takes a pipeline that has a `source`, `files` and `format: excel` and need have no more: it drafts from the newest matching workbook, as preview reads it, and keeps the pipeline's `files` and its `except`, so a workbook the pipeline leaves out is not drafted from. An argument with a file extension or a folder in it is a path; any other is a pipeline's name. An encrypted workbook is drafted from through a pipeline with its [`excel.password`](#an-encrypted-workbook) declared, or by its path with `--password-env NAME`, the name of the environment variable that holds its password: either way the variable must be set, the password itself is never given on the command line, and the draft declares the key.
+
+**Where the table is,** when the guess looks in the wrong place:
+
+| Flag | What it says |
+|---|---|
+| `--sheet NAME` | The sheet to draft from. Without it, the first sheet that seems to hold a table; the draft's comments name the others. |
+| `--range CELLS` | The cells to look in, as `B:J` or `B15:D28`, for a sheet with several tables. The draft declares it as `range`. |
+| `--header ROW` or `--header FIRST:LAST` | The header's row on the sheet, as `3`, or its first and last rows, as `3:4`, when the guess takes a title or a row of data for the header. |
+
+The preview under the draft shows the values of the first 10 rows of data and of the last 5 of each sheet, so that a summary row at the foot of a long table is in sight: the draft drops a row only where it is told apart from data, and the foot is where a total that was not stands. `--records N` shows the first N in place of 10, `--all-records` every row, and `--table` shows the table, as on `scoot preview`. The guess is made from the first 1,000 rows of each sheet that hold a cell; the preview reads the whole workbook.
+
+**The draft's `source`, `target` and `strategy` are blank,** so `validate` refuses it as it stands, with one problem for each. Fill them in, and the draft is a pipeline file.
 
 ### Preview a CSV file
 

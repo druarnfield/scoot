@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/druarnfield/scoot/internal/fileread"
+	"github.com/druarnfield/scoot/internal/workbook/workbooktest"
 )
 
 func TestWhetherAFileHoldsARow(t *testing.T) {
@@ -17,6 +18,14 @@ func TestWhetherAFileHoldsARow(t *testing.T) {
 	}
 	parquet := func(query string) fileread.Read {
 		return fileread.Read{Format: fileread.Parquet, Columns: untyped("n"), Files: []fileread.DataFile{parquetFile(t, "orders.parquet", query)}}
+	}
+	book := func(rows ...[]any) fileread.Read {
+		b := workbooktest.New()
+		sheet := b.Sheet("Orders").Row(1, "Order", "Units")
+		for i, row := range rows {
+			sheet.Row(i+2, row...)
+		}
+		return sheetRead(bookFile(t, "orders.xlsx", b), fileread.ExcelKeys{DropRows: []string{"Total*"}}, "Order nvarchar(20)", "Units int")
 	}
 	long := "order_no,units\n" + strings.Repeat("A-1,1\n", 5_000_000)
 	for name, tc := range map[string]struct {
@@ -32,6 +41,9 @@ func TestWhetherAFileHoldsARow(t *testing.T) {
 		"a CSV file that lacks a column":                       {csv("order_no\n"), false, "units"},
 		"a Parquet file with no row":                           {parquet("SELECT 1 AS n WHERE false"), false, ""},
 		"a Parquet file with a row":                            {parquet("SELECT 1 AS n"), true, ""},
+		"a workbook with a header alone":                       {book(), false, ""},
+		"a workbook whose every row is dropped by the block":   {book([]any{"Total", 0}), false, ""},
+		"a workbook with a row":                                {book([]any{"A-1", 1}), true, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			db := duckDB(t)

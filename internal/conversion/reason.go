@@ -39,6 +39,24 @@ const (
 	whyDateInTime
 	whyNotYesNo
 	whyTooLong
+	whySerialZero
+	whySerial60
+	whySerialNegative
+	whySerialPast
+	whyNotTimeOfDay
+	whyNoSerials
+	whyNoSerialsNoFormat
+	whyNotOneOrZero
+	whyBoolCell
+	whyDateCell
+	whyShortDate
+	whySystemTag
+	whyNotShown
+	whyErrorCell
+	whyNoSavedValue
+	whyNotElapsed
+	whyTooManyDigits
+	whyStoredNotNumber
 )
 
 // notNullable ends the reason of a NULL in a column that takes none.
@@ -66,6 +84,22 @@ var reasons = [...]string{
 	whyNoDate:       "has a time and no date",
 	whyDateInTime:   "has a date, which a time column does not take",
 	whyNotYesNo:     "is not a yes or a no: true, false, yes, no, y, n, 1 or 0",
+
+	whySerialZero:        "is stored as day 0, which is no date",
+	whySerial60:          "is stored as day 60, which Excel has as 29 February 1900, a day that never was",
+	whySerialNegative:    "is stored as a negative number, which is no date and no time",
+	whySerialPast:        "is stored as a day after 9999-12-31",
+	whyNotTimeOfDay:      "is stored as a number of 1 or more, which is a day or longer and no time of day",
+	whyNoSerials:         "is a stored number, and the column declares serials: false, so no stored number in it is a date",
+	whyNoSerialsNoFormat: "is a stored number that fits none of the formats declared, and the column declares serials: false",
+	whyNotOneOrZero:      "is stored as a number other than 1 or 0",
+	whyBoolCell:          "is a boolean cell, which fits bit and text only",
+	whyDateCell:          "is a date cell, which a bit column does not take",
+	whyErrorCell:         "is an error cell",
+	whyNoSavedValue:      "the cell's formula has no saved value: open the workbook in Excel and save it",
+	whyNotElapsed:        "is a stored number in a cell whose number format is no time format, so it is no stored duration: where hours are typed as plain numbers, declare a number column with no duration",
+	whyTooManyDigits:     "is a stored number of 16 digits or more, which a cell does not hold exactly: a number that long must be stored as text",
+	whyStoredNotNumber:   "is stored as a number and is not one",
 }
 
 func (c *Column) reason(w why) string {
@@ -89,6 +123,8 @@ func (c *Column) reason(w why) string {
 		if len(c.formats) > 0 {
 			return "is not ISO text and fits none of the formats declared"
 		}
+	case whyShortDate, whySystemTag, whyNotShown:
+		return c.notShown(w)
 	case whyNotYesNo:
 		if c.keys.Yes != nil {
 			return "is not one of the words declared for yes and for no"
@@ -148,6 +184,7 @@ type Misfit struct {
 	// did not fit. tried says Key is worked out.
 	raw    string
 	spaced bool
+	kind   Kind
 	why    why
 	tried  bool
 }
@@ -167,8 +204,8 @@ func (c *Column) fail(v text, at Place, w why) {
 		return
 	}
 	c.failures = append(c.failures, Misfit{
-		File: c.file, Place: at, Value: Shown(string(v.raw)), Absent: v.absent, Reason: c.reason(w),
-		raw: string(v.raw), spaced: v.spaced, why: w,
+		File: c.file, Place: at, Value: Shown(string(v.raw)), Absent: v.absent || v.kind == NoSavedValue, Reason: c.reason(w),
+		raw: string(v.raw), spaced: v.spaced, kind: v.kind, why: w,
 	})
 }
 

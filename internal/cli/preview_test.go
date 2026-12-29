@@ -31,7 +31,7 @@ func (p previewEngine) Preview(_ context.Context, req engine.PreviewRequest) (en
 func text(s string) *string { return &s }
 
 var ordersPreview = engine.PreviewResult{
-	Pipeline: "orders", Source: "share", Format: "parquet", Matched: 3, File: "in/orders-03.parquet",
+	Pipeline: "orders", Source: "share", Format: "parquet", Matched: 3, File: "in/orders-03.parquet", Sheets: []engine.PreviewSheet{},
 	Columns: []engine.PreviewColumn{
 		{Column: "id", InFile: text("ID"), FileType: text("INT64"), LandsAs: text("bigint")},
 		{Column: "net", Declared: text("decimal(9,2)"), InFile: text("net"), FileType: text("DOUBLE"), LandsAs: text("decimal(9,2)"), Note: "converted from the file's type"},
@@ -100,7 +100,7 @@ func TestPreviewAsJSONIsTheEnginesResult(t *testing.T) {
 	r := runWith(previewEngine{result: ordersPreview}, "preview", "orders", "--format", "json")
 	want := `{"pipeline":"orders","source":"share","format":"parquet","matched":3,"file":"in/orders-03.parquet","columns":[` +
 		`{"column":"id","from":null,"declared":null,"optional":false,"in_file":"ID","position":null,"file_type":"INT64","lands_as":"bigint","value":null,"note":""},`
-	if r.code != cli.ExitOK || !strings.HasPrefix(r.stdout, want) || !strings.HasSuffix(r.stdout, `"not_loaded":[{"name":"internal","position":0,"type":"INT32"}],"records":null,"compared":null,"problems":[]}`+"\n") {
+	if r.code != cli.ExitOK || !strings.HasPrefix(r.stdout, want) || !strings.HasSuffix(r.stdout, `"not_loaded":[{"name":"internal","position":0,"type":"INT32"}],"records":null,"sheets":[],"undeclared":false,"compared":null,"problems":[]}`+"\n") {
 		t.Errorf("exit %d, stdout:\n%s", r.code, r.stdout)
 	}
 }

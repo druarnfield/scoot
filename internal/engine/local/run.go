@@ -309,8 +309,26 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 				return &plan.EarlierSuccess{RunKey: req.RunKey, RunID: e.RunID, At: e.At}, nil
 			}
 		}
+		// The rows of an encrypted workbook are never written to disk: its
+		// pipeline run has a DuckDB of its own, with no temp directory.
+		into, limit := db, ""
+		if pipeline.WorkbookPasswordVar() != "" {
+			inMemory, err := startUpInMemory(ctx, e.opts)
+			if err != nil {
+				stopped = err
+				break
+			}
+			into = inMemory
+			if limit, err = inMemory.MemoryLimit(ctx); err != nil {
+				limit = "DuckDB's"
+			}
+			c.emit(engine.Event{
+				Event: engine.EventLog, Level: engine.LevelInfo, RunID: &runID, Pipeline: &name,
+				Message: inMemoryOnly(ctx, inMemory, pipeline.Name),
+			})
+		}
 		pr, applied := pipelinerun.Run(ctx, pipelinerun.Request{
-			DB: db, Environment: st.instance, Project: p.File.Name, RunID: runID,
+			DB: into, Environment: st.instance, Project: p.File.Name, RunID: runID,
 			Pipeline: pipeline, Source: p.Source(pipeline.File.Source), LookupEnv: lookup,
 			Target: target, CreateSchemas: settings.CreateSchemas, FullRefresh: req.FullRefresh, Reread: req.Reread, RereadFrom: req.RereadFrom,
 			Sweep: req.Sweep, LoadConnections: settings.LoadConnections,
@@ -324,6 +342,10 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 			StagePoints: e.opts.StagePoints,
 			Now:         now,
 		})
+		if into != db {
+			into.Close()
+			pr.Error = outOfMemory(pr.Error, pipeline.Name, limit)
+		}
 		// The failure's message goes into the state row: redacted first.
 		pr = engine.Redact(c.redactor(), pr)
 		stages := state.Stages{ExtractMS: pr.ExtractMS, CheckMS: pr.CheckMS, LoadMS: pr.LoadMS, ApplyMS: pr.ApplyMS}
@@ -641,12 +663,17 @@ func (e *Engine) prepareWith(c *call, projectDir, environment string, selection 
 
 	// The sources the selected pipelines use, each once, when they are read.
 	var used []*project.Source
+	needed := env.EnvVars()
 	for _, pipeline := range pipelines {
 		if src := p.Source(pipeline.File.Source); sources && src != nil && !slices.Contains(used, src) {
 			used = append(used, src)
 		}
+		if sources {
+			// A selected pipeline's own secret, the password of an encrypted
+			// workbook, is refused unset here, before anything is read.
+			needed = append(needed, pipeline.EnvVars()...)
+		}
 	}
-	needed := env.EnvVars()
 	for _, src := range used {
 		needed = append(needed, src.EnvVars()...)
 	}

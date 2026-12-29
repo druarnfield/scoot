@@ -1,0 +1,69 @@
+scoot suggest finance-pack-2026-10.xlsx
+
+WRONG, WITHOUT SAYING SO: it reads 12 rows of data, and the table has 10
+
+---- The declaration the tests hold (finance_pack, messy_workbooks_test.go), which gives finance-pack-2026-10.expected.csv: 10 rows
+excel:
+  sheet: "P&L"
+  header_rows: 3
+  every_row_has: [code, account]
+  drop_rows: ["Total *", Gross profit]
+  ends_at: Operating profit
+  null_words: ["#DIV/0!"]
+columns:
+  section: {type: nvarchar(20), heading_in: code}
+  code: nvarchar(4)
+  account: nvarchar(40)
+  october_actual: {type: float, header: "* 20?? / Actual / £000"}
+  october_budget: {type: float, header: "* 20?? / Budget / £000"}
+  october_variance: {type: float, header: "* 20?? / Variance / £000"}
+  october_variance_pct: {type: float, header: "* 20?? / Variance / %"}
+  ytd_actual: {type: float, header: "Year to date / Actual / £000"}
+  ytd_budget: {type: float, header: "Year to date / Budget / £000"}
+  ytd_variance: {type: float, header: "Year to date / Variance / £000"}
+  ytd_variance_pct: {type: float, header: "Year to date / Variance / %"}
+
+---- The draft
+# A draft by scoot suggest from finance-pack-2026-10.xlsx, sheet "P&L".
+# Every line is a guess, made once: check it against the preview below.
+# Column H is empty. If there is a table on each side of it, give --range, such as B:G.
+source:
+files: finance-pack-2026-10.xlsx
+format: excel
+excel:
+  sheet: "P&L"
+  header_rows: 3
+  every_row_has: [account, actual]  # filled on every row of data in this file
+  drop_rows: ["Total *"]
+  null_words: ["#DIV/0!"]  # these load as NULL in every column: check that is meant
+columns:
+  section: {type: nvarchar(30), heading_in: code}  # from headings such as "Revenue": give it a name
+  code: {type: nvarchar(10), fill_down: true}  # blank cells take the value above: check that is meant
+  account: nvarchar(50)
+  actual: {type: float, header: "* 20?? / Actual / £000"}  # * 20?? is October 2026 in this file
+  budget: {type: float, header: "* 20?? / Budget / £000"}  # * 20?? is October 2026 in this file
+  variance: {type: float, header: "* 20?? / Variance / £000"}  # * 20?? is October 2026 in this file
+  variance_pct: {type: float, header: "* 20?? / Variance / %"}  # * 20?? is October 2026 in this file
+  year_to_date_actual: {type: float, header: "Year to date / Actual / £000"}
+  year_to_date_budget: {type: float, header: "Year to date / Budget / £000"}
+  year_to_date_variance: {type: float, header: "Year to date / Variance / £000"}
+  year_to_date_variance_pct: {type: float, header: "Year to date / Variance / %"}
+target:
+strategy:
+
+---- The draft's preview: what a pipeline run would read through it
+Sheet "P&L": 12 rows of data read. Header: rows 6 to 8. Ended by: sheet, after row 35.
+Rows dropped: blank 6, repeated_header 0, heading 6, drop_rows: Total * 3.
+  ROW  section          code    account                           actual      budget    variance  variance_pct  year_to_date_actual  year_to_date_budget  year_to_date_variance  year_to_date_variance_pct
+  10   "Revenue"        "4000"  "Wholesale"                       "1284.615"  "1250"    "34.615"  "0.0277"      "12410.2"            "12500"              "-89.8"                "-0.0072"
+  11   "Revenue"        "4010"  "Retail counters"                 "312.48"    "340"     "-27.52"  "-0.0809"     "3207.75"            "3400"               "-192.25"              "-0.0565"
+  12   "Revenue"        "4090"  "Carriage recharged *"            "41.07"     "0"       "41.07"   NULL          "388.9"              "0"                  "388.9"                NULL
+  16   "Cost of sales"  "5000"  "Goods for resale"                "-802.33"   "-790"    "-12.33"  "-0.0156"     "-7911.04"           "-7900"              "-11.04"               "-0.0014"
+  17   "Cost of sales"  "5010"  "Freight inwards"                 "-96.5"     "-88"     "-8.5"    "-0.0966"     "-915.625"           "-880"               "-35.625"              "-0.0405"
+  18   "Cost of sales"  "5050"  "Stock written off"               "0"         "-5"      "5"       "1"           "-61.2"              "-50"                "-11.2"                "-0.224"
+  21   "Cost of sales"  "5050"  "Gross profit"                    "739.335"   "707"     "32.335"  "0.0457"      "7118.985"           "7070"               "48.985"               "0.0069"
+  24   "Overheads"      "6000"  "Wages and salaries"              "-318.904"  "-325"    "6.096"   "0.0188"      "-3190.41"           "-3250"              "59.59"                "0.0183"
+  25   "Overheads"      "6100"  "Rent, rates and service charge"  "-74.25"    "-74.25"  "0"       "0"           "-742.5"             "-742.5"             "0"                    "0"
+  26   "Overheads"      "6200"  "Vehicle leases"                  "-38.115"   "-36"     "-2.115"  "-0.0588"     "-371.8"             "-360"               "-11.8"                "-0.0328"
+  27   "Overheads"      "6900"  "Bad debts **"                    "12.75"     "0"       "12.75"   NULL          "-4.1"               "-20"                "15.9"                 "0.795"
+  30   "Overheads"      "6900"  "Operating profit"                "320.816"   "271.75"  "49.066"  "0.1806"      "2810.175"           "2697.5"             "112.675"              "0.0418"

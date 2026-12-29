@@ -322,8 +322,8 @@ func TestTheFilesOfAFileSetAreReadInTheOrderGivenEachMatchedByItsOwnHeader(t *te
 }
 
 func TestAFormatThatIsNotBuiltIsRefused(t *testing.T) {
-	_, err := fileread.Read{Format: "excel", Columns: columns("a int")}.Into(context.Background(), duckDB(t), "orders")
-	if err == nil || !strings.Contains(err.Error(), "excel") {
+	_, err := fileread.Read{Format: "orc", Columns: columns("a int")}.Into(context.Background(), duckDB(t), "orders")
+	if err == nil || !strings.Contains(err.Error(), "orc") {
 		t.Errorf("got %v, want an error that names the format", err)
 	}
 }

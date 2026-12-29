@@ -65,9 +65,9 @@ The alternative was to fetch the rows that were found by a list of their keys. T
 
 None of these hands over a row. The order of connect, open, then extract or close stands.
 
-**`scoot preview` takes what a file holds as Go values** (`FileRecords`): a CSV file's records. This departs from two sentences above: that rows never cross the interface, and that a preview is the same read with a row limit, landing in a DuckDB table. The reasons:
+**`scoot preview` and `scoot suggest` take what a file holds as Go values** (`FileRecords`, `FileSheets`, `DraftBook`): a CSV file's records, a sheet's rows, a workbook's cells. This departs from two sentences above: that rows never cross the interface, and that a preview is the same read with a row limit, landing in a DuckDB table. The reasons:
 
-- **What a preview shows is not the extract.** It shows a value beside what it became, and the values that do not fit. An extract table has none of that, and a read that fails leaves no table at all (ADR 0015), where a preview must show the most.
+- **What a preview shows is not the extract.** It shows the rows that were dropped and by which rule, where the table ended, a value beside what it became, and the values that do not fit. An extract table has none of that, and a read that fails leaves no table at all (ADR 0015), where a preview must show the most.
 - **The reasons a rows interface was turned down do not reach it.** Those were that DuckDB's own readers would be pushed through Go, that one value type would be fixed for every kind, and that nothing above the extract stage gains from seeing rows. No row of a preview is loaded, its values are text for a person, and showing them is the whole of the command.
 - **The conversion is the run's own.** A preview goes through the same reader and the same conversion, so it cannot say that a value fits which a run refuses.
 

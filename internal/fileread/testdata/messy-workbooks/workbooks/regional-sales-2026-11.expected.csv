@@ -1,0 +1,9 @@
+region,customer_no,customer,product,channel,units,net_sales,invoice_date
+North,C0114,Quill & Sons,"Twine, 500 m",Counter,40,212,2026-11-03
+North,C0114,Quill & Sons,Hessian sack,Online,122,359.9,2026-11-09
+North,C0190,Larkfield Mills,"Twine, 500 m",Counter,19,100.7,2026-11-14
+South,C0022,Bramble Hardware,Galvanised pail,Phone,24,299.76,2026-11-04
+South,C0022,Bramble Hardware,Hessian sack,Phone,62,182.9,2026-11-17
+East,C0301,Pemberley Garden Centre,Galvanised pail,Online,52,649.48,2026-11-21
+East,C0318,Fennimore Café,"Tea towel, linen",Online,200,1190,2026-11-22
+West,C0407,Tidewater Chandlery,"Rope, 12 mm",Counter,11,511.5,2026-11-27

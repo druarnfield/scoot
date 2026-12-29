@@ -131,6 +131,7 @@ func (l *logger) Event(ev engine.Event) {
 		line, err := json.Marshal(jsonLine{
 			Time: now.Format("2006-01-02T15:04:05.000Z"), Level: ev.Level, Msg: ev.Message, RunID: ev.RunID, Event: ev.Event,
 			Pipeline: ev.Pipeline, Stage: ev.Stage, Rows: ev.Rows, DurationMS: ev.DurationMS, File: ev.File, Bytes: ev.Bytes, Files: ev.Files,
+			RowsDropped: ev.RowsDropped, Dropped: ev.Dropped,
 			Outcome: ev.Outcome, Error: ev.Error, Counts: ev.Counts, Code: ev.Code,
 		})
 		if err != nil {
@@ -197,20 +198,24 @@ var colours = map[engine.Level]string{
 // left out where they do not apply. The field names and event values are a
 // contract.
 type jsonLine struct {
-	Time       string                `json:"time"`
-	Level      engine.Level          `json:"level"`
-	Msg        string                `json:"msg"`
-	RunID      *string               `json:"run_id"`
-	Event      engine.EventKind      `json:"event"`
-	Pipeline   *string               `json:"pipeline,omitempty"`
-	Stage      *engine.Stage         `json:"stage,omitempty"`
-	Rows       *int64                `json:"rows,omitempty"`
-	DurationMS *int64                `json:"duration_ms,omitempty"`
-	File       *string               `json:"file,omitempty"`
-	Bytes      *int64                `json:"bytes,omitempty"`
-	Files      *int64                `json:"files,omitempty"`
-	Outcome    *engine.Outcome       `json:"outcome,omitempty"`
-	Error      *engine.PipelineError `json:"error,omitempty"`
-	Counts     *engine.RunCounts     `json:"counts,omitempty"`
-	Code       *engine.WarningCode   `json:"code,omitempty"`
+	Time       string           `json:"time"`
+	Level      engine.Level     `json:"level"`
+	Msg        string           `json:"msg"`
+	RunID      *string          `json:"run_id"`
+	Event      engine.EventKind `json:"event"`
+	Pipeline   *string          `json:"pipeline,omitempty"`
+	Stage      *engine.Stage    `json:"stage,omitempty"`
+	Rows       *int64           `json:"rows,omitempty"`
+	DurationMS *int64           `json:"duration_ms,omitempty"`
+	File       *string          `json:"file,omitempty"`
+	Bytes      *int64           `json:"bytes,omitempty"`
+	Files      *int64           `json:"files,omitempty"`
+	// RowsDropped and Dropped are a file_finished line's: the rows the
+	// pipeline's rules dropped, in all and for each rule.
+	RowsDropped *int64                `json:"rows_dropped,omitempty"`
+	Dropped     map[string]int64      `json:"dropped,omitempty"`
+	Outcome     *engine.Outcome       `json:"outcome,omitempty"`
+	Error       *engine.PipelineError `json:"error,omitempty"`
+	Counts      *engine.RunCounts     `json:"counts,omitempty"`
+	Code        *engine.WarningCode   `json:"code,omitempty"`
 }

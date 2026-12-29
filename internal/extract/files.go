@@ -43,6 +43,10 @@ type Files struct {
 	// NameParts are what the pipeline declares of the pattern's name parts.
 	// One that is not here is text (definition.NamePartType).
 	NameParts []NamePartColumn
+	// SheetParts are the columns of the name parts of a workbook pipeline's
+	// sheet pattern, in its order, each with its type filled in. Their
+	// values are the reader's: they differ by sheet and not by data file.
+	SheetParts []NamePartColumn
 	// From are the columns whose value is the file's name, the sheet's or the
 	// row's number, in their order.
 	From []FromColumn
@@ -51,7 +55,20 @@ type Files struct {
 	Block fileread.Block
 	// CSV is how a CSV file is written; its zero value is every default.
 	CSV CSVKeys
+	// Excel is which sheet of a workbook is read and which of its rows
+	// count; its zero value for any other format.
+	Excel ExcelKeys
+	// PasswordVar is the environment variable the password of an encrypted
+	// workbook is read from; empty where the pipeline declares none. The
+	// source reads it when the query is opened.
+	PasswordVar string
 }
+
+// ExcelKeys are the excel block's keys of the sheet and its rows.
+type ExcelKeys = fileread.ExcelKeys
+
+// DroppedRows is how many rows of a data file one rule dropped.
+type DroppedRows = fileread.Dropped
 
 // CSVKeys is how a CSV data file is written.
 type CSVKeys = fileread.CSVKeys
@@ -69,6 +86,11 @@ type FileColumn struct {
 	Header   []string
 	Position int
 	Optional bool
+	// The keys of a workbook's column that does not come from one cell of
+	// its row (fileread.Column).
+	FillDown      bool
+	HeadingIn     string
+	Like, RightOf string
 }
 
 // Listing is what opening a source query over data files found.
@@ -148,6 +170,9 @@ type FileRead struct {
 	Rows, Bytes int64
 	// Took is how long reading and converting it took.
 	Took time.Duration
+	// Dropped are the rows the pipeline's rules dropped, a count for each
+	// rule; none for a format that has no rule.
+	Dropped []DroppedRows
 }
 
 // HashedFile is one data file whose bytes scoot has read, and the listing
@@ -307,6 +332,9 @@ type fileSource struct {
 	ageUnknown string
 	// copies are the fetched copies of the source query that is open.
 	copies fetchedCopies
+	// lookup reads an environment variable: the password of an encrypted
+	// workbook is one's value.
+	lookup project.Lookup
 }
 
 // open lists the names the pattern can match and decides the file set: every
@@ -357,6 +385,9 @@ func (s *fileSource) open(ctx context.Context, q Query, o Options) (opened, erro
 	out := &listedFiles{source: s, query: *q.Files, pattern: pattern, parts: parts, progress: o.Progress, found: pick(files, pattern, parts, except)}
 	out.found.CaseOnly, out.found.CaseOnlyNames = butForCase(every, *q.Files)
 	out.found.WithSlashes = s.withSlashes(ctx, *q.Files)
+	if name := q.Files.PasswordVar; name != "" && s.lookup != nil {
+		out.query.Excel.Password, _ = s.lookup(name)
+	}
 	out.found.Under, out.found.Address, out.found.AgeUnknown = under, s.address, s.ageUnknown
 	out.set = out.found.FileSet
 	for _, c := range q.Files.Columns {
@@ -750,7 +781,7 @@ func (l *listedFiles) readerOf(ctx context.Context, f ListedFile) (fileread.Read
 		return fileread.Read{}, err
 	}
 	read := fileread.Read{
-		Format: l.query.Format, CSV: l.query.CSV, Block: l.query.Block,
+		Format: l.query.Format, CSV: l.query.CSV, Excel: l.query.Excel, Block: l.query.Block,
 		Files: []fileread.DataFile{{Name: f.Name, Path: place, Size: f.Size}},
 	}
 	if read.Columns = l.shape; read.Columns == nil {
@@ -759,7 +790,7 @@ func (l *listedFiles) readerOf(ctx context.Context, f ListedFile) (fileread.Read
 	read.RowColumns, read.FileColumns = l.query.ofTheReader(l.parts)
 	if finished := l.progress.FileFinished; finished != nil {
 		read.FileFinished = func(f fileread.Finished) {
-			finished(FileRead{Name: f.File, Rows: f.Rows, Bytes: f.Bytes, Took: f.Took})
+			finished(FileRead{Name: f.File, Rows: f.Rows, Bytes: f.Bytes, Took: f.Took, Dropped: f.Dropped})
 		}
 	}
 	return read, nil
@@ -785,6 +816,7 @@ func (l *listedFiles) listedColumns() []fileread.Column {
 		out = append(out, fileread.Column{
 			Name: c.Name, Type: c.Type, Nullable: c.Nullable, Keys: c.Keys,
 			Header: c.Header, Position: c.Position, Optional: c.Optional,
+			FillDown: c.FillDown, HeadingIn: c.HeadingIn, Like: c.Like, RightOf: c.RightOf,
 		})
 	}
 	return out

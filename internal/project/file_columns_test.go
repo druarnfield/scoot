@@ -144,11 +144,10 @@ func TestAFileColumnNeedsNoPositionWhereThereIsNoHeader(t *testing.T) {
 	wantProblems(t, load(t, share(patternShare, pipeline)))
 }
 
-// Excel is not yet built, which is all that is said of it: from: sheet_name
-// is right there.
+// from: sheet_name is a workbook's: a pipeline of format excel takes it.
 func TestTheSheetsNameIsAcceptedForExcel(t *testing.T) {
-	pipeline := replaced(t, byMonth(t, "  sheet: {from: sheet_name}\n"), "format: csv", "format: excel")
-	wantProblems(t, load(t, share(patternShare, pipeline)), shareOrdersPath+":3: format: excel is not yet built…")
+	pipeline := replaced(t, byMonth(t, "  sheet: {from: sheet_name}\n", "excel: {every_row_has: [order_no]}\n"), "format: csv", "format: excel")
+	wantProblems(t, load(t, share(patternShare, pipeline)))
 }
 
 // Section 6's table: where each file column may be named.
