@@ -75,7 +75,10 @@ For anyone who writes a scoot project or runs one: the pages there are, by what 
 - [Find out why a pipeline began to fail](how-to/find-out-why-a-pipeline-began-to-fail.md): where `scoot status --history` says to look first.
 - [Get past a broken or changed data file](how-to/get-past-a-broken-or-changed-data-file.md): the `scoot files` commands for a broken file, a changed file, a file to load again and a target whose list is missing.
 - [Install scoot](how-to/install-scoot.md): the image, the binary, and a server that cannot reach the registry.
-- [Load an encrypted workbook](how-to/load-an-encrypted-workbook.md): the key that gives scoot the password.
+- [Load a folder of CSV files, each once](how-to/load-a-folder-of-csv-files-each-once.md): an `append` pipeline over a folder that gains a file a day.
+- [Load a workbook](how-to/load-a-workbook.md): a draft from `scoot suggest`, a check with `scoot preview`, then a run.
+- [Load an encrypted workbook](how-to/load-an-encrypted-workbook.md): the key that gives scoot the password, and how to draft, preview and run with it.
+- [Read data files from SFTP, FTP or S3](how-to/read-data-files-from-sftp-ftp-or-s3.md): the three sources, and `scoot doctor` to check each.
 - [Recover from a failed or interrupted run](how-to/recover-from-a-failed-run.md): what the run left behind, and how to run it again.
 - [Repair a collation changed by hand](how-to/repair-a-collation-changed-by-hand.md): the statement that puts the column right.
 - [Upgrade scoot](how-to/upgrade-scoot.md): what to set, when to do it, and what the first run on the new engine does.
