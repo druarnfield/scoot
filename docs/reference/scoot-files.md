@@ -16,13 +16,14 @@ For the operator: every flag of `scoot files list`, `forget` and `accept`, their
 
 - A value follows its flag after a space or after `=`: `--format json` and `--format=json` are the same.
 - A flag given a value it does not take, a flag the command does not have and a flag with its value missing are usage errors: one `ERROR` line on stderr that ends "see scoot --help for usage", nothing on stdout, and exit 2.
-- A flag written with `...` takes one or more values, up to the next flag, and may be given more than once: `--select a b` and `--select a --select b` are the same.
+- A flag written with `...` takes one or more values, up to the next flag, and may be given more than once: `--file a b` and `--file a --file b` are the same.
 - **The subcommand comes first and the pipeline right after it,** before any flag. `scoot files` alone, a word that is no subcommand, and a subcommand with no pipeline after it are usage errors.
 - `forget` and `accept` have no `--format`, and `list` has no `--dry-run`.
 - **`forget` and `accept` without `--file` are usage errors.**
 - The result goes to stdout: for `list` a header and a row for each loaded file, and for `forget` and `accept` a line for each file and a closing count. Under `--dry-run` the last line says that nothing was written.
 - `accept` of a file that is loaded already, with the bytes it has now, says there is nothing to record.
 - [Get past a broken or changed data file](../how-to/get-past-a-broken-or-changed-data-file.md) has the commands for each case.
+- A code in brackets is the code of the error, or of the block or failure of a pipeline: [The codes](codes.md) has what each means and the way out.
 
 ```sh
 scoot files forget sales_orders --file 'in/sales-orders-2026-11*.csv' --dry-run
@@ -33,7 +34,7 @@ scoot files forget sales_orders --file 'in/sales-orders-2026-11*.csv' --dry-run
 | Code | When |
 |---|---|
 | 0 | The list was shown, or the change was made, or `--dry-run` printed it. `list` with a `--file` that picks no loaded file shows none and exits 0 |
-| 2 | Nothing was shown or changed: a usage error, a project that is not valid (`invalid_project`), a pipeline the project lacks (`unknown_pipeline`), a pipeline that reads no data files, or a `--file` of `forget` or `accept` that picks no file (`files_refused`), an environment the project lacks (`unknown_environment`), or a variable that is not set (`missing_env_var`). Stdout is empty |
+| 2 | Nothing was shown or changed: a usage error, a project that is not valid (`invalid_project`), no project (`no_project`), a variable that is not set (`missing_env_var`), an environment the project lacks (`unknown_environment`) or that cannot be connected to (`environment_unreachable`), a pipeline the project lacks (`unknown_pipeline`), a request that is refused as a whole, such as a pipeline that reads no data files or a `--file` of `forget` or `accept` that picks no file (`files_refused`), a target whose lock a run holds when `forget` or `accept` asks for it (`target_lock_held`), a source that `accept` cannot reach (`source_unreachable`), a state schema that is newer than this engine knows (`state_schema_newer`), or older than it needs or, for `accept`, not there yet (`state_schema_older`), a change that could not be written (`state_unwritable`), or any other error: [the codes](codes.md) has each. Stdout is empty |
 
 ## The JSON document
 
@@ -51,17 +52,17 @@ From `scoot files list sales_orders --file in/sales-orders-2026-12.csv --format 
 
 ```json
 {
-  "project": "docs_478",
+  "project": "sales",
   "environment": "dev",
   "pipeline": "sales_orders",
-  "target": "docs478.stg.sales_orders",
+  "target": "warehouse.stg.sales_orders",
   "state_schema_exists": true,
   "list_exists": true,
   "damaged": null,
   "files": [
     {
-      "project": "docs_478",
-      "target": "docs478.stg.sales_orders",
+      "project": "sales",
+      "target": "warehouse.stg.sales_orders",
       "file_name": "in/sales-orders-2026-12.csv",
       "size_bytes": 1422,
       "modified_at": "2026-12-29T06:47:30.2152371Z",

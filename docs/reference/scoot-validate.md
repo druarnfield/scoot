@@ -23,7 +23,7 @@ For the person who writes a project's files: every flag of `scoot validate`, its
 |---|---|
 | 0 | The project is valid |
 | 1 | A problem was found. Each is printed, and with `--format json` the document is whole |
-| 2 | A usage error, or no `scoot_project.yaml` in the project's directory (`no_project`). Stdout is empty |
+| 2 | A usage error, no `scoot_project.yaml` in the project's directory (`no_project`), or any other error: [the codes](codes.md) has each. Stdout is empty |
 
 ## The JSON document
 
