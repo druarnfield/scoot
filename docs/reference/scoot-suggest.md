@@ -16,7 +16,7 @@ For the person who writes a pipeline that reads workbooks: every flag of `scoot 
 | `--log-format text\|json` | `SCOOT_LOG_FORMAT`, then `text` | The form of the log lines on stderr. [What you may rely on](what-you-may-rely-on.md) names the fields of a JSON line |
 | `--log-level debug\|info\|warn\|error` | `info` | The lowest level logged. SQL statements are logged at `debug` |
 
-`scoot suggest PIPELINE` or `scoot suggest FILE` drafts the declaration of a workbook's sheet table, and then previews what the draft reads. It writes no file. [Drafting a pipeline for a workbook](drafting-a-workbook.md) says what it drafts and what it most often gets wrong.
+`scoot suggest PIPELINE` or `scoot suggest FILE` drafts a pipeline file for a workbook's sheet table, and then previews what the draft reads. It writes no file. [Drafting a pipeline for a workbook](drafting-a-workbook.md) says what it drafts and what it most often gets wrong.
 
 - A value follows its flag after a space or after `=`: `--format json` and `--format=json` are the same.
 - A flag given a value it does not take, a flag the command does not have and a flag with its value missing are usage errors: one `ERROR` line on stderr that ends "see scoot --help for usage", nothing on stdout, and exit 2.
