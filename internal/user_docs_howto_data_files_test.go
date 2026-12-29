@@ -22,10 +22,10 @@ var howToPagesOfDataFiles = []struct{ file, title string }{
 }
 
 var (
-	stepCode    = regexp.MustCompile("`[^`]*`")
-	linkedTarget  = regexp.MustCompile(`\]\([^)]*\)`)
+	stepCode     = regexp.MustCompile("`[^`]*`")
+	linkedTarget = regexp.MustCompile(`\]\([^)]*\)`)
 	stepStart    = regexp.MustCompile(`^\s*(?:[-*]|\d+\.)\s+`)
-	sentenceEnd = regexp.MustCompile(`[.?!](?:\*\*)?(?:\s|$)`)
+	sentenceEnd  = regexp.MustCompile(`[.?!](?:\*\*)?(?:\s|$)`)
 )
 
 // docSentences counts the sentences of a paragraph or a step: its code and
