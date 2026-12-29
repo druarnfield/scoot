@@ -1,0 +1,8 @@
+# pipelines/sales_order_header.yaml
+source: aw_oracle
+table: ADVENTUREWORKS.SALES_ORDER_HEADER
+target: landing.sales_order_header
+strategy: merge
+key: [SALES_ORDER_ID]
+watermark: MODIFIED_DATE
+tags: [nightly, merged]

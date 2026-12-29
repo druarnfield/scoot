@@ -1,0 +1,6 @@
+# pipelines/sales_territory.yaml
+source: aw_sqlserver
+table: Sales.SalesTerritory
+target: landing.sales_territory
+strategy: full
+tags: [nightly]

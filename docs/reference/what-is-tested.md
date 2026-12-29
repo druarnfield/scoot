@@ -78,8 +78,8 @@ Not tested:
 
 Of [Call scoot from Airflow](../how-to/call-scoot-from-airflow.md):
 
-- **Tried:** a DAG of this shape ran under Airflow 3.1.7 with provider 4.5.2 on 27 December 2026 (`infra/airflow/`): the image through the `DockerOperator`, the project as a bind mount, every connection value from a Connection, and `{{ run_id }}` as the run key, loading from an Oracle and a SQL Server source.
-- **Not verified:** a retry skipping what had succeeded, a task stopped by Airflow, and how the Airflow UI renders a container line that is itself JSON.
+- **Tried:** the page's DAG file ran under Airflow 3.1.7 with provider 4.5.2 on 29 December 2026 (`infra/airflow/`): the image through the `DockerOperator`, the project as a bind mount, every connection value from a Connection, and `{{ run_id }}` as the run key, loading from an Oracle and a SQL Server source. A retry skipped the pipeline that had succeeded and loaded the one that had failed, and a task marked failed while it ran was stopped with SIGTERM and recorded as `interrupted`.
+- **Not verified:** how the Airflow UI renders a container line that is itself JSON, and an Airflow that does not itself run in a container.
 
 ## Stated inside a sentence of another page
 
@@ -98,7 +98,7 @@ A statement that stands inside a sentence about something else stays in its sent
 
 | Page | Run |
 |---|---|
-| [Install scoot](../how-to/install-scoot.md) | not yet run |
+| [Install scoot](../how-to/install-scoot.md) | On 29 December 2026, on the dev machine (Ubuntu, glibc 2.39), with an image built from the branch and stamped 0.3.0, since 0.3.0 was not published: the image saved and loaded, the Linux archive packed from that image, checked and unpacked, and `doctor` and a run from the image and from the binary, reading `mssql` and `oracle` into `target`. The pull from the registry, the sums and the archive were followed with the published v0.1.0. Not run: the steps on Windows |
 | [Connect to a SQL Server whose certificate is refused](../how-to/connect-to-a-sql-server-whose-certificate-is-refused.md) | Run on 29 December 2026, in two places. On `mssql` and `target`, which present certificates SQL Server made for itself: the refusal, `trust_server_certificate`, the refusals of `encrypt: disable`, `encrypt: strict` and `tls_min: 1.3`, and the load. On the dev machine's containers, a SQL Server 2017 whose certificate a private CA signed and a SQL Server 2019: `SSL_CERT_FILE` with the image and with the binary, `certificate`, `host_name_in_certificate`, `server_certificate` and the load. Not run: Windows, a derived image, a certificate with only a common name, and SQL Server 2022 as first released |
 | [Connect to Oracle over TCPS](../how-to/connect-to-oracle-over-tcps.md) | Run on 29 December 2026, in two places, because `oracle` has no TCPS address. On the dev machine's container Oracle XE 21, every step over TCPS: the CA in `SSL_CERT_FILE` and in a wallet, each refusal of the table, `trust_server_certificate` and the load. On `oracle` (Oracle Free 26ai, which requires native encryption): `tcps: true` at the TCP port, a port nothing answers at, the native levels, `ORA-12660` and the load over TCP. Not run: a certificate with only a common name |
 | [Load a folder of CSV files, each once](../how-to/load-a-folder-of-csv-files-each-once.md) | Followed in full on the dev machine's containers, 29 December 2026: a `local` folder into SQL Server 2019 |
@@ -112,5 +112,5 @@ A statement that stands inside a sentence about something else stays in its sent
 | [Find out why a pipeline began to fail](../how-to/find-out-why-a-pipeline-began-to-fail.md) | Followed in full on 29 December 2026, from the dev server `oracle` into `target`, but for a fingerprint that an older engine did not record |
 | [Repair a collation changed by hand](../how-to/repair-a-collation-changed-by-hand.md) | Followed in full on 29 December 2026, from the dev server `oracle` into `target` |
 | [Read an SSAS model in chunks](../how-to/read-an-ssas-model-in-chunks.md) | Run on 29 December 2026 against the SSAS VM's Tabular model of the Adventure Works warehouse (SSAS 2022), into `target`: the page's DAX statement in five chunks, one year alone, the values from a values statement, `chunk_connections: 2` and a chunk with no row. Not run: an MDX statement, the Multidimensional model, a chunk that fails, and an account that is not an administrator |
-| [Upgrade scoot](../how-to/upgrade-scoot.md) | not yet run |
-| [Call scoot from Airflow](../how-to/call-scoot-from-airflow.md) | not yet run |
+| [Upgrade scoot](../how-to/upgrade-scoot.md) | On 29 December 2026, from the published image of v0.1.0 to an image built from the branch and stamped 0.3.0, reading `mssql` and `oracle` into `target`: every step, and each of the three refusals. Not run: an upgrade while a run is going, the binary, and the first run on a large record, whose figures are a development machine's |
+| [Call scoot from Airflow](../how-to/call-scoot-from-airflow.md) | On 29 December 2026, on the dev machine's Airflow 3.1.7 with provider 4.5.2, itself in containers, with an image built from the branch, reading `mssql` and `oracle` into `target`: the DAG file as shown (`infra/airflow/`), its nightly load on the schedule and by a trigger, its full refresh, its sweep, a retry and a task stopped from Airflow. Not run: a DAG for a reread, a sweep as a second task, staged ordering, and `--log-format json` |

@@ -1,0 +1,6 @@
+# sources/aw_oracle.yaml
+type: oracle
+host: {env: AW_ORACLE_HOST}
+service_name: FREEPDB1
+user: {env: AW_ORACLE_USER}
+password: {env: AW_ORACLE_PASSWORD}

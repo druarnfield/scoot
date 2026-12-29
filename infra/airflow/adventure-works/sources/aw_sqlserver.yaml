@@ -1,0 +1,7 @@
+# sources/aw_sqlserver.yaml
+type: sqlserver
+host: {env: AW_SQLSERVER_HOST}
+database: AdventureWorks2022
+trust_server_certificate: true
+user: {env: AW_SQLSERVER_USER}
+password: {env: AW_SQLSERVER_PASSWORD}
