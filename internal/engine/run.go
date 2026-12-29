@@ -215,6 +215,35 @@ const (
 	// unread without saying so, or whose value the watermark column cannot
 	// hold.
 	BlockRereadRefused PipelineErrorCode = "reread_refused"
+	// BlockNoMatchingFile is a pipeline that reads data files none of which
+	// matches its file pattern.
+	BlockNoMatchingFile PipelineErrorCode = "no_matching_file"
+	// BlockAmbiguousFileName is a data file whose name fits the file pattern
+	// in more than one way, which give a name part different texts.
+	BlockAmbiguousFileName PipelineErrorCode = "ambiguous_file_name"
+	// BlockInvalidNamePart is a matching file whose name holds text for a
+	// name part that does not fit the type the pipeline gives the part.
+	BlockInvalidNamePart PipelineErrorCode = "invalid_name_part"
+	// BlockInvalidFileName is a matching file whose name the list of loaded
+	// files cannot hold: it is too long, ends in a space, or is not valid
+	// UTF-8.
+	BlockInvalidFileName PipelineErrorCode = "invalid_file_name"
+	// BlockChangedFile is a loaded file whose bytes changed, under append:
+	// the rows it gave are in the target and cannot be taken back.
+	BlockChangedFile PipelineErrorCode = "changed_file"
+	// BlockLoadedFilesMissing is a target with rows and no list of loaded
+	// files, under append.
+	BlockLoadedFilesMissing PipelineErrorCode = "loaded_files_missing"
+	// BlockLoadedFileRenamed is a matching file with the content of a loaded
+	// file under another name, found under append after the source's kind,
+	// host or root changed.
+	BlockLoadedFileRenamed PipelineErrorCode = "loaded_file_renamed"
+	// BlockFilesDiffer is a Parquet file set whose files do not agree on a
+	// column the pipeline loads: one lacks it, or states another type.
+	BlockFilesDiffer PipelineErrorCode = "files_differ"
+	// BlockSettlingTimeUnknown is a pipeline with a settling time on a source
+	// whose listing does not say how old a data file is.
+	BlockSettlingTimeUnknown PipelineErrorCode = "settling_time_unknown"
 )
 
 // The codes of a failure while running.

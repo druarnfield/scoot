@@ -28,16 +28,6 @@ func valuesNotRecorded(t *testing.T, f *testdb.Fixture, result engine.RunResult,
 	}
 }
 
-// fileRunFailed is the message of a run whose one pipeline failed with the
-// code.
-func fileRunFailed(t *testing.T, result engine.RunResult, code engine.PipelineErrorCode) string {
-	t.Helper()
-	if len(result.Pipelines) != 1 || result.Pipelines[0].Error == nil || result.Pipelines[0].Error.Code != code {
-		t.Fatalf("the run: %s; want %s", reasons(result), code)
-	}
-	return result.Pipelines[0].Error.Message
-}
-
 // textsNotRecorded is that for a failure with another code: the texts are in
 // the result and the log and not in the record, which says what keeps has.
 func textsNotRecorded(t *testing.T, f *testdb.Fixture, result engine.RunResult, sink *events, code engine.PipelineErrorCode, values, keeps []string) {
@@ -149,6 +139,22 @@ func TestTheKeysAMergeFailsOverAreNotWrittenToScootsRecords(t *testing.T) {
 			valuesNotRecorded(t, f, result, sink, c.values, c.keeps)
 		})
 	}
+}
+
+// A merge from data files keeps which files the rows of a key are in: a
+// file's name is no value of a row.
+func TestTheKeysAFileMergeFailsOverAreNotWrittenToScootsRecordsAndTheFilesAre(t *testing.T) {
+	t.Parallel()
+	f := testdb.New(t)
+	s := newDrop(t, f, "in/orders-*.csv", "merge\nkey: [order_no]")
+	s.put(t, "in/orders-1.csv", ordersHeader+order("KX-7001", 1)+order("KX-7002", 1)+order("KX-7002", 2))
+	s.put(t, "in/orders-2.csv", ordersHeader+order("KX-7001", 2))
+	result, sink := s.run(t)
+	valuesNotRecorded(t, f, result, sink, []string{"KX-7001", "KX-7002"}, []string{
+		"the data files have 2 keys on more than one row",
+		"the key is order_no (a key with 2 rows, in in/orders-1.csv and in/orders-2.csv; a key with 2 rows, both in in/orders-1.csv)",
+		"keep one row of each key in the files",
+	})
 }
 
 // The check before writing records which columns do not fit, their types and

@@ -89,6 +89,26 @@ func watermarkColumn(in Input, src Source, def definition.Definition) (*Watermar
 		}
 	case project.SourceSSAS:
 		// Refused by validate: no statement can be given a filter.
+	case project.SourceLocal, project.SourceSFTP, project.SourceFTP, project.SourceS3:
+		// The column's type is the one it lands as: declared, or for a
+		// Parquet column with no entry the file's own. The watermark is only
+		// the age of a row (ADR 0022), so it needs an order and no more, and
+		// a rowversion is no type a file's column can have.
+		c, is := def.Columns[at], "is"
+		if c.Declared != nil {
+			is = "is declared"
+		}
+		name := c.Type
+		if t, err := definition.ParseWritableType(c.Type); err == nil {
+			name = t.Name
+		}
+		if f := source.SQLServerWatermark(source.Column{Type: name}); f == source.FamilyNumber || f == source.FamilyDatetime {
+			w.Family = f
+			return w, Decision{}
+		}
+		return nil, blocked(engine.BlockInvalidWatermark,
+			"the watermark of %s cannot be used: column %s %s %s; name a column that holds a whole or exact number, a date, or a date and time without a time zone",
+			in.Pipeline, w.Column.Name, is, c.Type)
 	default:
 		panic(&project.UnnamedKindError{Switch: "the watermark's type family", Kind: kind})
 	}
@@ -214,6 +234,27 @@ func (d *Decision) startAt(in Input, w *Watermark) {
 			"%s: this run reads every row of %s once and records a watermark on %s; a row it reads again replaces itself",
 			why, in.Source.Object, w.Column.Name)})
 	}
+}
+
+// agedBy gives the decision of a merge over data files its watermark, which
+// is only the age of a row: by it duplicate_keys: newest tells the newest row
+// of a key. No read starts from it and no value of it is recorded, so a run
+// and a plan show no watermark.
+func (d *Decision) agedBy(w *Watermark) {
+	if w == nil || d.Block != nil || d.Skip != nil {
+		return
+	}
+	d.AgedBy = w
+}
+
+// NewestBy is the watermark by which a merge that keeps the newest row of
+// each key tells which that is: the one its read starts from, or the one that
+// is only the age of a row. Nil when the pipeline declares none.
+func (d Decision) NewestBy() *Watermark {
+	if d.AgedBy != nil {
+		return d.AgedBy
+	}
+	return d.Watermark
 }
 
 // reads is what the pipeline reads of the source, as a watermark records it:

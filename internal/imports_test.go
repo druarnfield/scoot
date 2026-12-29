@@ -57,6 +57,19 @@ const (
 	oraPath = "github.com/sijms/go-ora"
 	// mssqldbPath is go-mssqldb, held in third_party/ too.
 	mssqldbPath = "github.com/microsoft/go-mssqldb"
+	// sftpPath and sshPath are the libraries of the sftp file source (file
+	// sources spec #394, section 25): its driver is their only importer.
+	sftpPath = "github.com/pkg/sftp"
+	sshPath  = "golang.org/x/crypto/ssh"
+	// ftpPath is the library of the ftp file source, by the same rule.
+	ftpPath = "github.com/jlaffaye/ftp"
+	// awsPath and smithyPath are the libraries of the s3 file source: its
+	// driver is their only importer. awsConfigPath is the SDK's
+	// configuration loader, which finds credentials no source file names
+	// (ADR 0028): nothing imports it, and scoot's module does not hold it.
+	awsPath       = "github.com/aws/aws-sdk-go-v2"
+	smithyPath    = "github.com/aws/smithy-go"
+	awsConfigPath = "github.com/aws/aws-sdk-go-v2/config"
 )
 
 // The modules of section 17, by their path under internal/.
@@ -64,7 +77,7 @@ var (
 	pure   = []string{"project", "source", "definition", "plan"}
 	access = []string{"duck", "mssql", "oracle"}
 	// kinds are the packages of the source kinds, one each.
-	kinds = []string{"oracle", "sqlserver", "ssas"}
+	kinds = []string{"oracle", "sqlserver", "ssas", "sftpsource", "ftpsource", "s3source"}
 	// text are the two leaves that write a name, a value or a number into
 	// text. They import the standard library only, and any package but
 	// engine may import them, as any may import engine.
@@ -101,11 +114,58 @@ var allowed = map[string][]string{
 
 	// extract is the one interface to every source kind, and the one switch
 	// that turns a source declaration into a connected source (ADR 0012).
-	"internal/extract": in("engine", pure, "duck", kinds),
+	"internal/extract": in("engine", pure, "duck", kinds, "filesource", "filepattern", "fileread", "fetched"),
+
+	// The file sources (file sources spec #394, section 25). filesource is
+	// the driver interface of the file source kinds, and the local driver:
+	// it imports the standard library only, and the driver of a remote kind
+	// is a package of its own, the only importer of its library. conversion
+	// is the one conversion of a value that arrives as text (ADR 0026). Both
+	// are pure: neither imports DuckDB or a driver.
+	"internal/filesource": {},
+	// The one suite of list-and-fetch cases every file source kind passes.
+	// Only tests import it.
+	"internal/filesource/drivertest": in("filesource"),
+	// fakesource is a file source in the test's own process, for the faults
+	// of a fetch that no container shows at an exact byte (ADR 0020). Only
+	// tests import it.
+	"internal/filesource/fakesource": in("filesource"),
+	// fetched keeps the folders of fetched copies: each one's lock, the sweep
+	// of those nobody holds, and the free space beside them. It imports the
+	// standard library and the system's calls only.
+	"internal/fetched": {},
+	// sftpsource is the driver of the sftp file source: the only importer of
+	// the SFTP and SSH libraries, and of scoot's own it imports the driver
+	// interface alone. Only extract imports it. sftptest puts the tests'
+	// data files on the SFTP server of compose.yaml; only tests import it.
+	"internal/sftpsource":          in("filesource"),
+	"internal/sftpsource/sftptest": in("sftpsource", "testdb"),
+	// ftpsource is the driver of the ftp file source, by the same rules, and
+	// ftptest puts the tests' data files on the FTP servers of compose.yaml.
+	"internal/ftpsource":         in("filesource"),
+	"internal/ftpsource/ftptest": in("ftpsource", "testdb"),
+	// s3source is the driver of the s3 file source: the only importer of
+	// the AWS SDK, and of scoot's own it imports the driver interface
+	// alone. Only extract imports it. s3test puts the tests' data files in
+	// the S3-compatible store of compose.yaml; only tests import it.
+	"internal/s3source":        in("filesource"),
+	"internal/s3source/s3test": in("s3source", "testdb"),
+	// filepattern is the pattern matcher (ADR 0023), pure as they are: it
+	// imports the standard library only.
+	"internal/filepattern": {},
+	"internal/conversion":  in("definition"),
+	// fileread holds the format readers: it reads a file set into an extract
+	// table, through the conversion and the shared table function. It knows
+	// no source kind, and only extract imports it.
+	"internal/fileread": in("definition", "duck", "tablefunc", "conversion"),
+	// The Parquet files the tests write: DuckDB's own writer, and a footer
+	// written by hand for the types that writer has none of. Only tests
+	// import it.
+	"internal/fileread/parquettest": in("duck"),
 
 	// The pure modules import each other and the contract, never an access
 	// module.
-	"internal/project":    in("engine", pure),
+	"internal/project":    in("engine", pure, "filepattern", "conversion"),
 	"internal/source":     in("engine", pure),
 	"internal/definition": in("engine", pure),
 	"internal/plan":       in("engine", pure),
@@ -195,6 +255,49 @@ var usesGoOra = []string{"internal/oracle", "internal/testdb"}
 // changes 6 and 7).
 var usesGoMSSQLDB = []string{"internal/mssql", "internal/testdb"}
 
+// usesSFTP lists the packages that may import the SFTP and SSH libraries:
+// the driver of the sftp file source, and the package its tests and the
+// engine's put data files on the test server with.
+var usesSFTP = []string{"internal/sftpsource", "internal/sftpsource/sftptest"}
+
+// ofSFTP reports whether an import is of one of those libraries.
+func ofSFTP(imp string) bool {
+	return imp == sftpPath || strings.HasPrefix(imp, sftpPath+"/") || imp == sshPath || strings.HasPrefix(imp, sshPath+"/")
+}
+
+// usesFTP lists the packages that may import the FTP library: the driver of
+// the ftp file source alone. The tests' data files reach its servers through
+// a folder of this machine.
+var usesFTP = []string{"internal/ftpsource"}
+
+// usesS3 lists the packages that may import the AWS SDK: the driver of the
+// s3 file source, and the package its tests and the engine's put data files
+// in the test store with.
+var usesS3 = []string{"internal/s3source", "internal/s3source/s3test"}
+
+// ofS3 reports whether an import is of the AWS SDK or of the library under
+// it.
+func ofS3(imp string) bool {
+	return imp == awsPath || strings.HasPrefix(imp, awsPath+"/") || imp == smithyPath || strings.HasPrefix(imp, smithyPath+"/")
+}
+
+// The SDK's configuration loader reads the environment, shared profiles,
+// single sign-on and the role of the machine. Scoot's module does not hold
+// it, so nothing in scoot can call it.
+func TestTheSDKsConfigurationLoaderIsNoPartOfScoot(t *testing.T) {
+	mod, err := os.ReadFile(filepath.Join("..", "go.mod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range strings.Split(string(mod), "\n") {
+		for _, module := range []string{awsConfigPath, "github.com/aws/aws-sdk-go-v2/credentials"} {
+			if fields := strings.Fields(line); len(fields) > 0 && fields[0] == module {
+				t.Errorf("go.mod holds %s: it finds credentials no source file names (ADR 0028), and an s3 source is given its keys alone", module)
+			}
+		}
+	}
+}
+
 // namesNoKind lists the packages that see a source only through extract:
 // they neither import a kind's package nor ask a source which kind it is.
 var namesNoKind = []string{"internal/engine/local", "internal/pipelinerun"}
@@ -202,10 +305,10 @@ var namesNoKind = []string{"internal/engine/local", "internal/pipelinerun"}
 // kindNames are what package project calls the kinds: the types a source
 // file writes, and the fields and types of a source's declaration.
 var kindNames = []string{
-	"SourceOracle", "SourceSQLServer", "SourceSSAS",
-	"Oracle", "SQLServer", "SSAS",
-	"OracleSource", "SQLServerSource", "SSASSource",
-	"ResolvedOracleSource", "ResolvedSQLServerSource", "ResolvedSSASSource",
+	"SourceOracle", "SourceSQLServer", "SourceSSAS", "SourceLocal", "SourceSFTP", "SourceFTP", "SourceS3",
+	"Oracle", "SQLServer", "SSAS", "Local", "SFTP", "FTP", "S3",
+	"OracleSource", "SQLServerSource", "SSASSource", "LocalSource", "SFTPSource", "FTPSource", "S3Source",
+	"ResolvedOracleSource", "ResolvedSQLServerSource", "ResolvedSSASSource", "ResolvedLocalSource", "ResolvedSFTPSource", "ResolvedFTPSource", "ResolvedS3Source",
 }
 
 func TestTheEngineNamesNoSourceKind(t *testing.T) {
@@ -283,6 +386,9 @@ func TestImportRules(t *testing.T) {
 		}
 		for _, imp := range imports[pkg] {
 			checkImport(t, pkg, imp, may)
+			if ofS3(imp) && !slices.Contains(usesS3, pkg) {
+				t.Errorf("%s imports %s; only %v import the AWS SDK", pkg, imp, usesS3)
+			}
 		}
 	}
 }
@@ -291,6 +397,7 @@ func TestImportRules(t *testing.T) {
 // scoot's own the package may import. The first rule that applies decides.
 func checkImport(t *testing.T, pkg, imp string, may []string) {
 	t.Helper()
+	checkFTPImport(t, pkg, imp)
 	switch {
 	case strings.HasPrefix(imp, modulePath+"/"):
 		dep := strings.TrimPrefix(imp, modulePath+"/")
@@ -312,6 +419,16 @@ func checkImport(t *testing.T, pkg, imp string, may []string) {
 		t.Errorf("%s imports %s; only %v import go-ora", pkg, imp, usesGoOra)
 	case (imp == mssqldbPath || strings.HasPrefix(imp, mssqldbPath+"/")) && !slices.Contains(usesGoMSSQLDB, pkg):
 		t.Errorf("%s imports %s; only %v import go-mssqldb", pkg, imp, usesGoMSSQLDB)
+	case ofSFTP(imp) && !slices.Contains(usesSFTP, pkg):
+		t.Errorf("%s imports %s; only %v import the SFTP and SSH libraries", pkg, imp, usesSFTP)
+	}
+}
+
+// checkFTPImport holds the FTP library to its one importer.
+func checkFTPImport(t *testing.T, pkg, imp string) {
+	t.Helper()
+	if imp == ftpPath && !slices.Contains(usesFTP, pkg) {
+		t.Errorf("%s imports %s; only %v import the FTP library", pkg, imp, usesFTP)
 	}
 }
 
@@ -336,6 +453,12 @@ func driverOf(imp string) string {
 		return oraPath
 	case imp == mssqldbPath || strings.HasPrefix(imp, mssqldbPath+"/"):
 		return mssqldbPath
+	case ofSFTP(imp):
+		return sftpPath
+	case imp == ftpPath:
+		return ftpPath
+	case ofS3(imp):
+		return awsPath
 	}
 	return ""
 }
@@ -348,7 +471,7 @@ func TestATestImportsADriverOnlyWhereTheRulesSay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	may := map[string][]string{driverPath: usesDuckDB, oraPath: usesGoOra, mssqldbPath: usesGoMSSQLDB}
+	may := map[string][]string{driverPath: usesDuckDB, oraPath: usesGoOra, mssqldbPath: usesGoMSSQLDB, sftpPath: usesSFTP, ftpPath: usesFTP, awsPath: usesS3}
 	used := map[string]bool{}
 	for file, imports := range testImports(t, root) {
 		pkg := path.Dir(file)

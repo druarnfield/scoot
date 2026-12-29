@@ -49,3 +49,33 @@ Both are written by the kind, in the source's own SQL, into the SELECT scoot gen
 - **The key read goes through a second connection,** opened as the first is: one connection carries one extract.
 
 The alternative was to fetch the rows that were found by a list of their keys. The owner turned it down (#321, section 3): a list of keys has to be written in each source's SQL for every key type, meets limits such as Oracle's 1,000 values in a list, and is compared by the source's collation and not the target's.
+
+## Amendment: a source query over data files may be asked about its files, and shows a person what one holds
+
+*Added 28 December 2026 (#394). Accepted by the owner. It was written after the build: no ticket had named the conflict with the text above.*
+
+**What a run loads still never crosses the interface.** A source fills the extract table and gives its row count, for a data file as for a table. Two things are added for the kinds whose source query is a set of data files, and any other kind answers them with an error.
+
+**Between opening a source query and extracting from it, the engine may ask about the files.** Opening lists them. Which of them a run reads is decided above the interface, from the list of loaded files and the strategy, so the engine asks for what it decides by, and then says what it decided:
+
+- to take the SHA-256 of a file (`HashFile`), which tells a changed file from one whose listing alone moved;
+- to compare the footers of Parquet files (`CompareFiles`), after which the source query's columns are known;
+- whether a file gives any row at all (`HoldsRow`), for a group replace that would otherwise leave an emptied file's old rows unsaid;
+- to read only the files it names (`ReadFiles`), and to mark each row with the file it came from (`MarkFiles`), for an error that must name the file.
+
+None of these hands over a row. The order of connect, open, then extract or close stands.
+
+**`scoot preview` takes what a file holds as Go values** (`FileRecords`): a CSV file's records. This departs from two sentences above: that rows never cross the interface, and that a preview is the same read with a row limit, landing in a DuckDB table. The reasons:
+
+- **What a preview shows is not the extract.** It shows a value beside what it became, and the values that do not fit. An extract table has none of that, and a read that fails leaves no table at all (ADR 0015), where a preview must show the most.
+- **The reasons a rows interface was turned down do not reach it.** Those were that DuckDB's own readers would be pushed through Go, that one value type would be fixed for every kind, and that nothing above the extract stage gains from seeing rows. No row of a preview is loaded, its values are text for a person, and showing them is the whole of the command.
+- **The conversion is the run's own.** A preview goes through the same reader and the same conversion, so it cannot say that a value fits which a run refuses.
+
+What bounds it: these calls are for a person's eyes alone. `run` and `plan` use none of them, and nothing they give is written to a target or to scoot's records.
+
+Not taken:
+
+- **Landing a preview in DuckDB tables,** one for the rows and others for what became of them. The engine would read them straight back into Go to print them, and the shape of those tables would be a second interface.
+- **An interface of its own beside this one.** It would open the same connection and list, fetch and read the same files, with every kind behind both.
+
+A preview of a table or a query of a database is still not built, and the text above still says how it would be: the same read with a row limit.

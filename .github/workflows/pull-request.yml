@@ -84,8 +84,9 @@ jobs:
     needs: changed
     if: ${{ !cancelled() && (needs.changed.result != 'success' || needs.changed.outputs.full == 'true') }}
     runs-on: ubuntu-24.04
-    # A cold runner pulls three database images, waits for Oracle to start and
-    # builds the image from nothing before any test runs.
+    # A cold runner pulls three database images and the SFTP server's, waits
+    # for Oracle to start and builds the image from nothing before any test
+    # runs.
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -93,8 +94,12 @@ jobs:
         with:
           go-version-file: go.mod
       # The unit tests and the integration tests, against the containers of
-      # compose.yaml: SQL Server 2019 and 2017 and Oracle XE. A database that
-      # does not come up fails the job.
+      # compose.yaml: SQL Server 2019 and 2017, Oracle XE and the SFTP server
+      # of the file source tests, which `make databases` starts with them and
+      # whose port the Makefile hands the tests. A container that does not
+      # come up fails the job. The three FTP servers start with them and are
+      # handed to the tests in the same way. So with the S3-compatible store
+      # of the s3 file source's tests, over HTTP and over HTTPS.
       - name: Go tests against the test databases
         run: make test-integration
       # Builds the image exactly as `make image` does locally and runs the

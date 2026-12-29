@@ -29,6 +29,10 @@ func TargetLock(targetKey string) string {
 	return "scoot:target:" + hex.EncodeToString(sum[:])
 }
 
+// invokedBy is who is connected, as the records hold it: the SQL Server login
+// and the client's host name.
+const invokedBy = "SUSER_SNAME() + N'@' + HOST_NAME()"
+
 // Run is a run as it is recorded when it starts.
 type Run struct {
 	ID            string
@@ -51,7 +55,7 @@ type Run struct {
 func StartRun(ctx context.Context, r mssql.Executor, run Run) (time.Time, error) {
 	_, err := r.Exec(ctx, fmt.Sprintf(`INSERT INTO _scoot.runs
 	(run_id, project, environment, engine_version, selectors, excludes, full_refresh, reread, sweep, run_key, invoked_by, started_at, outcome)
-SELECT %[1]s, %s, %s, %s, %s, %s, %s, %s, %s, %s, SUSER_SNAME() + N'@' + HOST_NAME(), SYSUTCDATETIME(), %s
+SELECT %[1]s, %s, %s, %s, %s, %s, %s, %s, %s, %s, `+invokedBy+`, SYSUTCDATETIME(), %s
 WHERE NOT EXISTS (SELECT 1 FROM _scoot.runs WITH (UPDLOCK, HOLDLOCK) WHERE run_id = %[1]s)`,
 		lit(run.ID), lit(run.Project), lit(run.Environment), lit(run.EngineVersion),
 		lit(jsonList(run.Selectors)), lit(jsonList(run.Excludes)), bit(run.FullRefresh), bit(run.Reread), bit(run.Sweep), nullable(run.RunKey), lit(OutcomeRunning)))
@@ -105,7 +109,11 @@ type Declaration struct {
 	// Source and SourceKind are the source's name and source kind.
 	Source, SourceKind string
 	// SourceObject is the source object as declared, or SourceObjectQuery.
+	// It is empty for a pipeline that reads data files, which has none.
 	SourceObject string
+	// FilePattern is the file pattern as a pipeline that reads data files
+	// declares it; empty for any other pipeline.
+	FilePattern string
 }
 
 // SourceObjectQuery is recorded in the place of a source object for a
@@ -114,10 +122,50 @@ const SourceObjectQuery = "a query"
 
 // declarationColumns are the columns of a Declaration, and values what goes
 // in them.
-const declarationColumns = "declaration_fingerprint, source, source_kind, source_object"
+const declarationColumns = "declaration_fingerprint, source, source_kind, source_object, file_pattern"
 
 func (d Declaration) values() string {
-	return fmt.Sprintf("%s, %s, %s, %s", nullable(d.Fingerprint), nullable(d.Source), nullable(d.SourceKind), nullable(d.SourceObject))
+	object := nullable(d.SourceObject)
+	if d.FilePattern != "" {
+		// Empty, and not missing: status tells a pipeline with no source
+		// object from one whose engine was too old to record it.
+		object = lit("")
+	}
+	return fmt.Sprintf("%s, %s, %s, %s, %s", nullable(d.Fingerprint), nullable(d.Source), nullable(d.SourceKind), object, nullable(d.FilePattern))
+}
+
+// FileCounts are what the listing of a pipeline that reads data files found:
+// the names its source listed, those that match the file pattern, and the
+// matching files the pipeline run leaves out of its file set, and those of
+// them that are still settling or wait for one that is.
+type FileCounts struct {
+	Listed, Matched, LeftOut, Settling int64
+}
+
+// FilesListed records what a pipeline run's listing found. Like Read it is a
+// statement of its own, sent once the file set is decided and before a file
+// is read, so that a pipeline run keeps the counts however it ends.
+func FilesListed(ctx context.Context, r mssql.Executor, runID, pipeline string, c FileCounts) error {
+	_, err := r.Exec(ctx, fmt.Sprintf(`UPDATE _scoot.pipeline_runs SET files_listed = %d, files_matched = %d, files_left_out = %d, files_settling = %d
+WHERE run_id = %s AND pipeline = %s AND outcome = %s`,
+		c.Listed, c.Matched, c.LeftOut, c.Settling, lit(runID), lit(pipeline), lit(OutcomeRunning)))
+	return err
+}
+
+// FilesRead is what a pipeline run that read data files and succeeded
+// records of them: how many it read, how many of those were changed files,
+// loaded files read again with their group and loaded files read for a
+// reread, and the rows its declared rules dropped.
+type FilesRead struct {
+	Read, Changed, GroupReadAgain, Reread, RowsDropped int64
+}
+
+func (f *FilesRead) sets() string {
+	if f == nil {
+		return "files_read = NULL, files_changed = NULL, files_group_read_again = NULL, files_reread = NULL, rows_dropped = NULL"
+	}
+	return fmt.Sprintf("files_read = %d, files_changed = %d, files_group_read_again = %d, files_reread = %d, rows_dropped = %d",
+		f.Read, f.Changed, f.GroupReadAgain, f.Reread, f.RowsDropped)
 }
 
 // StartPipelineRun inserts the pipeline run's row, running. A row the
@@ -241,6 +289,9 @@ type Success struct {
 	// DefinitionChange is a short text of what was applied; empty when
 	// nothing changed.
 	DefinitionChange string
+	// Files is what a pipeline that reads data files read; nil for any other
+	// pipeline.
+	Files *FilesRead
 }
 
 // Succeed writes a pipeline run's final update. It is run inside the control
@@ -248,11 +299,11 @@ type Success struct {
 func Succeed(ctx context.Context, r mssql.Executor, runID, pipeline string, s Success) error {
 	_, err := r.Exec(ctx, fmt.Sprintf(`UPDATE _scoot.pipeline_runs SET outcome = %s, finished_at = SYSUTCDATETIME(), discarded = %s, %s,
 	rows_extracted = %d, rows_inserted = %d, rows_deleted = %d, groups_replaced = %s, total_rows = %s, group_by = %s, definition_change = %s, read_to = %s,
-	late_rows = %s, furthest_late = %s, %s
+	late_rows = %s, furthest_late = %s, %s, %s
 WHERE run_id = %s AND pipeline = %s`,
 		lit(string(engine.OutcomeSucceeded)), bit(s.Discarded), s.Stages.sets(),
 		s.RowsExtracted, s.RowsInserted, s.RowsDeleted, number(s.GroupsReplaced), number(s.TotalRows), columnList(s.GroupBy), nullable(s.DefinitionChange), optional(s.ReadTo),
-		number(s.LateRows), float(s.FurthestLate), sweepSets(s.Sweep),
+		number(s.LateRows), float(s.FurthestLate), sweepSets(s.Sweep), s.Files.sets(),
 		lit(runID), lit(pipeline)))
 	return err
 }

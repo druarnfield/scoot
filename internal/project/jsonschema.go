@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/druarnfield/scoot/internal/conversion"
 	"github.com/druarnfield/scoot/internal/source"
 )
 
@@ -37,8 +38,10 @@ func Schema(kind string) ([]byte, error) {
 		doc = map[string]any{"title": "A source file, sources/<name>.yaml", "oneOf": kinds}
 	case "pipeline":
 		doc = g.object(reflect.TypeFor[PipelineFile](), "A pipeline file, pipelines/**/<name>.yaml")
-		// Exactly one way to say what is read.
-		doc["oneOf"] = oneKeyOf("table", "query", "query_file")
+		// Exactly one way to say what is read, and a format with data files
+		// and with nothing else.
+		doc["oneOf"] = oneKeyOf(readKeys...)
+		doc["dependentRequired"] = map[string]any{"files": []any{"format"}, "format": []any{"files"}, "except": []any{"files"}, "no_files": []any{"files"}, "settled_for": []any{"files"}, "csv": []any{"files"}}
 	default:
 		return nil, fmt.Errorf("project: no schema for file kind %q", kind)
 	}
@@ -68,6 +71,21 @@ func (g *schemaGen) source(kind string) (map[string]any, error) {
 		// An instance's port is looked up, so a source never gives both.
 		out["not"] = map[string]any{"required": []any{"port", "instance"}}
 		return out, nil
+	case SourceLocal:
+		return g.object(reflect.TypeFor[LocalSource](), "A local file source"), nil
+	case SourceSFTP:
+		out := g.object(reflect.TypeFor[SFTPSource](), "An SFTP file source")
+		// One login, and one way to check the server's host key.
+		out["allOf"] = []any{
+			map[string]any{"oneOf": oneKeyOf("password", "private_key")},
+			map[string]any{"oneOf": oneKeyOf("host_key", "known_hosts", "trust_host_key")},
+		}
+		out["dependentRequired"] = map[string]any{"private_key_passphrase": []any{"private_key"}}
+		return out, nil
+	case SourceFTP:
+		return g.object(reflect.TypeFor[FTPSource](), "An FTP file source"), nil
+	case SourceS3:
+		return g.object(reflect.TypeFor[S3Source](), "An S3 file source"), nil
 	}
 	return nil, &UnnamedKindError{Switch: "the schema of a source file", Kind: kind}
 }
@@ -77,6 +95,10 @@ var enums = map[string][]string{
 	"OracleSource.Type":    {SourceOracle},
 	"SQLServerSource.Type": {SourceSQLServer},
 	"SSASSource.Type":      {SourceSSAS},
+	"LocalSource.Type":     {SourceLocal},
+	"SFTPSource.Type":      {SourceSFTP},
+	"FTPSource.Type":       {SourceFTP},
+	"S3Source.Type":        {SourceS3},
 
 	"OracleSource.NativeEncryption": NativeLevels,
 	"OracleSource.DataIntegrity":    NativeLevels,
@@ -85,10 +107,19 @@ var enums = map[string][]string{
 	"Environment.TLSMin":      TLSVersions,
 	"SQLServerSource.Encrypt": EncryptValues,
 	"SQLServerSource.TLSMin":  TLSVersions,
+	"FTPSource.Encrypt":       FTPEncryptValues,
+	"FTPSource.TLSMin":        TLSVersions,
+	"S3Source.TLSMin":         TLSVersions,
 
 	"PipelineFile.Language": {LanguageDAX, LanguageMDX},
 	"Chunks.Type":           {ChunkText, ChunkInteger, ChunkDate},
 	"PipelineFile.Strategy": strategies,
+	"PipelineFile.Format":   formats,
+	"PipelineFile.NoFiles":  {NoFilesOK},
+
+	"ColumnOverride.Duration": {"hours", "minutes", "seconds", "days"},
+	"ColumnOverride.From":     froms,
+	"CSV.Encoding":            encodings,
 
 	"PipelineFile.DuplicateKeys": {DuplicatesFail, DuplicatesNewest},
 }
@@ -193,6 +224,10 @@ func (g *schemaGen) typ(t reflect.Type, f reflect.StructField, refOnly bool) map
 		lit, _ := t.FieldByName("Literal")
 		return map[string]any{"$ref": "#/$defs/" + g.value(lit.Type)}
 	}
+	if t == reflect.TypeFor[Texts]() {
+		one := map[string]any{"type": "string", "minLength": 1}
+		return map[string]any{"oneOf": []any{one, map[string]any{"type": "array", "minItems": 1, "items": one}}}
+	}
 	switch t.Kind() {
 	case reflect.String:
 		if f.Name == "Overlap" {
@@ -202,13 +237,20 @@ func (g *schemaGen) typ(t reflect.Type, f reflect.StructField, refOnly bool) map
 				map[string]any{"type": "string", "pattern": source.OverlapSyntax},
 			}}
 		}
-		return g.str(f)
+		out := g.str(f)
+		if f.Name == "SettledFor" {
+			out["pattern"] = SettledForSyntax
+		}
+		return out
 	case reflect.Bool:
 		return map[string]any{"type": "boolean"}
 	case reflect.Int:
 		out := map[string]any{"type": "integer"}
 		if m := f.Tag.Get("minimum"); m != "" {
 			out["minimum"] = number(f, "minimum", m)
+		}
+		if m := f.Tag.Get("maximum"); m != "" {
+			out["maximum"] = number(f, "maximum", m)
 		}
 		return out
 	case reflect.Pointer:
@@ -228,6 +270,9 @@ func (g *schemaGen) typ(t reflect.Type, f reflect.StructField, refOnly bool) map
 			}}
 		}
 		out := map[string]any{"type": "array", "items": g.str(f)}
+		if f.Name == "Negative" {
+			out["items"] = map[string]any{"type": "string", "enum": []any{conversion.Brackets, conversion.TrailingMinus}}
+		}
 		if f.Name == "DependsOn" {
 			out["maxItems"] = 0 // reserved: absent or empty
 		}
@@ -240,7 +285,11 @@ func (g *schemaGen) typ(t reflect.Type, f reflect.StructField, refOnly bool) map
 		item := g.object(elem, "")
 		delete(item, "title")
 		if elem == reflect.TypeFor[ColumnOverride]() {
-			item["minProperties"] = 1
+			// The words of a bit column are given together.
+			item["dependentRequired"] = map[string]any{"yes": []any{"no"}, "no": []any{"yes"}}
+			// A pipeline that reads data files may write an entry as its
+			// type alone, and one that reads Parquet files as nothing.
+			item = map[string]any{"oneOf": []any{map[string]any{"type": "string", "minLength": 1}, item, map[string]any{"type": "null"}}}
 		}
 		out := map[string]any{"type": "object", "additionalProperties": item}
 		if elem == reflect.TypeFor[Environment]() {

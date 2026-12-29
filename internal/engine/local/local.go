@@ -24,11 +24,14 @@ type Engine struct {
 	progressEvery time.Duration
 	// pruneFor is how long a run may prune.
 	pruneFor time.Duration
+	// now is the machine's clock. A run or a plan takes it once, to tell
+	// which data files are still within their settling time.
+	now func() time.Time
 }
 
 // New returns an engine. It connects to nothing and loads nothing.
 func New(opts engine.Options) *Engine {
-	return &Engine{opts: opts, version: engine.Version(), pruneFor: pruneLimit}
+	return &Engine{opts: opts, version: engine.Version(), pruneFor: pruneLimit, now: time.Now}
 }
 
 // Versions is the version function behind `scoot --version`. It starts up as

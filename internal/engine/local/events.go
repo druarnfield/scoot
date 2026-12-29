@@ -99,12 +99,20 @@ func (c *call) recovered(err *error) {
 
 // leftOut says how many rows a pipeline run extracted and did not insert, and
 // why, or nothing where it inserted them all.
-func leftOut(pr engine.PipelineResult, newest bool) string {
+func leftOut(pr engine.PipelineResult, applied pipelinerun.Applied) string {
 	if pr.RowsExtracted == nil || pr.RowsInserted == nil || *pr.RowsExtracted <= *pr.RowsInserted {
 		return ""
 	}
+	newest := applied.Newest
 	rows := numtext.Count(*pr.RowsExtracted-*pr.RowsInserted, "row")
-	switch {
+	switch older := *pr.RowsExtracted - *pr.RowsInserted - applied.NewerInTarget; {
+	case applied.NewerInTarget > 0 && older > 0:
+		// A merge over data files: the older rows of a key within the
+		// extract, and apart from them the rows the target has a newer one of.
+		return fmt.Sprintf("; left out %s of a key that has a newer one, and %s whose key has a newer row in %s",
+			numtext.Count(older, "row"), numtext.Count(applied.NewerInTarget, "row"), pr.Target)
+	case applied.NewerInTarget > 0:
+		return fmt.Sprintf("; left out %s whose key has a newer row in %s", rows, pr.Target)
 	case pr.Sweep != nil && newest:
 		// And the older versions of a key, where the newest row is kept.
 		return fmt.Sprintf("; left out %s the target already holds or of a key that has a newer one", rows)
@@ -114,6 +122,72 @@ func leftOut(pr engine.PipelineResult, newest bool) string {
 	}
 	// Otherwise only a merge that keeps the newest row of a key inserts fewer.
 	return fmt.Sprintf("; left out %s of a key that has a newer one", rows)
+}
+
+// readNothing says why a pipeline run that succeeded had an empty file set:
+// every matching file is loaded already or still settling, or none matches.
+func readNothing(files *pipelinerun.FilesApplied) string {
+	switch {
+	case files != nil && files.Settling > 0:
+		return numtext.NoSettledFile(int64(files.Loaded), int64(files.Settling))
+	case files == nil || files.Loaded == 0:
+		return "no data file matches, which no_files allows"
+	case files.Loaded == 1:
+		return "no new data file: the 1 matching file is loaded already"
+	}
+	return "no new data file: the " + numtext.Count(files.Loaded, "matching file") + " are loaded already"
+}
+
+// filesRead says how many data files a pipeline run that succeeded read, new
+// ones and changed ones apart, and how many matching files it left out as
+// loaded and as still settling; nothing for a pipeline that reads none, and
+// for a run that read none, whose closing line has said so.
+func filesRead(applied pipelinerun.Applied) string {
+	files := applied.Files
+	if files == nil || applied.ReadNothing {
+		return ""
+	}
+	settling := ""
+	if files.Settling > 0 {
+		settling = ", " + numtext.Grouped(files.Settling) + " left as still settling"
+	}
+	if files.Changed == 0 && files.Loaded == 0 && files.GroupReadAgain == 0 && files.Accepted == 0 && files.Reread == 0 {
+		return "; from " + numtext.Count(files.New, "data file") + settling
+	}
+	said := "; " + numtext.Count(files.New, "new data file")
+	if files.Changed > 0 {
+		said += ", " + numtext.Grouped(files.Changed) + " changed"
+	}
+	if files.GroupReadAgain > 0 {
+		said += ", " + numtext.Grouped(files.GroupReadAgain) + " read again with "
+		if files.GroupReadAgain == 1 {
+			said += "its group"
+		} else {
+			said += "their group"
+		}
+	}
+	if files.Reread > 0 {
+		said += ", " + numtext.Grouped(files.Reread) + " reread"
+	}
+	if files.Accepted > 0 {
+		said += ", " + numtext.Grouped(files.Accepted) + " accepted"
+	}
+	return said + ", " + numtext.Grouped(files.Loaded) + " left out as loaded" + settling
+}
+
+// changedReadAgain warns in the closing line of a merge over data files that
+// read a changed file again and does not keep the newest row of each key: the
+// later read won (ADR 0022). The run's warning line of the code
+// changed_file_read_again names the files.
+func changedReadAgain(applied pipelinerun.Applied) string {
+	files := applied.Files
+	switch {
+	case files == nil || files.Changed == 0 || applied.Newest || applied.Action != engine.ActionMerge:
+		return ""
+	case files.Changed == 1:
+		return "; warning: a changed file was read again and the later read won, so its rows replaced those of their keys, newer ones too"
+	}
+	return "; warning: " + numtext.Count(files.Changed, "changed file") + " were read again and the later read won, so their rows replaced those of their keys, newer ones too"
 }
 
 // pipelineFinished is the outcome event of one pipeline run.
@@ -134,6 +208,9 @@ func pipelineFinished(runID string, pr engine.PipelineResult, applied pipelineru
 		ev.Message = fmt.Sprintf("failed: %s: %s", pr.Error.Code, pr.Error.Message)
 	case pr.RowsInserted == nil:
 		ev.Message = fmt.Sprintf("succeeded in %s", duration(ms))
+	case applied.ReadNothing:
+		ev.Rows = pr.RowsInserted
+		ev.Message = fmt.Sprintf("succeeded: %s, and %s is as it was in %s", readNothing(applied.Files), pr.Target, duration(ms))
 	case applied.Unchanged:
 		ev.Rows = pr.RowsInserted
 		ev.Message = fmt.Sprintf("succeeded: the extract is empty, %s is unchanged in %s", pr.Target, duration(ms))
@@ -179,7 +256,9 @@ func pipelineFinished(runID string, pr engine.PipelineResult, applied pipelineru
 		ev.Rows = pr.RowsInserted
 		ev.Message = fmt.Sprintf("succeeded: created %s with %s in %s", pr.Target, numtext.Count(*pr.RowsInserted, "row"), duration(ms))
 	}
-	ev.Message += leftOut(pr, applied.Newest)
+	ev.Message += leftOut(pr, applied)
+	ev.Message += filesRead(applied)
+	ev.Message += changedReadAgain(applied)
 	if pr.Sweep != nil && pr.Outcome != nil && *pr.Outcome == engine.OutcomeSucceeded {
 		ev.Message += "; " + sweepText(*pr.Sweep)
 	}

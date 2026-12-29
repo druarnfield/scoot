@@ -39,7 +39,8 @@
       "sweep": {
         "compares": false,
         "no_effect": "customers is a full pipeline, and each of its runs reads every row"
-      }
+      },
+      "files": null
     },
     {
       "pipeline": "events",
@@ -65,7 +66,8 @@
       "sweep": {
         "compares": false,
         "no_effect": "events is an append pipeline, which has no key and no watermark to compare its rows by"
-      }
+      },
+      "files": null
     },
     {
       "pipeline": "first",
@@ -120,7 +122,8 @@
       "sweep": {
         "compares": false,
         "no_effect": "this is the first run into dw.stg.first, which reads every row"
-      }
+      },
+      "files": null
     },
     {
       "pipeline": "lines",
@@ -154,7 +157,8 @@
       "sweep": {
         "compares": true,
         "no_effect": null
-      }
+      },
+      "files": null
     },
     {
       "pipeline": "orders",
@@ -188,7 +192,8 @@
       "sweep": {
         "compares": true,
         "no_effect": null
-      }
+      },
+      "files": null
     },
     {
       "pipeline": "plain",
@@ -216,7 +221,8 @@
       "sweep": {
         "compares": false,
         "no_effect": "plain declares no watermark, and each of its runs reads every row"
-      }
+      },
+      "files": null
     },
     {
       "pipeline": "totals",
@@ -244,7 +250,8 @@
       "sweep": {
         "compares": false,
         "no_effect": "totals is a group replace pipeline, which has no key and no watermark to compare its rows by"
-      }
+      },
+      "files": null
     },
     {
       "pipeline": "unrecorded",
@@ -284,7 +291,8 @@
       "sweep": {
         "compares": false,
         "no_effect": "no watermark is recorded for dw.stg.unrecorded, so this run reads every row"
-      }
+      },
+      "files": null
     },
     {
       "pipeline": "versions",
@@ -318,7 +326,8 @@
       "sweep": {
         "compares": true,
         "no_effect": null
-      }
+      },
+      "files": null
     }
   ]
 }

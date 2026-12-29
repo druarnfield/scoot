@@ -37,7 +37,7 @@ func TestEveryCommandPrintsItsDocumentThroughTheEnginesPrinter(t *testing.T) {
 			}
 		}
 	}
-	if printed < 4 {
-		t.Errorf("%d documents are printed through engine.Document, and plan, status, validate and doctor each print one at least", printed)
+	if printed < 6 {
+		t.Errorf("%d documents are printed through engine.Document, and plan, preview, files, status, validate and doctor each print one at least", printed)
 	}
 }

@@ -65,11 +65,23 @@ const (
 	CodeStateUnwritable        ErrorCode = "state_unwritable"
 	CodeUnknownRun             ErrorCode = "unknown_run"
 	CodeUnknownPipeline        ErrorCode = "unknown_pipeline"
+	// CodePreviewRefused is a preview that cannot be made: the pipeline
+	// reads no data file, its format has no preview, no file matches,
+	// or its source could not be listed.
+	CodePreviewRefused ErrorCode = "preview_refused"
 	// CodeRereadRefused is a reread that is refused as a whole, before the run
 	// starts: beside a full refresh, or with an append pipeline selected.
 	CodeRereadRefused ErrorCode = "reread_refused"
 	// CodeSweepRefused is a sweep that is refused as a whole, before the run
 	// starts: beside a full refresh, a reread or a reread from a value.
 	CodeSweepRefused ErrorCode = "sweep_refused"
-	CodeInternal     ErrorCode = "internal"
+	// CodeFilesRefused is a request about loaded files that is refused as a
+	// whole, with nothing written: the pipeline reads no data files, no file
+	// was named, a name or a pattern picks none, or a file cannot be read.
+	CodeFilesRefused ErrorCode = "files_refused"
+	// CodeTargetLockHeld and CodeSourceUnreachable are what stops a pipeline
+	// run under the same names, where forgetting or accepting files meets it.
+	CodeTargetLockHeld    ErrorCode = "target_lock_held"
+	CodeSourceUnreachable ErrorCode = "source_unreachable"
+	CodeInternal          ErrorCode = "internal"
 )

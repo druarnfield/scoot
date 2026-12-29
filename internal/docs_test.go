@@ -64,7 +64,7 @@ func TestDocsSayWhatEachReaderNeeds(t *testing.T) {
 			"the binaries":           {"linux-amd64.tar.gz", "windows-amd64.zip", "SHA256SUMS", "sha256sum --check", "Get-FileHash", "glibc 2.34", "Enterprise Linux 8", "ATTRIBUTION.md"},
 			"the archive's licences": {"`LICENSE` and `NOTICE`", "Apache License 2.0", "`internal/xmla/LICENSE`"},
 			"an unsigned exe":        {"Neither binary is signed", "SmartScreen", "antivirus"},
-			"what Windows proves":    {"one SQL Server pipeline", "Oracle read is untested on Windows"},
+			"what Windows proves":    {"one pipeline from SQL Server", "Oracle read is untested on Windows"},
 			"the engine's version":   {"the engine's version exactly", "where that version's release is"},
 			"recovery":               {"run it again"},
 			"upgrading":              {"Do not upgrade while a run is in progress", "checks the state schema's version only when a run starts", "no way back", "holds it to the commit", "names the migration", "builds indexes on scoot's records", "pick a quiet time", "no later pipeline is started"},
@@ -239,7 +239,7 @@ func TestDocsCoverTheSSASSource(t *testing.T) {
 			"one recorder":     {"one recorder for both", "TestLiveAWorkloadsStatementIsAnsweredInItsForm"},
 			"CI jobs":          {"SSAS paths", "SSAS live", "Race detector"},
 			"windows job":      {"Windows build and tests", "windows-2025", "scoot.exe", ".gitattributes", "not pinned"},
-			"windows pipeline": {"scripts/windows-runner/setup.ps1", "SCOOT_EXE", "one SQL Server pipeline", "tested on Linux only", "A pipeline under `encrypt: strict`"},
+			"windows pipeline": {"scripts/windows-runner/setup.ps1", "SCOOT_EXE", "one pipeline from SQL Server", "tested on Linux only", "A pipeline under `encrypt: strict`"},
 			"required check":   {"required status checks", "touched.sh"},
 			"VM targets":       {"make test-ssas-parity", "--file-variables", "every address it resolves to"},
 			"check 8":          {"has run only against the fake"},
@@ -321,13 +321,14 @@ func TestTheCutoverParityHarnessIsGone(t *testing.T) {
 
 // A workflow with only workflow_dispatch cannot be started until its file is on
 // main, so each floor workflow also runs on a push to a branch pattern of its
-// own (ticket #239), and on no other push: a push that measures one
+// own (tickets #239, #418), and on no other push: a push that measures one
 // floor starts no other.
 func TestTheFloorWorkflowsRunOnAPushToFloorBranches(t *testing.T) {
 	benchmarks := strings.ToLower(readDoc(t, "docs/maintainers/benchmarks.md"))
 	for file, prefix := range map[string]string{
 		".github/workflows/oracle-read-floor.yml": "oracle-floor/",
 		".github/workflows/mssql-write-floor.yml": "mssql-floor/",
+		".github/workflows/csv-read-floor.yml":    "csv-floor/",
 	} {
 		branches := prefix + "**"
 		if !strings.Contains(benchmarks, "`"+prefix+"<name>`") {

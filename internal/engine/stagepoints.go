@@ -28,8 +28,15 @@ const (
 	StagePointAfterCommit StagePoint = "after_commit"
 )
 
-// StagePointList is every stage point, in the order a pipeline run reaches
-// them.
+// StagePointFilesFetched is reached by a pipeline run that reads data files
+// from a source that is not on this machine, when its file set is fetched
+// whole and no row is read: the copies are on disk, and nothing of the run
+// is in the target or in scoot's records. No other pipeline run reaches it,
+// so it is not in StagePointList, and no control session comes with it.
+const StagePointFilesFetched StagePoint = "files_fetched"
+
+// StagePointList is every stage point that every pipeline run reaches, in
+// the order it reaches them.
 var StagePointList = []StagePoint{StagePointAfterStaging, StagePointAfterLoad, StagePointBeforeCommit, StagePointAfterCommit}
 
 // StagePoints is the test-only option of the engine.
@@ -39,6 +46,10 @@ type StagePoints struct {
 	// error it returns is taken as the failure of what the pipeline run was
 	// doing there. At StagePointAfterCommit that is the commit: the error is
 	// taken as the answer to a COMMIT that did land.
+	//
+	// A change of loaded files outside a run (ForgetFiles, AcceptFiles)
+	// reaches the two about its commit in the same way, with no run id, and
+	// no control session after it.
 	Reached func(ctx context.Context, at StagePointReached) error
 }
 

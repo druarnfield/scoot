@@ -85,6 +85,20 @@ var actionText = map[engine.Action]string{
 // sourceTypeSSAS is the source_type of a pipeline that reads an SSAS source.
 const sourceTypeSSAS = "ssas"
 
+// fileSourceTypes are the source_type of a pipeline that reads data files,
+// and fetchedSourceTypes those of them whose data files are not on scoot's
+// machine: they are fetched, where a local file is read where it is.
+var (
+	fileSourceTypes    = []string{"local", "sftp", "ftp", "s3"}
+	fetchedSourceTypes = []string{"sftp", "ftp", "s3"}
+)
+
+// readsFiles says a plan's pipeline reads data files. One whose source could
+// not be listed has no files, and reads them all the same.
+func readsFiles(p engine.PipelinePlan) bool {
+	return p.Files != nil || slices.Contains(fileSourceTypes, p.SourceType)
+}
+
 // planText is the text form of a Plan result: a header, one line per
 // pipeline, the details of the marked pipelines, and a one-line summary. It
 // adds no fact to the result.
@@ -107,13 +121,23 @@ func planText(result engine.PlanResult) string {
 	if result.RunKey != nil {
 		fmt.Fprintf(&b, "   run key %q", *result.RunKey)
 	}
-	b.WriteString("\nMetadata only: no source rows were read.")
+	// A file pipeline's promise is its own: a plan lists its data files and
+	// opens none.
+	files := slices.ContainsFunc(result.Pipelines, readsFiles)
+	if files {
+		b.WriteString("\nMetadata only: no source rows were read, no row of a data file was read into a table, and nothing was written.")
+	} else {
+		b.WriteString("\nMetadata only: no source rows were read.")
+	}
 	// Plan stops at an SSAS statement's schema block, and a permission
 	// error can come after it.
 	if slices.ContainsFunc(result.Pipelines, func(p engine.PipelinePlan) bool { return p.SourceType == sourceTypeSSAS }) {
 		b.WriteString(" A clean plan does not prove the account may read the rows.")
 	}
 	b.WriteString("\n")
+	if files {
+		b.WriteString(planFilesRead(result.Pipelines))
+	}
 	if !result.StateSchemaExists {
 		b.WriteString("The state schema _scoot does not exist: the first run creates it, and until then no target is a managed target.\n")
 	}
@@ -205,7 +229,14 @@ func planNotes(p engine.PipelinePlan) string {
 		if p.Sweep != nil && p.Sweep.Compares && p.Watermark != nil {
 			reads += "; sweeps: compares the key and " + p.Watermark.Column + " of every row, and reads those below that are missing or differ"
 		}
-		notes = append(notes, "one row for each "+strings.Join(p.Key, ", "), reads)
+		notes = append(notes, "one row for each "+strings.Join(p.Key, ", "))
+		if p.Files == nil {
+			// A merge over data files reads files, which their own note counts.
+			notes = append(notes, reads)
+		}
+	}
+	if p.Files != nil && p.Outcome == engine.PlanWouldRun {
+		notes = append(notes, planFilesNote(*p.Files))
 	}
 	if p.CreatesSchema {
 		notes = append(notes, "creates schema")
@@ -289,6 +320,9 @@ func planDetails(b *strings.Builder, p engine.PipelinePlan) {
 	}
 	if p.FirstRun && len(p.ClusteredIndex) > 0 {
 		fmt.Fprintf(b, "    clustered index on %s\n", strings.Join(p.ClusteredIndex, ", "))
+	}
+	if p.Files != nil {
+		planFiles(b, *p.Files)
 	}
 	var rows [][]string
 	for _, c := range p.Definition {

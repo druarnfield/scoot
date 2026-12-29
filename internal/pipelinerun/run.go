@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -84,6 +85,9 @@ type Request struct {
 	// source that refused the login to one of them is not connected to
 	// again, and the pipeline run fails with the error the first one had.
 	Refused *RefusedLogins
+	// Now is the run's clock, taken once for all its pipelines: what a
+	// settling time is counted back from.
+	Now time.Time
 	// StagePoints is for the crash-safety tests only; it holds nothing in a
 	// released build.
 	StagePoints engine.StagePoints
@@ -102,12 +106,22 @@ type Applied struct {
 	// Unchanged says the extract was empty and the target, a managed target
 	// already, was left exactly as it was.
 	Unchanged bool
+	// ReadNothing says the file set was empty, where that is no failure: the
+	// target was left exactly as it was, or was not created.
+	ReadNothing bool
 	// DefinitionChange is a short text of the definition change applied;
 	// empty when there was none.
 	DefinitionChange string
 	// Newest says the merge kept the newest row of each key, and left the
 	// older versions out.
 	Newest bool
+	// NewerInTarget is how many of the rows left out those are of which the
+	// target holds a newer row of their key: only a merge over data files
+	// that keeps the newest row leaves any out for that.
+	NewerInTarget int64
+	// Files counts the data files read and left out; nil for a pipeline that
+	// reads none.
+	Files *FilesApplied
 }
 
 // run is one pipeline run in flight.
@@ -124,6 +138,9 @@ type run struct {
 	points stagePointState //nolint:unused // read only in a build with the stage points
 	// limit is what aheadLimit gives, once it has been asked.
 	limit time.Time
+	// files counts the data files read to their end. The extract counts
+	// them from a goroutine of its own.
+	files atomic.Int64
 }
 
 // interruptedDropLimit bounds the best-effort drop of the load table of a
@@ -293,7 +310,12 @@ func (r *run) stages(ctx context.Context) *failure {
 		conn        *extract.Connection
 		unreachable string
 	)
-	progress := extract.Progress{ChunkFinished: r.chunkFinished, Retried: r.retried}
+	progress := extract.Progress{ChunkFinished: r.chunkFinished, Retried: r.retried, FileFinished: r.fileFinished, FilesFetched: func(fetched extract.Fetched) {
+		r.filesFetched(fetched)
+		// Only a process killed here is of use to a test: an error has
+		// nowhere to go, and the extract goes on.
+		_ = r.reached(ctx, filesFetched, nil)
+	}}
 	if succeeded == nil {
 		conn, unreachable = r.connectSource(ctx, progress)
 	}
@@ -305,13 +327,26 @@ func (r *run) stages(ctx context.Context) *failure {
 		Environment: r.Environment, LockWait: r.LockWait, Project: r.Project, StateSchemaExists: true,
 		Pipeline: r.Pipeline, Source: r.Source, Connection: conn, Unreachable: unreachable,
 		Target: target, CreateSchemas: r.CreateSchemas, FullRefresh: r.FullRefresh, Reread: r.Reread, RereadFrom: r.RereadFrom,
-		Sweep: r.Sweep, Succeeded: succeeded, Progress: progress,
+		Sweep: r.Sweep, Succeeded: succeeded, Progress: progress, Now: r.Now,
 	})
 	if err != nil {
 		return r.recordsFailure(err, "could not read what is at %s", target)
 	}
 	decision := plan.Decide(facts.Input)
+	// What the listing of a pipeline that reads data files found is recorded
+	// before anything is done about it, so that it stays however this ends.
+	if files := facts.Input.Source.Files; files != nil {
+		set := facts.Input.FileSet()
+		counts := state.FileCounts{Listed: int64(files.Listed), Matched: int64(files.Matched), LeftOut: int64(set.Loaded + set.Settling), Settling: int64(set.Settling)}
+		if err := state.FilesListed(ctx, state.WithLockWait(r.Environment, r.LockWait), r.RunID, r.Pipeline.Name, counts); err != nil {
+			return r.recordsFailure(err, "could not record the data files %s lists", r.Pipeline.Name)
+		}
+	}
 	if decision.Block != nil {
+		// What a blocked decision warns of says why it is blocked.
+		for _, w := range decision.Warnings {
+			r.warnOf(w.Code, "%s", w.Message)
+		}
 		return fail(decision.Block.Code, "%s", decision.Block.Message)
 	}
 	if decision.Skip != nil {
@@ -320,11 +355,34 @@ func (r *run) stages(ctx context.Context) *failure {
 		r.result.Skip = &engine.Skip{Code: decision.Skip.Code, Message: decision.Skip.Message}
 		return nil
 	}
+	if decision.ReadsNothing {
+		r.sayDecided(facts.Input, decision)
+		// A merge records why it read what it read, also when that is
+		// nothing.
+		if f := r.recordRead(ctx, decision); f != nil {
+			return f
+		}
+		return r.readNothing(ctx, control, facts, decision.Files)
+	}
+	if set := decision.Files; set != nil {
+		if err := facts.ReadFiles(set.Names()); err != nil {
+			return fail(engine.FailExtractFailed, "the file set of %s could not be read as it was decided: %v", r.Pipeline.Name, err)
+		}
+	}
 	def := *decision.Definition
 	// The key in the extract's spelling, from here on; empty unless the
 	// pipeline is a merge.
 	key := def.Spelled(r.result.Key)
 	r.result.Key = key
+	// A merge over data files that fails on a repeated key names the files
+	// the rows came from, so the extract keeps which file each row is of.
+	var marks *fileMarks
+	if set := decision.Files; set != nil && len(key) > 0 {
+		var err error
+		if marks, err = facts.markFiles(def, len(set.Read), facts.Input.Newest); err != nil {
+			return fail(engine.FailExtractFailed, "the extract of %s could not be told to keep each row's data file: %v", r.Pipeline.Name, err)
+		}
+	}
 	// A full refresh of a pipeline of any other strategy takes the swap
 	// a full pipeline takes: the table is replaced when its definition
 	// changed, which is when the grants on it are lost, and kept otherwise.
@@ -356,27 +414,10 @@ func (r *run) stages(ctx context.Context) *failure {
 		// Best effort: the stage table goes with the DuckDB if this fails.
 		_, _ = r.DB.ExecContext(context.WithoutCancel(ctx), "DROP TABLE IF EXISTS "+sqltext.DuckName(stage))
 	}()
-	// Where a merge starts to read, and a warning when that is not where the
-	// author would expect it.
-	for _, w := range decision.Warnings {
-		r.warn("%s", w.Message)
-	}
-	if decision.Reread != "" {
-		r.say(engine.LevelInfo, "%s", decision.Reread)
-	}
-	if decision.Sweep != nil {
-		r.say(engine.LevelInfo, "%s", decision.Sweep.Says(facts.Input, decision.Watermark))
-	}
+	r.sayDecided(facts.Input, decision)
 	// Recorded before a row is read, so that it stays however this ends.
-	if r.Pipeline.File.Strategy == project.StrategyMerge {
-		var from *string
-		reason := engine.ReadNoWatermark
-		if w := decision.Watermark; w != nil {
-			from, reason = w.From, w.Reason
-		}
-		if err := state.Read(ctx, state.WithLockWait(r.Environment, r.LockWait), r.RunID, r.Pipeline.Name, from, reason); err != nil {
-			return r.recordsFailure(err, "could not record what %s reads", r.Pipeline.Name)
-		}
+	if f := r.recordRead(ctx, decision); f != nil {
+		return f
 	}
 	if w := decision.Watermark; w != nil {
 		r.result.Watermark = &engine.RunWatermark{PlanWatermark: *w.Result()}
@@ -401,9 +442,22 @@ func (r *run) stages(ctx context.Context) *failure {
 	rows, err := facts.Extract(duck.CountRows(ctx, &extracted), stage)
 	stop()
 	if err != nil {
+		r.extractFailed(err)
 		return failWith(engine.FailExtractFailed, err, "reading %s from the source %s failed", facts.Input.Source.Object, r.Source.Name)
 	}
 	r.result.RowsExtracted = &rows
+	var filesRead []extract.HashedFile
+	if decision.Files != nil {
+		filesRead = facts.FilesRead()
+		if f := r.settled(facts.Input.Source.Files, filesRead); f != nil {
+			return f
+		}
+		if marks != nil {
+			marks.stage, marks.rows, marks.read = stage, rows, filesRead
+		}
+		r.warnOfSameContent(facts.Input.Source.Files, decision.Files, filesRead)
+		r.warnOfEmptied(facts.Input, decision, filesRead)
+	}
 	if err := r.reached(ctx, afterStaging, control); err != nil {
 		return fail(engine.FailExtractFailed, "%v", err)
 	}
@@ -436,7 +490,7 @@ func (r *run) stages(ctx context.Context) *failure {
 		return fail(engine.FailExtractFailed, "the watermark could not be taken from the extract: %v", err)
 	}
 	// So is what tells the newest row of a key.
-	newest, err := r.newestBy(ctx, stage, def, decision.Watermark)
+	newest, err := r.newestBy(ctx, stage, def, decision.NewestBy())
 	if err != nil {
 		return fail(engine.FailExtractFailed, "the rows of the extract could not be put in the order of their watermark: %v", err)
 	}
@@ -459,7 +513,8 @@ func (r *run) stages(ctx context.Context) *failure {
 	r.result.CheckMS = r.finished(engine.StageCheck, started, rows)
 
 	// An empty extract leaves a managed target that is changed in place
-	// exactly as it is: there is no load table and nothing to move. A first
+	// exactly as it is, but for the groups of data files that hold no row now
+	// (deleteEmptied): there is no load table and nothing to move. A first
 	// run always makes the load table, which becomes the empty target.
 	// A full pipeline allowed an empty extract empties its target.
 	moves := rows > 0 || !decision.Action.InPlace()
@@ -489,6 +544,9 @@ func (r *run) stages(ctx context.Context) *failure {
 	// then holds a row for each row extracted, less the older versions a merge
 	// was asked to leave out.
 	loadedRows := rows
+	// The rows a merge over data files left out because the target holds a
+	// newer row of their key.
+	var newerInTarget int64
 	started = time.Now()
 	if moves {
 		var loaded atomic.Int64
@@ -518,7 +576,18 @@ func (r *run) stages(ctx context.Context) *failure {
 			loadedRows -= older
 		}
 		if f == nil && len(key) > 0 {
-			f = r.oneRowForEachKey(ctx, filling{table: load, called: "the load table", def: loadDef}, loadDef.Spelled(key), r.repeatedInExtract(newest.watermark()))
+			says := r.repeatedInExtract(newest.watermark())
+			if marks != nil {
+				marks.def, marks.from = loadDef, extractNames
+				says = r.repeatedInFiles(ctx, marks)
+			}
+			f = r.oneRowForEachKey(ctx, filling{table: load, called: "the load table", def: loadDef}, loadDef.Spelled(key), says)
+		}
+		if f == nil && newest != nil && decision.AgedBy != nil && decision.Action == engine.ActionMerge {
+			// A merge over data files leaves out what the target has a newer
+			// row of, before the keys that are left are compared with its.
+			newerInTarget, f = r.dropOlderThanTarget(ctx, load, loadDef, loadDef.Spelled(key), newest)
+			loadedRows -= newerInTarget
 		}
 		if f == nil && decision.Action == engine.ActionMerge {
 			f = r.noUnlikeKey(ctx, control, load, loadDef, loadDef.Spelled(key))
@@ -545,7 +614,7 @@ func (r *run) stages(ctx context.Context) *failure {
 	// the target's row are written, in one commit. Until it, a reader of
 	// the target sees the rows it held before.
 	started = time.Now()
-	r.applied = Applied{Action: decision.Action, Unchanged: !moves, Newest: newest != nil}
+	r.applied = Applied{Action: decision.Action, Unchanged: !moves, Newest: newest != nil, NewerInTarget: newerInTarget, Files: filesApplied(facts.Input.Source.Files, decision.Files)}
 	stop = r.progress(engine.StageApply, started, nil)
 	defer stop()
 	// First of all, and also when no row moves, since the records are
@@ -561,6 +630,13 @@ func (r *run) stages(ctx context.Context) *failure {
 	if groupBy != nil {
 		change.groups = new(int64)
 	}
+	// A file that gave no row brings no group to replace, so the groups its
+	// name gives are deleted here, whether or not any row moves.
+	emptied, err := r.deleteEmptied(ctx, control, facts, decision, loadDef.Spelled(groupBy), filesRead)
+	if err != nil {
+		control.Rollback()
+		return r.applyFailure(err, "could not delete from %s the rows of the data files that hold none now", target)
+	}
 	if moves {
 		if err := r.apply(ctx, control, decision, swap, facts.Input.Target.ClusteredIndex, load, loadDef, loadDef.Spelled(groupBy), loadDef.Spelled(key), &change); err != nil {
 			control.Rollback()
@@ -570,6 +646,8 @@ func (r *run) stages(ctx context.Context) *failure {
 			return r.applyFailure(err, "could not change %s", target)
 		}
 	}
+	change.deleted += emptied
+	r.applied.Unchanged = !moves && emptied == 0
 	applyMS := time.Since(started).Milliseconds()
 	// A first run, an append and a group replace discard nothing: a
 	// replaced group's rows are deleted, which the summary counts. A later
@@ -591,7 +669,7 @@ func (r *run) stages(ctx context.Context) *failure {
 		TotalRows:        totalRows(swap, facts.Input.Target.Rows, change.deleted, change.inserted),
 		DefinitionChange: r.applied.DefinitionChange,
 		ReadTo:           readTo, LateRows: lateCount, FurthestLate: furthestLate,
-		Sweep: r.result.Sweep,
+		Sweep: r.result.Sweep, Files: r.filesRead(),
 	})
 	if err == nil {
 		managed := state.Target{
@@ -604,7 +682,10 @@ func (r *run) stages(ctx context.Context) *failure {
 		err = state.RecordTarget(ctx, control, managed, r.RunID)
 	}
 	if err == nil {
-		err = state.ReplaceLoadState(ctx, control, r.Project, target.Key(), r.Pipeline.Name, r.RunID, watermark)
+		err = state.ReplaceLoadState(ctx, control, r.Project, target.Key(), r.Pipeline.Name, r.RunID, watermark, r.filesSource(facts.Address))
+	}
+	if err == nil && decision.Files != nil {
+		err = state.RecordLoadedFiles(ctx, control, r.Project, target.Key(), r.Pipeline.Name, r.RunID, filesLoaded(decision.Files, filesRead))
 	}
 	if err == nil {
 		now := definitionAfter(facts.Input.Target, decision, swap, loadDef, moves)
@@ -613,6 +694,31 @@ func (r *run) stages(ctx context.Context) *failure {
 		}
 		err = r.recordDefinition(ctx, control, recorded, now)
 	}
+	if f := r.commit(ctx, control, err); f != nil {
+		return f
+	}
+	stop()
+	// Every way but the swap by TRUNCATE and SWITCH dropped or renamed the
+	// load table in the commit.
+	if !moves || swap != engine.ActionTruncateAndSwitch {
+		r.gone(load)
+	}
+	// The change summary is the result's once it is committed.
+	r.result.RowsInserted, r.result.RowsDeleted, r.result.GroupsReplaced = &change.inserted, &change.deleted, change.groups
+	r.result.ApplyMS = &applyMS
+	if watermark != nil {
+		r.result.Watermark.Value = watermark.Value
+		r.result.Watermark.LateRows, r.result.Watermark.FurthestLate = lateCount, furthestLate
+	}
+	r.warnOfLateRows(late)
+	r.emit(engine.StageApply, applyMS, change.inserted)
+	return nil
+}
+
+// commit commits the control transaction, unless what was to be recorded in
+// it failed with an error: then, and when the commit does not land, it is
+// rolled back and the pipeline run fails.
+func (r *run) commit(ctx context.Context, control *mssql.Tx, err error) *failure {
 	if err == nil {
 		err = r.reached(ctx, beforeCommit, control)
 	}
@@ -632,32 +738,216 @@ func (r *run) stages(ctx context.Context) *failure {
 		// change to the target or not at all, says which.
 		var sent *mssql.CommitError
 		if errors.As(err, &sent) {
-			if f := r.resolve(ctx, sent.Err); f != nil {
-				return f
-			}
-			err = nil
+			return r.resolve(ctx, sent.Err)
 		}
 	}
 	if err != nil {
 		control.Rollback()
-		return r.applyFailure(err, "could not record the pipeline run with the change to %s", target)
+		return r.applyFailure(err, "could not record the pipeline run with the change to %s", r.Target)
 	}
-	stop()
-	// Every way but the swap by TRUNCATE and SWITCH dropped or renamed the
-	// load table in the commit.
-	if !moves || swap != engine.ActionTruncateAndSwitch {
-		r.gone(load)
-	}
-	// The change summary is the result's once it is committed.
-	r.result.RowsInserted, r.result.RowsDeleted, r.result.GroupsReplaced = &change.inserted, &change.deleted, change.groups
-	r.result.ApplyMS = &applyMS
-	if watermark != nil {
-		r.result.Watermark.Value = watermark.Value
-		r.result.Watermark.LateRows, r.result.Watermark.FurthestLate = lateCount, furthestLate
-	}
-	r.warnOfLateRows(late)
-	r.emit(engine.StageApply, applyMS, change.inserted)
 	return nil
+}
+
+// sayDecided logs what the decision has to say before a row is read: where a
+// merge starts to read, and a warning when that is not where the author would
+// expect it.
+func (r *run) sayDecided(in plan.Input, decision plan.Decision) {
+	for _, w := range decision.Warnings {
+		r.warnOf(w.Code, "%s", w.Message)
+	}
+	if decision.Reread != "" {
+		r.say(engine.LevelInfo, "%s", decision.Reread)
+	}
+	if decision.Sweep != nil {
+		r.say(engine.LevelInfo, "%s", decision.Sweep.Says(in, decision.Watermark))
+	}
+}
+
+// readNothing ends a pipeline run whose file set is empty where that is no
+// failure: it succeeds, and records that. The target, its row and its load
+// state stay as they are, and none is created, but for two things of a list
+// that is there: the listing of a loaded file that moved while its bytes did
+// not, and the record beside the list where the source moved or its files are
+// read another way, so that the run's warning is given once.
+func (r *run) readNothing(ctx context.Context, control *mssql.Tx, facts Facts, set *plan.FileSet) *failure {
+	held, files := facts.Input.Target.Rows, facts.Input.Source.Files
+	if err := state.HoldVersion(ctx, control, r.LockWait); err != nil {
+		return r.versionFailure(err)
+	}
+	r.applied = Applied{ReadNothing: true}
+	if set != nil {
+		r.applied.Files = &FilesApplied{Loaded: set.Loaded, Settling: set.Settling}
+	}
+	var none int64
+	err := state.Succeed(ctx, control, r.RunID, r.Pipeline.Name, state.Success{TotalRows: held, Files: r.filesRead()})
+	if err == nil && set != nil && len(set.Relisted) > 0 {
+		err = state.RecordLoadedFiles(ctx, control, r.Project, r.Target.Key(), r.Pipeline.Name, r.RunID, filesLoaded(set, nil))
+	}
+	if err == nil && files != nil && files.RecordsAnew() {
+		err = state.ReplaceFilesSource(ctx, control, r.Project, r.Target.Key(), r.Pipeline.Name, r.RunID, *r.filesSource(facts.Address))
+	}
+	if f := r.commit(ctx, control, err); f != nil {
+		return f
+	}
+	r.result.RowsExtracted, r.result.RowsInserted, r.result.RowsDeleted = &none, &none, &none
+	return nil
+}
+
+// recordRead records, for a merge, where its read starts and why. It is
+// written outside the control transaction, so that it stays however the
+// pipeline run ends.
+func (r *run) recordRead(ctx context.Context, decision plan.Decision) *failure {
+	if r.Pipeline.File.Strategy != project.StrategyMerge {
+		return nil
+	}
+	var from *string
+	reason := engine.ReadNoWatermark
+	switch w := decision.Watermark; {
+	case w != nil:
+		from, reason = w.From, w.Reason
+	case decision.Files == nil:
+	case decision.FirstRun:
+		reason = engine.ReadFirstRun
+	case r.FullRefresh:
+		reason = engine.ReadFullRefresh
+	case r.Reread:
+		// Every matching file is read for it, loaded ones too.
+		reason = engine.ReadReread
+	default:
+		reason = engine.ReadNewFiles
+	}
+	if err := state.Read(ctx, state.WithLockWait(r.Environment, r.LockWait), r.RunID, r.Pipeline.Name, from, reason); err != nil {
+		return r.recordsFailure(err, "could not record what %s reads", r.Pipeline.Name)
+	}
+	return nil
+}
+
+// FilesApplied counts the data files of a pipeline run that succeeded, as
+// its closing line gives them.
+type FilesApplied struct {
+	// New and Changed are the files read, by why, and Loaded the matching
+	// files left out as loaded files.
+	New, Changed, Loaded int
+	// Settling are the matching files left for a later run, since they are
+	// still within their settling time.
+	Settling int
+	// GroupReadAgain are the loaded files read again with their group, and
+	// Accepted those of them that were accepted files.
+	GroupReadAgain, Accepted int
+	// Reread are the loaded files a reread read.
+	Reread int
+}
+
+func filesApplied(files *plan.Files, set *plan.FileSet) *FilesApplied {
+	if files == nil || set == nil {
+		return nil
+	}
+	out := &FilesApplied{Loaded: set.Loaded, Settling: set.Settling}
+	for _, file := range set.Read {
+		switch {
+		case file.Reason == engine.FileChanged:
+			out.Changed++
+		case file.Reason == engine.FileGroupReadAgain:
+			out.GroupReadAgain++
+		case file.Reason == engine.FileReread:
+			out.Reread++
+		case file.Reason == engine.FileAccepted && !set.Replaces:
+			out.Accepted++
+		default:
+			out.New++
+		}
+	}
+	return out
+}
+
+// filesLoaded is what a successful pipeline run changes in the list of loaded
+// files: the files it read, and the listing of those whose listing alone
+// moved.
+func filesLoaded(set *plan.FileSet, read []extract.HashedFile) state.FilesLoaded {
+	out := state.FilesLoaded{Replace: set.Replaces, Gone: set.Gone}
+	for _, file := range read {
+		out.Read = append(out.Read, state.LoadedFile{
+			Name: file.Name, Size: file.Size, Modified: file.Modified, ETag: file.ETag, SHA256: file.SHA256, Rows: file.Rows,
+		})
+	}
+	for _, file := range set.Relisted {
+		out.Listed = append(out.Listed, state.LoadedFile{Name: file.Name, Size: file.Size, Modified: file.Modified, ETag: file.ETag})
+	}
+	return out
+}
+
+// filesSource is the record beside the list of loaded files: where the data
+// files are and how the pipeline reads them; nil for a pipeline that reads
+// none.
+func (r *run) filesSource(address *extract.Address) *state.FilesSource {
+	if address == nil {
+		return nil
+	}
+	return FilesSource(*address, r.Pipeline)
+}
+
+// settled fails a pipeline run that read a file which was modified between
+// the listing and the read, and so has not gone unmodified for the settling
+// time: what was read may be a part of it. The bytes a file was read from
+// have the modified time of FilesRead, whatever the listing said.
+//
+// It finds a local file only, whose modified time is read again just before
+// its bytes are. A fetched file never reaches it changed: the extract lists a
+// source's files again once they are fetched and fails on any whose size or
+// modified time differs from the first listing (ADR 0020), so the time in
+// FilesRead is the time the file was decided on, and it holds here by that.
+// The one rule for a fetched file is that comparison, with or without a
+// settling time.
+func (r *run) settled(files *plan.Files, read []extract.HashedFile) *failure {
+	for _, file := range read {
+		if files.Settling(plan.File{Name: file.Name, Modified: file.Modified}) {
+			return fail(engine.FailExtractFailed,
+				"the data file %s was modified after it was listed, at %s, and settled_for: %s has a run leave it until it has gone unmodified that long; nothing is loaded: run again once it has settled",
+				file.Name, file.Modified.UTC().Format("2006-01-02 15:04:05 UTC"), r.Pipeline.File.SettledFor)
+		}
+	}
+	return nil
+}
+
+// warnOfSameContent warns of each data file an append read under a new name
+// whose bytes are those of a loaded file: it is a new file and is loaded
+// (ADR 0021), and its rows may be in the target twice, and of each that has
+// the content of another file the same run read. A file with no rows is
+// passed over.
+func (r *run) warnOfSameContent(files *plan.Files, set *plan.FileSet, read []extract.HashedFile) {
+	if r.Pipeline.File.Strategy != project.StrategyAppend {
+		return
+	}
+	// Where the run's files become the whole list there is no loaded file
+	// to compare with, and its own files are compared all the same.
+	var names []string
+	if !set.Replaces {
+		names = slices.Sorted(maps.Keys(files.List))
+	}
+	// first is the first file of this run that had each content.
+	first := map[string]string{}
+	for _, file := range read {
+		if file.Rows == 0 {
+			continue
+		}
+		for _, name := range names {
+			if name != file.Name && files.List[name].SHA256 == file.SHA256 {
+				r.warnOf(engine.WarnSameContentLoaded,
+					"the data file %s has the same content as the loaded file %s: it is a new file and its %s are loaded, so %s may hold them twice",
+					file.Name, name, numtext.Count(file.Rows, "row"), r.Target)
+				break
+			}
+		}
+		// Two new files of one run load twice as surely: the list is not
+		// asked for it.
+		if other, twice := first[file.SHA256]; twice {
+			r.warnOf(engine.WarnSameContentLoaded,
+				"the data file %s has the same content as the data file %s, which this run reads as well: both are new files and the %s of each are loaded, so %s holds them twice",
+				file.Name, other, numtext.Count(file.Rows, "row"), r.Target)
+			continue
+		}
+		first[file.SHA256] = file.Name
+	}
 }
 
 // rereadWait is how long the re-read of a pipeline run's row waits for a
@@ -1262,6 +1552,66 @@ func (r *run) chunkFinished(chunk extract.Chunk) {
 	})
 }
 
+// fileFinished reports one data file that was read to its end: one log line
+// for each, with its name, its rows, its bytes and its seconds. It counts the
+// file as read.
+func (r *run) fileFinished(file extract.FileRead) {
+	r.files.Add(1)
+	if r.Emit == nil {
+		return
+	}
+	ms := file.Took.Milliseconds()
+	r.Emit(engine.Event{
+		Event: engine.EventFileFinished, Level: engine.LevelInfo,
+		RunID: &r.RunID, Pipeline: &r.Pipeline.Name, File: &file.Name, Rows: &file.Rows, Bytes: &file.Bytes, DurationMS: &ms,
+		Message: fmt.Sprintf("file %s finished: %s, %s in %.1f s", file.Name, numtext.Count(file.Rows, "row"), numtext.Count(file.Bytes, "byte"), file.Took.Seconds()),
+	})
+}
+
+// filesFetched reports the fetch of a file set, once it is whole: one log
+// line, with how many data files, their bytes and its seconds.
+func (r *run) filesFetched(fetched extract.Fetched) {
+	if r.Emit == nil {
+		return
+	}
+	ms := fetched.Took.Milliseconds()
+	r.Emit(engine.Event{
+		Event: engine.EventFilesFetched, Level: engine.LevelInfo,
+		RunID: &r.RunID, Pipeline: &r.Pipeline.Name, Files: &fetched.Files, Bytes: &fetched.Bytes, DurationMS: &ms,
+		Message: fmt.Sprintf("fetched %s, %s in %.1f s", numtext.Count(fetched.Files, "file"), numtext.Count(fetched.Bytes, "byte"), fetched.Took.Seconds()),
+	})
+}
+
+// filesRead is what a pipeline that reads data files records of them when it
+// succeeds; nil for any other pipeline. No rule drops a row yet.
+func (r *run) filesRead() *state.FilesRead {
+	if !r.Pipeline.ReadsFiles() {
+		return nil
+	}
+	read := &state.FilesRead{Read: r.files.Load()}
+	// As the closing line counts them, but that an accepted file it counts
+	// apart is one read again with its group.
+	if files := r.applied.Files; files != nil {
+		read.Changed = int64(files.Changed)
+		read.GroupReadAgain = int64(files.GroupReadAgain + files.Accepted)
+		if r.Reread && files.Reread+files.Accepted > 0 {
+			// Read for the reread, loaded or accepted, and in no group.
+			read.GroupReadAgain = int64(files.GroupReadAgain)
+			read.Reread = int64(files.Reread + files.Accepted)
+		}
+	}
+	return read
+}
+
+// extractFailed takes note of why an extract failed, for the pipeline runs
+// after this one. A source that refused the login of a new connection, made
+// for a fetch whose first was lost, is not asked again in the run.
+func (r *run) extractFailed(err error) {
+	if errors.Is(err, extract.ErrLoginRefused) {
+		r.Refused.remember(r.Source.Name, err.Error())
+	}
+}
+
 // retried reports a failed attempt at an extract, or at a chunk of it, that is
 // tried again: a warning, when it fails, with its own cause.
 func (r *run) retried(retry extract.Retry) {
@@ -1269,8 +1619,11 @@ func (r *run) retried(retry extract.Retry) {
 		return
 	}
 	of := "the extract"
-	if retry.Chunk != nil {
+	switch {
+	case retry.Chunk != nil:
 		of = "chunk " + *retry.Chunk
+	case retry.File != "":
+		of = "the data file " + retry.File
 	}
 	r.Emit(engine.Event{
 		Event: engine.EventAttemptRetried, Level: engine.LevelWarn,
@@ -1280,6 +1633,17 @@ func (r *run) retried(retry extract.Retry) {
 }
 
 func (r *run) warn(format string, args ...any) { r.say(engine.LevelWarn, format, args...) }
+
+// warnOf is a warning with a code from the closed set of warning codes.
+func (r *run) warnOf(code engine.WarningCode, format string, args ...any) {
+	if r.Emit == nil {
+		return
+	}
+	r.Emit(engine.Event{
+		Event: engine.EventLog, Level: engine.LevelWarn, Code: &code,
+		RunID: &r.RunID, Pipeline: &r.Pipeline.Name, Message: fmt.Sprintf(format, args...),
+	})
+}
 
 // say sends one log line of the pipeline run.
 func (r *run) say(level engine.Level, format string, args ...any) {

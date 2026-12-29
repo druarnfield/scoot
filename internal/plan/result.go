@@ -91,6 +91,9 @@ func Entry(in Input, d Decision) engine.PipelinePlan {
 			Change: c.Change, Column: &column, From: side(c.From), To: side(c.To),
 		})
 	}
+	if d.Skip == nil {
+		entry.Files = in.filesResult()
+	}
 	if d.Skip != nil {
 		entry.Outcome = engine.PlanSkipped
 		entry.Skip = &engine.Skip{Code: d.Skip.Code, Message: d.Skip.Message}
@@ -99,10 +102,13 @@ func Entry(in Input, d Decision) engine.PipelinePlan {
 	if d.Block != nil {
 		entry.Outcome = engine.PlanBlocked
 		entry.Block = &engine.Block{Code: d.Block.Code, Message: d.Block.Message}
+		// What a blocked decision warns of says why it is blocked.
+		entry.Warnings = append(entry.Warnings, d.Warnings...)
 		return entry
 	}
-	action := d.Action
-	entry.Action = &action
+	if action := d.Action; !d.ReadsNothing {
+		entry.Action = &action
+	}
 	entry.GrantsLost = d.GrantsLost
 	if d.Definition != nil {
 		entry.Warnings = append(entry.Warnings, d.Definition.Warnings...)
@@ -137,4 +143,35 @@ func spelled(declared []string, def *definition.Definition) []string {
 		return definition.Definition{}.Spelled(declared)
 	}
 	return def.Spelled(declared)
+}
+
+// filesResult is the listing and the file set as a plan's document holds
+// them; nil when there was no listing. A matching file that is left out is
+// counted and not named.
+func (in Input) filesResult() *engine.PlanFiles {
+	f, set := in.Source.Files, in.FileSet()
+	if f == nil {
+		return nil
+	}
+	out := &engine.PlanFiles{
+		Listed: int64(f.Listed), Matched: int64(f.Matched), Hidden: int64(f.Hidden), Settling: int64(set.Settling), Loaded: int64(set.Loaded),
+		Fetched: engine.PlanFetched{
+			Files: int64(set.Hashed + set.Compared), Bytes: set.HashedBytes + set.ComparedBytes,
+			Compared: int64(set.Compared), Hashed: int64(set.Hashed),
+		},
+		FileSet: []engine.PlanFile{},
+	}
+	for _, file := range set.Read {
+		if set.Compared > 0 && file.SHA256 != "" {
+			// Hashed to see whether it changed and then compared with the
+			// others: one file, fetched once.
+			out.Fetched.Files, out.Fetched.Bytes = out.Fetched.Files-1, out.Fetched.Bytes-file.Size
+		}
+		parts := map[string]string{}
+		for i, name := range f.Parts {
+			parts[name] = file.NameParts[i]
+		}
+		out.FileSet = append(out.FileSet, engine.PlanFile{Name: file.Name, Reason: file.Reason, NameParts: parts})
+	}
+	return out
 }

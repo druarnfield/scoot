@@ -1,9 +1,9 @@
 // Package extract is the one interface to a source, whatever its kind (ADR
-// 0012): Oracle, SQL Server and SSAS sources all sit behind it, and nothing
-// outside it tells them apart.
+// 0012): Oracle, SQL Server, SSAS and file sources all sit behind it, and
+// nothing outside it tells them apart.
 //
 // A source fills a named extract table and says how many rows it read; no
-// row crosses the interface. The order is the same for every kind: Connect,
+// row that is loaded crosses the interface. The order is the same for every kind: Connect,
 // open a source query, which gives its columns, then extract from it or
 // close it. A plan is open, read the columns, close. Cancel is the context
 // alone.
@@ -18,9 +18,16 @@
 // its columns, and ranges of the start's column besides the rows from the
 // start. An SSAS source offers neither.
 //
-// Two things are left room for and not built. A preview is the same read
-// with a row limit, one more field of Options. Browsing what a source holds
-// is a capability a kind may lack.
+// A source query over data files may also be asked about its files before it
+// is extracted: their hashes, their footers, whether one gives a row, and to
+// read only some of them (files.go, parquet.go). And what one file holds may
+// be asked for as Go values, for scoot preview to show a
+// person (preview.go): nothing of that is loaded. Any other source query
+// answers with an error.
+//
+// Two things are left room for and not built. A preview of a table or a
+// statement is the same read with a row limit, one more field of Options.
+// Browsing what a source holds is a capability a kind may lack.
 package extract
 
 import (
@@ -32,13 +39,15 @@ import (
 	"github.com/druarnfield/scoot/internal/source"
 )
 
-// Query is a source query: a source object as written, or a statement as
-// written. The rest are extras, which a kind that has no use for them
-// ignores.
+// Query is a source query: a source object as written, a statement as
+// written, or the data files a pipeline picks and how it reads them. The
+// rest are extras, which a kind that has no use for them ignores.
 type Query struct {
-	// Exactly one of Object and Statement is set.
+	// Exactly one of Object, Statement and Files is set.
 	Object    string
 	Statement string
+	// Files is set by a pipeline that reads data files.
+	Files *Files
 	// Startable says the statement can be told where to start: an Oracle or a
 	// SQL Server source then sends it as the source of a SELECT, whether or not
 	// it is told, and opening one that cannot be sent so is an
@@ -87,6 +96,18 @@ type Progress struct {
 	// Retried is told of each failed attempt that is tried again, when it
 	// fails.
 	Retried func(Retry)
+	// FileFinished is told of each data file read to its end.
+	FileFinished func(FileRead)
+	// FilesFetched is told once the file set of an extract was fetched from
+	// a source whose data files are not on this machine.
+	FilesFetched func(Fetched)
+}
+
+// Fetched is what an extract fetched before it read: how many data files,
+// their bytes together, and how long the fetch took.
+type Fetched struct {
+	Files, Bytes int64
+	Took         time.Duration
 }
 
 // Chunk is one finished chunk of a read.
@@ -103,6 +124,9 @@ type Retry struct {
 	// Chunk is the chunk value of the chunk the attempt was at; nil when
 	// the read is not chunked, and for a first connection to the source.
 	Chunk *string
+	// File is the data file the attempt was to fetch, by its name under the
+	// root; empty for any other attempt.
+	File string
 	// Attempt is the attempt that failed, counted from 1, and Of how many
 	// there can be.
 	Attempt, Of int

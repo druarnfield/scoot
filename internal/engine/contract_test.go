@@ -25,7 +25,8 @@ var codeSets = map[string][]string{
 	"ErrorCode": {
 		"invalid_project", "no_project", "unknown_environment", "selector_matches_nothing", "empty_selection",
 		"engine_version_mismatch", "missing_env_var", "environment_unreachable",
-		"state_schema_newer", "state_schema_older", "state_unwritable", "unknown_run", "unknown_pipeline", "reread_refused", "sweep_refused", "internal",
+		"state_schema_newer", "state_schema_older", "state_unwritable", "unknown_run", "unknown_pipeline", "preview_refused", "reread_refused", "sweep_refused",
+		"files_refused", "target_lock_held", "source_unreachable", "internal",
 	},
 	"PipelineErrorCode": {
 		// The block codes.
@@ -35,7 +36,7 @@ var codeSets = map[string][]string{
 		"column_name_collision", "rename_column_missing", "invalid_chunk_values",
 		"invalid_clustered_index", "invalid_group_by", "missing_database", "missing_schema",
 		"invalid_key", "key_changed", "invalid_watermark", "load_state_damaged", "reread_refused",
-		"collation_changed",
+		"collation_changed", "no_matching_file", "ambiguous_file_name", "invalid_name_part", "invalid_file_name", "changed_file", "loaded_files_missing", "loaded_file_renamed", "files_differ", "settling_time_unknown",
 		// The codes of a failure while running.
 		"target_lock_held", "extract_failed", "empty_extract", "check_failed", "load_failed",
 		"lock_timeout", "apply_failed", "outcome_unknown", "state_schema_newer",
@@ -45,17 +46,18 @@ var codeSets = map[string][]string{
 	// running is what status shows of a run that has not finished.
 	"Outcome":              {"succeeded", "failed", "skipped", "interrupted", "running"},
 	"PlanOutcome":          {"would_run", "skipped", "blocked"},
-	"WarningCode":          {"unknown_string_length", "unconstrained_number", "undeclared_type", "reads_every_row", "source_changed"},
-	"ReadReason":           {"record", "first_run", "full_refresh", "watermark_missing", "watermark_changed", "column_added", "no_value_recorded", "no_watermark", "reread"},
+	"WarningCode":          {"loaded_files_without_target", "file_pattern_backslash", "file_name_case", "held_while_settling", "unknown_string_length", "unconstrained_number", "undeclared_type", "reads_every_row", "source_changed", "same_content_loaded", "accepted_files_read", "changed_file_read_again", "loaded_files_gone", "loaded_files_empty", "loaded_files_missing", "loaded_files_lack_column", "root_moved", "reading_changed", "settled_for_no_effect"},
+	"ReadReason":           {"record", "first_run", "full_refresh", "watermark_missing", "watermark_changed", "column_added", "no_value_recorded", "no_watermark", "new_files", "reread"},
 	"DefinitionChangeCode": {"column_added", "column_removed", "type_changed", "nullability_changed", "clustered_index_changed", "source_type_changed"},
-	"EventKind":            {"run_started", "pipeline_started", "stage_finished", "stage_progress", "pipeline_finished", "run_finished", "log", "chunk_finished", "attempt_retried"},
+	"EventKind":            {"run_started", "pipeline_started", "stage_finished", "stage_progress", "pipeline_finished", "run_finished", "log", "chunk_finished", "attempt_retried", "file_finished", "files_fetched"},
 	"Stage":                {"extract", "check", "load", "apply"},
+	"FileReason":           {"new", "changed", "accepted", "group_read_again", "reread"},
 	"Level":                {"debug", "info", "warn", "error"},
 	"CheckCode": {
 		"engine_version", "ca_bundle", "temp_dir", "memory_limit", "env_var_set",
 		"environment_connects", "state_schema", "database_exists", "create_schema_right", "source_connects",
 	},
-	"DoctorWarningCode": {"orphan_load_table", "load_tables_unread", "target_without_pipeline", "targets_unread", "short_password", "dev_build"},
+	"DoctorWarningCode": {"orphan_load_table", "load_tables_unread", "target_without_pipeline", "targets_unread", "short_password", "dev_build", "settled_for_without_mlsd"},
 }
 
 // declared reads the package's source for the string constants of each
@@ -142,8 +144,11 @@ func TestEveryJSONDocumentKeepsEveryFieldName(t *testing.T) {
 		{"a pipeline's part of a plan", engine.PipelinePlan{}, []string{
 			"pipeline", "source", "source_type", "target", "strategy", "group_by", "key", "clustered_index", "outcome", "action",
 			"first_run", "grants_lost", "creates_schema", "target_rows", "definition", "definition_changes",
-			"warnings", "block", "skip", "watermark", "sweep",
+			"warnings", "block", "skip", "watermark", "sweep", "files",
 		}},
+		{"the files of a plan", engine.PlanFiles{}, []string{"listed", "matched", "hidden", "settling", "loaded", "fetched", "file_set"}},
+		{"what a plan fetched", engine.PlanFetched{}, []string{"files", "bytes", "compared", "hashed"}},
+		{"a data file of a plan's file set", engine.PlanFile{}, []string{"name", "reason", "name_parts"}},
 		{"the sweep of a plan", engine.PlanSweep{}, []string{"compares", "no_effect"}},
 		{"the watermark of a plan", engine.PlanWatermark{}, []string{"column", "recorded", "overlap", "reads_from", "reason"}},
 		{"the watermark of a pipeline run", engine.RunWatermark{}, []string{
@@ -157,7 +162,9 @@ func TestEveryJSONDocumentKeepsEveryFieldName(t *testing.T) {
 		{"a block", engine.Block{}, []string{"code", "message"}},
 		{"the status result", engine.StatusResult{}, []string{"project", "environment", "state_schema_exists", "run", "pipelines", "runs", "history"}},
 		{"a run in the list of recent runs", engine.ListedRun{}, []string{"run_id", "outcome", "run_key", "started_at", "duration_ms"}},
-		{"the history of a status", engine.PipelineHistory{}, []string{"pipeline", "target", "in_project", "failure", "definition_history", "load_state", "pipeline_runs"}},
+		{"the history of a status", engine.PipelineHistory{}, []string{"pipeline", "target", "in_project", "failure", "definition_history", "load_state", "loaded_files", "pipeline_runs"}},
+		{"the loaded files of a history", engine.LoadedFilesSummary{}, []string{"files", "accepted", "newest"}},
+		{"the newest loaded file of a history", engine.NewestLoadedFile{}, []string{"file_name", "loaded_at", "run_id"}},
 		{"the load state of a history", engine.LoadState{}, []string{"key", "watermark", "damaged", "being_written"}},
 		{"a recorded watermark", engine.RecordedWatermark{}, []string{"column", "value", "run_id", "written_at"}},
 		{"an entry of a definition history", engine.DefinitionEntry{}, []string{
@@ -179,7 +186,19 @@ func TestEveryJSONDocumentKeepsEveryFieldName(t *testing.T) {
 			"skip_reason", "definition_change",
 			"declaration_fingerprint", "source", "source_kind", "source_object", "total_rows",
 			"read_from", "read_to", "read_reason", "late_rows", "furthest_late", "sweep", "not_recorded",
+			"file_pattern", "files_listed", "files_matched", "files_read", "files_left_out", "rows_dropped", "files_changed", "files_group_read_again", "files_reread", "files_settling",
 		}},
+		{"the list of loaded files", engine.FilesListResult{}, []string{
+			"project", "environment", "pipeline", "target", "state_schema_exists", "list_exists", "damaged", "files",
+		}},
+		// The columns of _scoot.loaded_files.
+		{"a loaded file", engine.LoadedFile{}, []string{
+			"project", "target", "file_name", "size_bytes", "modified_at", "etag", "sha256", "rows_loaded",
+			"loaded_at", "run_id", "pipeline", "accepted", "accepted_by",
+		}},
+		{"the files forgotten", engine.FilesForgetResult{}, []string{"project", "environment", "pipeline", "target", "strategy", "dry_run", "files"}},
+		{"the files accepted", engine.FilesAcceptResult{}, []string{"project", "environment", "pipeline", "target", "strategy", "dry_run", "files", "already_loaded"}},
+		{"an accepted file", engine.AcceptedFile{}, []string{"file_name", "size_bytes", "sha256", "changed"}},
 		{"a problem", engine.Problem{}, []string{"path", "line", "column", "message"}},
 		{"the engine error", engine.Error{}, []string{"code", "message", "problems"}},
 		{"the run result", engine.RunResult{}, []string{
@@ -199,7 +218,7 @@ func TestEveryJSONDocumentKeepsEveryFieldName(t *testing.T) {
 		{"a doctor warning", engine.DoctorWarning{}, []string{"code", "subject", "message", "statement"}},
 		{"the doctor summary", engine.DoctorSummary{}, []string{"checks", "failed", "warnings"}},
 		{"an event", engine.Event{}, []string{
-			"event", "level", "run_id", "pipeline", "stage", "rows", "duration_ms", "outcome", "counts", "error", "message",
+			"event", "level", "run_id", "pipeline", "stage", "rows", "duration_ms", "file", "bytes", "files", "outcome", "counts", "error", "code", "message",
 		}},
 	}
 	for _, d := range documents {

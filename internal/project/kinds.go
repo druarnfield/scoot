@@ -1,11 +1,21 @@
 package project
 
-import "fmt"
+import (
+	"fmt"
+	"slices"
+)
 
 // SourceKinds are all the source kinds, each written as a source file's
 // `type`, in the order a message lists them. A test walks them through every
 // switch over source kind (internal/source_kinds_test.go).
-var SourceKinds = []string{SourceOracle, SourceSQLServer, SourceSSAS}
+var SourceKinds = []string{SourceOracle, SourceSQLServer, SourceSSAS, SourceLocal, SourceSFTP, SourceFTP, SourceS3}
+
+// FileSourceKinds are the kinds of file source: a source of one holds data
+// files and no source object, and a pipeline reads it with `files`.
+var FileSourceKinds = []string{SourceLocal, SourceSFTP, SourceFTP, SourceS3}
+
+// IsFileSource reports whether a source kind is a kind of file source.
+func IsFileSource(kind string) bool { return slices.Contains(FileSourceKinds, kind) }
 
 // UnnamedKindError is what a switch over source kinds fails with on a kind it
 // does not name. It is a fault of scoot's own, a kind that was added and

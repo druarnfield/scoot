@@ -499,8 +499,8 @@ func TestAMigrationThatFailsPartWayLeavesTheRecordsAsTheyWere(t *testing.T) {
 	if got := outcomes(result); got != "customers:succeeded" {
 		t.Errorf("the run that migrates: %s", got)
 	}
-	if got := stateVersion(t, r); got != 4 {
-		t.Errorf("the state schema is at version %d, want 4", got)
+	if got := stateVersion(t, r); got != 5 {
+		t.Errorf("the state schema is at version %d, want 5", got)
 	}
 }
 
@@ -515,7 +515,7 @@ func TestPlanAndStatusRefuseTheRecordsOfAnOlderRelease(t *testing.T) {
 	_, statusErr := eng.Status(ctx, engine.StatusRequest{ProjectDir: r.ProjectDir})
 	for command, err := range map[string]error{"plan": planErr, "status": statusErr} {
 		engErr := engineError(t, err, engine.CodeStateSchemaOlder)
-		for _, says := range []string{"version 1", "version 4", "the next run will migrate it"} {
+		for _, says := range []string{"version 1", "version 5", "the next run will migrate it"} {
 			if !strings.Contains(engErr.Message, says) {
 				t.Errorf("%s does not say %q: %s", command, says, engErr.Message)
 			}

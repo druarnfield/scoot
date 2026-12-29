@@ -15,6 +15,7 @@ import (
 
 	"go.yaml.in/yaml/v4"
 
+	"github.com/druarnfield/scoot/internal/conversion"
 	"github.com/druarnfield/scoot/internal/engine"
 )
 
@@ -45,13 +46,16 @@ type Source struct {
 	Name string
 	// Path is relative to the project directory, with forward slashes.
 	Path string
-	// Type is oracle, sqlserver or ssas, and says which of those below is
-	// set. It is empty, and all are nil, when the file's type could not be
-	// read.
+	// Type is one of SourceKinds, and says which of those below is set. It
+	// is empty, and all are nil, when the file's type could not be read.
 	Type      string
 	Oracle    *OracleSource
 	SQLServer *SQLServerSource
 	SSAS      *SSASSource
+	Local     *LocalSource
+	SFTP      *SFTPSource
+	FTP       *FTPSource
+	S3        *S3Source
 }
 
 // Pipeline is one file under pipelines/. Its name is the file's base name,
@@ -82,6 +86,80 @@ type Pipeline struct {
 // ReadsQuery reports whether the pipeline gives a query, inline or in a file.
 // One that gives no table does not read a query for that alone.
 func (p *Pipeline) ReadsQuery() bool { return p.SQL != "" }
+
+// ReadsFiles reports whether the pipeline reads data files: it gives a file
+// pattern and neither a table nor a query.
+func (p *Pipeline) ReadsFiles() bool { return p.File.Files != "" }
+
+// FileColumn is one column of the data a pipeline that reads data files
+// loads, as its `columns` declares it.
+type FileColumn struct {
+	Name string
+	// Type is the declared type as the file writes it.
+	Type string
+	// Nullable is true unless the entry says nullable: false.
+	Nullable bool
+	// Keys are the entry's own keys of how its values are written.
+	Keys conversion.Keys
+
+	// Header, Position and Optional are how the column is found in a data
+	// file: what its header reads in place of Name, its place from 1 or 0
+	// for none given, and whether a file may lack it.
+	Header   []string
+	Position int
+	Optional bool
+}
+
+// FileColumns are the columns of the data a pipeline that reads data files
+// loads, in the order the file lists them. They and the file columns, which
+// stand after them (NamePartColumns, FromColumns), are its whole table.
+func (p *Pipeline) FileColumns() []FileColumn {
+	var out []FileColumn
+	for _, name := range p.File.entries["columns"] {
+		entry := p.File.Columns[name]
+		if entry == nil || entry.seen["from"] || p.isNamePart(name) {
+			continue // it could not be read, which is reported, or is a file column
+		}
+		out = append(out, FileColumn{
+			Name: name, Type: entry.Type, Nullable: entry.nullable(), Keys: entry.conversionKeys(),
+			Header: entry.Header, Position: entry.Column, Optional: entry.Optional,
+		})
+	}
+	return out
+}
+
+// FileBlock are the conversion's keys the pipeline gives once for every
+// column, in its format's block.
+func (p *Pipeline) FileBlock() conversion.Block {
+	block := p.File.CSV
+	if block == nil {
+		return conversion.Block{}
+	}
+	return conversion.Block{
+		DecimalMark: block.DecimalMark, ThousandsMark: block.ThousandsMark,
+		Negative: given(&block.Fields, "negative", block.Negative), Symbols: given(&block.Fields, "symbols", block.Symbols),
+		Formats: given(&block.Fields, "formats", block.Formats), NullWords: given(&block.Fields, "null_words", block.NullWords),
+	}
+}
+
+// conversionKeys are the entry's own keys of the conversion.
+func (c *ColumnOverride) conversionKeys() conversion.Keys {
+	return conversion.Keys{
+		DecimalMark: c.DecimalMark, ThousandsMark: c.ThousandsMark,
+		Negative: given(&c.Fields, "negative", c.Negative), Symbols: given(&c.Fields, "symbols", c.Symbols),
+		Percent: c.Percent, Duration: c.Duration, Formats: given(&c.Fields, "formats", c.Formats),
+		Yes: given(&c.Fields, "yes", c.Yes), No: given(&c.Fields, "no", c.No),
+	}
+}
+
+// given is a list as the conversion takes one: nil when the file did not
+// give its key, and never nil when it did, an empty list included.
+func given(fields *Fields, key string, list []string) []string {
+	if !fields.seen[key] {
+		return nil
+	}
+	return append([]string{}, list...)
+}
 
 // Loaded is what reading a project directory gives: the project as far as it
 // could be read, and every problem found in it.
@@ -340,6 +418,18 @@ func decodeSource(d *decoder, data []byte, source *Source) {
 	case typ.Kind == yaml.ScalarNode && typ.Value == SourceSSAS:
 		source.Type, source.SSAS = SourceSSAS, &SSASSource{}
 		d.decodeStruct(root, reflect.ValueOf(source.SSAS).Elem(), top, "")
+	case typ.Kind == yaml.ScalarNode && typ.Value == SourceLocal:
+		source.Type, source.Local = SourceLocal, &LocalSource{}
+		d.decodeStruct(root, reflect.ValueOf(source.Local).Elem(), top, "")
+	case typ.Kind == yaml.ScalarNode && typ.Value == SourceSFTP:
+		source.Type, source.SFTP = SourceSFTP, &SFTPSource{}
+		d.decodeStruct(root, reflect.ValueOf(source.SFTP).Elem(), top, "")
+	case typ.Kind == yaml.ScalarNode && typ.Value == SourceFTP:
+		source.Type, source.FTP = SourceFTP, &FTPSource{}
+		d.decodeStruct(root, reflect.ValueOf(source.FTP).Elem(), top, "")
+	case typ.Kind == yaml.ScalarNode && typ.Value == SourceS3:
+		source.Type, source.S3 = SourceS3, &S3Source{}
+		d.decodeStruct(root, reflect.ValueOf(source.S3).Elem(), top, "")
 	default:
 		d.add(at(typ), "type: expected %s, found %s", types, describe(typ))
 	}

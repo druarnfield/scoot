@@ -72,6 +72,9 @@ type PipelineHistory struct {
 	// LoadState is what is recorded about how the rows of Target were loaded;
 	// nil when nothing is: no merge key, no watermark and no damaged record.
 	LoadState *LoadState `json:"load_state"`
+	// LoadedFiles sums up the list of loaded files of Target; nil when it has
+	// no list, and when the load state is damaged or being written.
+	LoadedFiles *LoadedFilesSummary `json:"loaded_files"`
 	// PipelineRuns are its pipeline runs, newest first, up to the request's
 	// Limit; empty when it has never run. LastSuccessAt is nil in each.
 	PipelineRuns []PipelineStatus `json:"pipeline_runs"`
@@ -93,6 +96,27 @@ type LoadState struct {
 	// nil. A database with READ_COMMITTED_SNAPSHOT on gives what was recorded
 	// before that run instead.
 	BeingWritten bool `json:"being_written"`
+}
+
+// LoadedFilesSummary is how many data files a target's rows came from, as its
+// list of loaded files holds them.
+type LoadedFilesSummary struct {
+	// Files is how many loaded files there are, and Accepted how many of them
+	// an operator accepted and scoot did not load.
+	Files    int64 `json:"files"`
+	Accepted int64 `json:"accepted"`
+	// Newest is the file scoot loaded last, the last by name of those loaded
+	// at the same moment; nil when it loaded none of those listed.
+	Newest *NewestLoadedFile `json:"newest"`
+}
+
+// NewestLoadedFile is one loaded file: its name under the root, when it was
+// loaded (UTC, RFC 3339) and by which run, which may no longer be in the run
+// record; nil when the list names none.
+type NewestLoadedFile struct {
+	FileName string  `json:"file_name"`
+	LoadedAt string  `json:"loaded_at"`
+	RunID    *string `json:"run_id"`
 }
 
 // RecordedWatermark is the watermark recorded for a target.
@@ -281,11 +305,38 @@ type RecordedValues struct {
 	// the text of one of the pipeline's files did.
 	DeclarationFingerprint *string `json:"declaration_fingerprint"`
 	// Source and SourceKind are the name and the source kind (oracle,
-	// sqlserver or ssas) of the source, and SourceObject is the source object
-	// as the pipeline declared it, or "a query".
+	// sqlserver, ssas or local) of the source, and SourceObject is the source
+	// object as the pipeline declared it, or "a query". It is empty for a
+	// pipeline that reads data files, which has none.
 	Source       *string `json:"source"`
 	SourceKind   *string `json:"source_kind"`
 	SourceObject *string `json:"source_object"`
+	// FilePattern is the file pattern as a pipeline that reads data files
+	// declared it. The counts are of the data files its source listed, those
+	// that matched the pattern, those the pipeline run read and the matching
+	// files it left out, and RowsDropped of the rows its declared rules
+	// dropped. All are nil for any other pipeline; a count is nil too where
+	// the pipeline run did not get as far.
+	FilePattern  *string `json:"file_pattern"`
+	FilesListed  *int64  `json:"files_listed"`
+	FilesMatched *int64  `json:"files_matched"`
+	FilesRead    *int64  `json:"files_read"`
+	// FilesChanged and FilesGroupReadAgain are those of the files read that
+	// were not new: changed ones, and loaded files read again with their
+	// group, accepted ones among them. They are set where FilesRead is.
+	FilesChanged        *int64 `json:"files_changed"`
+	FilesGroupReadAgain *int64 `json:"files_group_read_again"`
+	// FilesReread are those of the files read that were loaded files read
+	// for a reread, which are not new, not known to have changed and in no
+	// group; accepted files read for one are among them. Set where FilesRead
+	// is.
+	FilesReread  *int64 `json:"files_reread"`
+	FilesLeftOut *int64 `json:"files_left_out"`
+	// FilesSettling are those of the files left out that were still within
+	// the settling time, or waited for one that was; the others were loaded
+	// files. Set where FilesLeftOut is.
+	FilesSettling *int64 `json:"files_settling"`
+	RowsDropped   *int64 `json:"rows_dropped"`
 	// TotalRows is how many rows the target held after the pipeline run,
 	// worked out from a count that SQL Server gives as approximate; nil unless
 	// the pipeline run succeeded.

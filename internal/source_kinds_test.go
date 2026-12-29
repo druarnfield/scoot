@@ -53,6 +53,9 @@ type kindSample struct {
 	keys string
 	// misread is a variable of keys that cannot hold a word.
 	misread string
+	// secrets are the variables of keys the redactor takes for secrets; none
+	// for a kind that is reached with no secret.
+	secrets []string
 	// reads are the keys of a pipeline file that say what it reads.
 	reads string
 	// query says that is a query, and column is a column of it.
@@ -66,6 +69,10 @@ type kindSample struct {
 	// watermark is what a watermark on the column does; nil for a kind that
 	// takes none.
 	watermark *watermarkSample
+	// agedBy is the family of a watermark on the column that is only the
+	// age of a row, which is all one is for a kind that reads data files
+	// (ADR 0022); empty for any other kind.
+	agedBy source.Family
 }
 
 type watermarkSample struct {
@@ -80,6 +87,7 @@ var kindSamples = []kindSample{
 		kind:    project.SourceOracle,
 		keys:    "host: {env: SRC_HOST}\nport: {env: SRC_PORT}\nservice_name: {env: SRC_SERVICE}\nuser: {env: SRC_USER}\npassword: {env: SRC_PASSWORD}\n",
 		misread: "SRC_PORT",
+		secrets: []string{"SRC_PASSWORD"},
 		reads:   "table: SALES.ORDERS\n",
 		column:  source.Column{Name: "CHANGED_AT", Type: "DATE", Nullable: true}, landsAs: "datetime2(0)",
 		// An Oracle DATE holds a time to the second, which SQL Server's does not.
@@ -90,6 +98,7 @@ var kindSamples = []kindSample{
 		kind:    project.SourceSQLServer,
 		keys:    "host: {env: SRC_HOST}\nport: {env: SRC_PORT}\ndatabase: {env: SRC_DATABASE}\nuser: {env: SRC_USER}\npassword: {env: SRC_PASSWORD}\n",
 		misread: "SRC_PORT",
+		secrets: []string{"SRC_PASSWORD"},
 		reads:   "table: dbo.orders\n",
 		column:  source.Column{Name: "changed_on", Type: "date", Nullable: true}, landsAs: "date",
 		codePage: true,
@@ -100,9 +109,51 @@ var kindSamples = []kindSample{
 		kind:    project.SourceSSAS,
 		keys:    "host: {env: SRC_HOST}\nport: {env: SRC_PORT}\ndatabase: {env: SRC_DATABASE}\nuser: {env: SRC_USER}\npassword: {env: SRC_PASSWORD}\n",
 		misread: "SRC_PORT",
+		secrets: []string{"SRC_PASSWORD"},
 		reads:   "query: EVALUATE Sales\nlanguage: dax\n",
 		query:   true,
 		column:  source.Column{Name: "Sales[Units]", Type: "xsd:long", Nullable: true}, landsAs: "bigint",
+	},
+	{
+		// A file source has no secret, and its root is its one value.
+		kind:    project.SourceLocal,
+		keys:    "root: {env: SRC_ROOT}\n",
+		misread: "SRC_ROOT",
+		reads:   "files: orders.csv\nformat: csv\ncolumns:\n  changed_on: date\n",
+		// The column is the pipeline's own declaration of it.
+		column: source.Column{Name: "changed_on", Type: "date", Nullable: true}, landsAs: "date",
+		agedBy: source.FamilyDatetime,
+	},
+	{
+		// The private key is its secret; the host key is a literal, and not
+		// one, so the sample checks none.
+		kind:    project.SourceSFTP,
+		keys:    "host: {env: SRC_HOST}\nport: {env: SRC_PORT}\nuser: {env: SRC_USER}\nroot: {env: SRC_ROOT}\nprivate_key: {env: SRC_KEY}\ntrust_host_key: true\n",
+		misread: "SRC_PORT",
+		secrets: []string{"SRC_KEY"},
+		reads:   "files: orders.csv\nformat: csv\ncolumns:\n  changed_on: date\n",
+		column:  source.Column{Name: "changed_on", Type: "date", Nullable: true}, landsAs: "date",
+		agedBy: source.FamilyDatetime,
+	},
+	{
+		kind:    project.SourceFTP,
+		keys:    "host: {env: SRC_HOST}\nport: {env: SRC_PORT}\nuser: {env: SRC_USER}\nroot: {env: SRC_ROOT}\npassword: {env: SRC_PASSWORD}\n",
+		misread: "SRC_PORT",
+		secrets: []string{"SRC_PASSWORD"},
+		reads:   "files: orders.csv\nformat: csv\ncolumns:\n  changed_on: date\n",
+		column:  source.Column{Name: "changed_on", Type: "date", Nullable: true}, landsAs: "date",
+		agedBy: source.FamilyDatetime,
+	},
+	{
+		// The secret key and the token are its secrets; the key's id is
+		// treated as a user is. The sample checks only the first.
+		kind:    project.SourceS3,
+		keys:    "bucket: {env: SRC_BUCKET}\nroot: {env: SRC_ROOT}\nregion: {env: SRC_REGION}\naccess_key_id: {env: SRC_USER}\nsecret_access_key: {env: SRC_PASSWORD}\ntrust_server_certificate: {env: SRC_TRUST}\n",
+		misread: "SRC_TRUST",
+		secrets: []string{"SRC_PASSWORD"},
+		reads:   "files: orders.csv\nformat: csv\ncolumns:\n  changed_on: date\n",
+		column:  source.Column{Name: "changed_on", Type: "date", Nullable: true}, landsAs: "date",
+		agedBy: source.FamilyDatetime,
 	},
 }
 
@@ -263,7 +314,10 @@ func checkResolveProblems(t *testing.T, s kindSample) error {
 
 func checkSecrets(t *testing.T, s kindSample) error {
 	p := &project.Project{Sources: []*project.Source{s.source(t)}}
-	return same("the secrets", p.SecretEnvVars(), []string{"SRC_PASSWORD"})
+	if got := p.SecretEnvVars(); !slices.Equal(got, s.secrets) {
+		return fmt.Errorf("the secrets: got %v, want %v", got, s.secrets)
+	}
+	return nil
 }
 
 // checkConnection stops at the connection values, which are the first thing a
@@ -332,6 +386,16 @@ func (s kindSample) pastWatermark(first bool, change func(*plan.Input)) plan.Dec
 // checkFamily is of a first run: the family is asked for on every run.
 func checkFamily(_ *testing.T, s kindSample) error {
 	d := s.pastWatermark(true, nil)
+	if s.agedBy != "" {
+		// It starts no read, so the decision has no watermark.
+		if d.Block != nil {
+			return errors.New(d.Block.Message)
+		}
+		if d.Watermark != nil || d.AgedBy == nil {
+			return fmt.Errorf("the watermark is %+v and the rows are aged by %+v, want only the second", d.Watermark, d.AgedBy)
+		}
+		return same("the family of a row's age", d.AgedBy.Family, s.agedBy)
+	}
 	if s.watermark == nil {
 		return same("refused as a watermark", d.Block != nil && d.Block.Code == engine.BlockInvalidWatermark, true)
 	}

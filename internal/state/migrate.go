@@ -179,6 +179,65 @@ var migrations = [][]string{
 	sweep_ranges int NULL,
 	sweep_ms bigint NULL`,
 	},
+	// 5: file sources (issue 394). Open: the tickets of that spec add to it.
+	{
+		// What a pipeline run of a pipeline that reads data files records
+		// besides: its file pattern as declared, how many names its source
+		// listed, how many matched the pattern, how many the run read and how
+		// many matching files it left out, and the rows its declared rules
+		// dropped. All are empty for a pipeline of any other source, and no
+		// engine before these columns could read a data file. Such a pipeline
+		// records an empty source_object, which it has none of.
+		// files_changed and files_group_read_again are those of files_read
+		// that were not new: changed files, and loaded files read again with
+		// their group, accepted ones among them. files_reread are those that
+		// were loaded files read for a reread, which are neither.
+		// files_settling are those of files_left_out that were still within
+		// the settling time, or waited for one that was; the others were
+		// loaded files.
+		`ALTER TABLE _scoot.pipeline_runs ADD
+	file_pattern nvarchar(max) NULL,
+	files_listed bigint NULL,
+	files_matched bigint NULL,
+	files_read bigint NULL,
+	files_left_out bigint NULL,
+	rows_dropped bigint NULL,
+	files_changed int NULL,
+	files_group_read_again int NULL,
+	files_settling int NULL,
+	files_reread int NULL`,
+		// The list of loaded files: a row for each data file a target's rows
+		// came from (section 23, ADR 0021). It is load state, written in the
+		// commit that changes the target and never pruned. A file's name is
+		// compared exactly, case included, whatever the database's collation,
+		// and is read by name from SQL: it leads the key after the target.
+		// The key can be wider than an index takes (1,700 bytes): SQL Server
+		// warns of it here, and refuses only a row whose project, target and
+		// name together are. SQL Server compares two names that differ only
+		// in spaces at the end as equal, under any collation: the key takes
+		// one of them, and the second fails the run that reads it.
+		// modified_at is in UTC. etag is S3's alone. run_id is empty for an
+		// accepted file, which an operator recorded and no run loaded.
+		`CREATE TABLE _scoot.loaded_files (
+	project nvarchar(128) NOT NULL,
+	target nvarchar(400) NOT NULL,
+	file_name nvarchar(450) COLLATE Latin1_General_100_BIN2 NOT NULL,
+	size_bytes bigint NOT NULL,
+	modified_at datetime2(7) NOT NULL,
+	etag nvarchar(400) NULL,
+	sha256 char(64) NOT NULL,
+	rows_loaded bigint NOT NULL,
+	loaded_at datetime2(3) NOT NULL,
+	run_id nchar(36) NULL,
+	pipeline nvarchar(64) NOT NULL,
+	accepted bit NOT NULL CONSTRAINT df_scoot_loaded_files_accepted DEFAULT 0,
+	accepted_by nvarchar(300) NULL,
+	CONSTRAINT pk_scoot_loaded_files PRIMARY KEY NONCLUSTERED (project, target, file_name)
+)`,
+		// The record beside that list can be made by an operator who accepts
+		// files into a target that has none: no run wrote it then.
+		`ALTER TABLE _scoot.load_state ALTER COLUMN run_id nchar(36) NULL`,
+	},
 }
 
 // Version is the state schema version this engine reads and writes.

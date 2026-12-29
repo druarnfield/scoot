@@ -13,6 +13,10 @@ type RepeatedKey struct {
 	// Values are the key columns' values as text, in the key's order.
 	Values []string
 	Rows   int64
+	// Files are the data files its rows came from, where they are known: the
+	// first and the last of them in the order they were read, or the one
+	// file that holds them all.
+	Files []string
 }
 
 // RepeatedKeys is the query that finds the keys more than one row of a table
@@ -40,6 +44,17 @@ func RepeatedKeys(table Table, def Definition, key []string, most int) string {
 func KeepNewest(load Table, key []string, by string) string {
 	return fmt.Sprintf("DELETE v FROM (SELECT RANK() OVER (PARTITION BY %s ORDER BY l.%s DESC) AS place FROM %s AS l WITH (TABLOCK)) AS v WHERE v.place > 1 OPTION (RECOMPILE)",
 		qualified("l", key), sqltext.Bracket(by), load.Quoted())
+}
+
+// DeleteOlderThanTarget is the statement that deletes from a load table every
+// row of which the target holds a newer one: a row of its key with a greater
+// value of the watermark column. A row with an equal value stays, and so
+// replaces the target's (ADR 0022). key and watermark are columns of both
+// tables, of one type in each: the load table has the target's.
+func DeleteOlderThanTarget(target, load Table, key []string, watermark string) string {
+	column := sqltext.Bracket(watermark)
+	return fmt.Sprintf("DELETE l FROM %s AS l WITH (TABLOCK) WHERE EXISTS (SELECT 1 FROM %s AS t WHERE %s AND t.%s > l.%[4]s)",
+		load.Quoted(), target.Quoted(), same("t", "l", key), column)
 }
 
 // asText is the value of each key column of the table called alias, as text,
@@ -86,6 +101,42 @@ func KeysRepeated(target string, def Definition, key []string, total int64, keys
 	})
 }
 
+// inFiles says which data files a repeated key's rows came from; nothing
+// where that is not known.
+func inFiles(k RepeatedKey) string {
+	switch {
+	case len(k.Files) == 1 && k.Rows == 2:
+		return ", both in " + k.Files[0]
+	case len(k.Files) == 1:
+		return ", all in " + k.Files[0]
+	case len(k.Files) == 2:
+		return ", in " + k.Files[0] + " and " + k.Files[1]
+	}
+	return ""
+}
+
+// RepeatedKeyFiles is the query that finds, for the keys RepeatedKeys finds,
+// the first and the last data file each one's rows came from. table holds the
+// key columns of every row of an extract, and in the column place the place
+// of the row's data file among those read. A row of the result is one key, in
+// the order of RepeatedKeys: the two places, and the value of each key column
+// as text.
+func RepeatedKeyFiles(table Table, def Definition, key []string, place string, most int) string {
+	column := "l." + sqltext.Bracket(place)
+	return fmt.Sprintf("SELECT TOP (%d) MIN(%s), MAX(%[2]s), %s FROM %s AS l GROUP BY %[5]s HAVING COUNT_BIG(*) > 1 ORDER BY %[5]s OPTION (RECOMPILE)",
+		most, column, asText("l", def, key), table.Quoted(), qualified("l", key))
+}
+
+// KeysRepeatedInFiles is the message of a merge over data files whose file
+// set has one key on more than one row. keys are some of the total such keys,
+// each with the files its rows came from where they are known.
+func KeysRepeatedInFiles(target string, def Definition, key []string, total int64, keys []RepeatedKey) Report {
+	return reportOf(showRepeated(def, key, total, keys), keptRepeated(key, total, keys), func(rows string) string {
+		return fmt.Sprintf("the data files have %s on more than one row, and nothing was changed in %s: %s; a merge loads one row for each key, and two keys are one where they are equal as the target compares them: keep one row of each key in the files, name a key that tells them apart, or declare a watermark and duplicate_keys: newest to keep the newest row of each key",
+			numtext.Count(total, "key"), target, rows)
+	})
+}
+
 // KeysTied is the message of a merge that keeps the newest row of each key,
 // whose extract has a key with more than one: rows with the same watermark,
 // and no row above them. keys are some of the total such keys, each with the
@@ -100,7 +151,7 @@ func KeysTied(target string, def Definition, key []string, watermark string, tot
 func showRepeated(def Definition, key []string, total int64, keys []RepeatedKey) string {
 	shown := make([]string, len(keys))
 	for i, k := range keys {
-		shown[i] = showKey(def, key, k.Values) + " (" + numtext.Count(k.Rows, "row") + ")"
+		shown[i] = showKey(def, key, k.Values) + " (" + numtext.Count(k.Rows, "row") + inFiles(k) + ")"
 	}
 	if total > int64(len(keys)) {
 		shown = append(shown, "…")
@@ -109,11 +160,11 @@ func showRepeated(def Definition, key []string, total int64, keys []RepeatedKey)
 }
 
 // keptRepeated is what scoot's records keep of repeated keys in place of their
-// values: the columns, and how many rows each key shown has.
+// values: the columns, and how many rows each key shown has and in which files.
 func keptRepeated(key []string, total int64, keys []RepeatedKey) string {
 	rows := make([]string, len(keys))
 	for i, k := range keys {
-		rows[i] = "a key with " + numtext.Count(k.Rows, "row")
+		rows[i] = "a key with " + numtext.Count(k.Rows, "row") + inFiles(k)
 	}
 	if total > int64(len(keys)) {
 		rows = append(rows, "…")
