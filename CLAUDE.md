@@ -40,6 +40,10 @@ An opt-in Oracle Free 26ai on the dev machine whose character set is not UTF-8. 
 
 To steer a whole wayfinder map from one session (research agents in the background, one Herdr tab per ticket that needs a human), use the `overseer` skill in `.claude/skills/overseer/`.
 
+### Scoot's brand
+
+Before writing or rewriting the README, the docs index, a tutorial, a how-to guide or an explanation page, read `docs/agents/brand.md`: it has the one-paragraph account of what scoot is, the voice by kind of page, and what only the owner may change.
+
 ### Amending a rule
 
 When a rule of the repo (a convention's test, an ADR, the glossary, these docs, a spec) has resisted two attempts to fit it, or fitting it makes the result worse, read `docs/agents/amending-rules.md`: it says how to ask the owner for an amendment and how to carry on meanwhile.
