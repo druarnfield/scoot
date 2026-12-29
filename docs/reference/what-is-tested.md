@@ -105,12 +105,12 @@ A statement that stands inside a sentence about something else stays in its sent
 | [Load a workbook](../how-to/load-a-workbook.md) | Followed in full on the dev machine's containers, 29 December 2026: a `local` folder into SQL Server 2019 |
 | [Load an encrypted workbook](../how-to/load-an-encrypted-workbook.md) | Followed in full on the dev machine's containers, 29 December 2026: a `local` folder into SQL Server 2019 |
 | [Read data files from SFTP, FTP or S3](../how-to/read-data-files-from-sftp-ftp-or-s3.md) | Followed in full on the dev machine's containers, 29 December 2026: OpenSSH's SFTP server, vsftpd over explicit TLS and Versity Gateway over HTTPS, into SQL Server 2019. Not run against Amazon's S3 |
-| Load only changed rows with a merge past a watermark | not yet run |
-| [Find and load the rows a merge missed](../how-to/find-and-load-the-rows-a-merge-missed.md) | not yet run |
-| [Recover from a failed or interrupted run](../how-to/recover-from-a-failed-run.md) | not yet run |
+| [Load only changed rows](../how-to/load-only-changed-rows.md) | Followed in full on 29 December 2026, from the dev server `mssql` into `target` |
+| [Find and load the rows a merge missed](../how-to/find-and-load-the-rows-a-merge-missed.md) | Followed in full on 29 December 2026, from the dev server `oracle` into `target`. Not run: a reread for a damaged record or for a key written in another way |
+| [Recover from a failed or interrupted run](../how-to/recover-from-a-failed-run.md) | Run on 29 December 2026, from the dev servers `mssql` and `oracle` into `target`: a run that failed on a refused login, a run stopped by SIGINT, and the retry of each under its run key. Not run: Windows, a lock held, `outcome_unknown`, a leftover load table |
 | [Get past a broken or changed data file](../how-to/get-past-a-broken-or-changed-data-file.md) | Each `append` case followed on the dev machine's containers, 29 December 2026: a `local` folder into SQL Server 2019. Not run: the statements about `full`, `--full-refresh`, `--reread` and `group_replace` |
-| [Find out why a pipeline began to fail](../how-to/find-out-why-a-pipeline-began-to-fail.md) | not yet run |
-| [Repair a collation changed by hand](../how-to/repair-a-collation-changed-by-hand.md) | not yet run |
+| [Find out why a pipeline began to fail](../how-to/find-out-why-a-pipeline-began-to-fail.md) | Followed in full on 29 December 2026, from the dev server `oracle` into `target`, but for a fingerprint that an older engine did not record |
+| [Repair a collation changed by hand](../how-to/repair-a-collation-changed-by-hand.md) | Followed in full on 29 December 2026, from the dev server `oracle` into `target` |
 | [Read an SSAS model in chunks](../how-to/read-an-ssas-model-in-chunks.md) | Run on 29 December 2026 against the SSAS VM's Tabular model of the Adventure Works warehouse (SSAS 2022), into `target`: the page's DAX statement in five chunks, one year alone, the values from a values statement, `chunk_connections: 2` and a chunk with no row. Not run: an MDX statement, the Multidimensional model, a chunk that fails, and an account that is not an administrator |
 | [Upgrade scoot](../how-to/upgrade-scoot.md) | not yet run |
 | [Call scoot from Airflow](../how-to/call-scoot-from-airflow.md) | not yet run |

@@ -71,13 +71,14 @@ For anyone who writes a scoot project or runs one: the pages there are, by what 
 - [Call scoot from Airflow](how-to/call-scoot-from-airflow.md): one thin example DAG that runs scoot's image, and notes on what to set in it.
 - [Connect to a SQL Server whose certificate is refused](how-to/connect-to-a-sql-server-whose-certificate-is-refused.md): what each refusal means, and how to supply a CA, a name or a pinned certificate.
 - [Connect to Oracle over TCPS](how-to/connect-to-oracle-over-tcps.md): where a private CA goes, what the certificate must name, and what a refusal means.
-- [Find and load the rows a merge missed](how-to/find-and-load-the-rows-a-merge-missed.md): a sweep that finds and loads them, and a reread of every row or from a value.
+- [Find and load the rows a merge missed](how-to/find-and-load-the-rows-a-merge-missed.md): a wider overlap for one run, a sweep that finds and loads them, and a reread of every row or from a value.
 - [Find out why a pipeline began to fail](how-to/find-out-why-a-pipeline-began-to-fail.md): where `scoot status --history` says to look first.
 - [Get past a broken or changed data file](how-to/get-past-a-broken-or-changed-data-file.md): the `scoot files` commands for a broken file, a changed file, a file to load again and a target whose list is missing.
 - [Install scoot](how-to/install-scoot.md): the image, the binary, and a server that cannot reach the registry.
 - [Load a folder of CSV files, each once](how-to/load-a-folder-of-csv-files-each-once.md): an `append` pipeline over a folder that gains a file a day.
 - [Load a workbook](how-to/load-a-workbook.md): a draft from `scoot suggest`, a check with `scoot preview`, then a run.
 - [Load an encrypted workbook](how-to/load-an-encrypted-workbook.md): the key that gives scoot the password, and how to draft, preview and run with it.
+- [Load only changed rows](how-to/load-only-changed-rows.md): a merge that reads on from a watermark, and an overlap for the rows that arrive late.
 - [Read an SSAS model in chunks](how-to/read-an-ssas-model-in-chunks.md): how to split a DAX or MDX statement by a column's values, and load only the periods you name.
 - [Read data files from SFTP, FTP or S3](how-to/read-data-files-from-sftp-ftp-or-s3.md): the three sources, and `scoot doctor` to check each.
 - [Recover from a failed or interrupted run](how-to/recover-from-a-failed-run.md): what the run left behind, and how to run it again.
