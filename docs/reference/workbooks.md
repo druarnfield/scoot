@@ -1,6 +1,6 @@
 # How a workbook is read
 
-For the person who writes a project's files: every key of the `excel` block and of a workbook's columns, how a sheet's rows and cells are read, what an encrypted workbook needs, and the number as shown. Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
+For the person who writes a project's files: every key of the `excel` block and of a workbook's columns, how a sheet's rows and cells are read, what an encrypted workbook needs, and the number as shown.
 
 | Key of `excel` | Meaning |
 |---|---|
@@ -29,7 +29,7 @@ For the person who writes a project's files: every key of the `excel` block and 
 | `serials: false` | On a date or a time: no stored number of the column is a date serial, so a number is read only as digits under `formats`, or fails |
 | `short_date` | On a text column: the same as the block's, which it replaces for this column |
 
-`format: excel` reads a sheet table from each `.xlsx` or `.xlsm` workbook: a header and the rows of data below it, wherever on the sheet they start. The `excel` block says which sheet or sheets, where on them to look, how deep the header is, and which rows are data. A workbook is laid out for a person, so scoot takes nothing for a row of data unasked.
+`format: excel` reads a sheet table from each `.xlsx` or `.xlsm` workbook: a header and the rows of data below it, wherever on the sheet they start. The `excel` block says which sheet or sheets, where on them to look, how deep the header is, and which rows are data. Scoot takes nothing for a row of data unasked ([why](../explanation/why-scoot-never-guesses-a-data-file.md#a-workbook-is-laid-out-for-a-person)).
 
 ```yaml
 # part of a pipeline file
@@ -134,7 +134,7 @@ A workbook that does not open fails the pipeline run with `extract_failed`, and 
 
 ## The number as shown
 
-A text column loads, from a cell that holds a number, the text the number makes under the cell's number format. Excel has no single answer for what a cell shows: the same workbook shows `12/27/2026` on one machine and `27/12/2026` on another. Scoot renders the number itself, one fixed way, so a pipeline run loads the same text wherever it runs, and it fails where the workbook leaves the reading to the machine that opens it.
+A text column loads, from a cell that holds a number, the text the number makes under the cell's number format. Scoot renders the number itself, one fixed way, and it fails where the workbook leaves the reading to the machine that opens it ([why](../explanation/why-scoot-never-guesses-a-data-file.md#a-number-is-shown-one-fixed-way)).
 
 | The cell's number format | A text column loads |
 |---|---|

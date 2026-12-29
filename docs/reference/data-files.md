@@ -1,6 +1,6 @@
 # A pipeline that reads data files
 
-For the person who writes a project's files: the keys of a pipeline file that reads data files, and the page that describes each. Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
+For the person who writes a project's files: the keys of a pipeline file that reads data files, and the page that describes each.
 
 | Key | Described |
 |---|---|

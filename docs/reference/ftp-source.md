@@ -1,6 +1,6 @@
 # An ftp source
 
-For the person who writes a project's files: every key of a source file of type `ftp`, how its connection is encrypted and what its server lists. Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
+For the person who writes a project's files: every key of a source file of type `ftp`, how its connection is encrypted and what its server lists.
 
 | Key | Values | Rule |
 |---|---|---|
@@ -35,3 +35,5 @@ root: /outgoing/orders
 - **Each data file is fetched whole before any is read,** as from an `sftp` source: [File sources](operating-file-sources.md) says where and how much room it takes.
 
 `scoot doctor` connects, logs in and lists the root without a run.
+
+[Read data files from SFTP, FTP or S3](../how-to/read-data-files-from-sftp-ftp-or-s3.md) has the steps from a source file to a run.

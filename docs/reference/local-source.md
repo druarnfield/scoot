@@ -1,6 +1,6 @@
 # A local source
 
-For the person who writes a project's files: every key of a source file of type `local`. Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
+For the person who writes a project's files: every key of a source file of type `local`.
 
 | Key | Described |
 |---|---|

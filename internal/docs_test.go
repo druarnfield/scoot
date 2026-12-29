@@ -104,11 +104,17 @@ func TestDocsSayWhatEachReaderNeeds(t *testing.T) {
 			"working data": {"SCOOT_TEMP_DIR", "SCOOT_MEMORY_LIMIT", "80% of the machine's memory", "cgroup", "about 78%"},
 		}},
 		{"docs/how-to/install-scoot.md", map[string][]string{
-			"loading without GHCR":   {"docker save", "docker load"},
-			"the binaries":           {"linux-amd64.tar.gz", "windows-amd64.zip", "SHA256SUMS", "sha256sum --check", "Get-FileHash", "glibc 2.34", "Enterprise Linux 8", "ATTRIBUTION.md"},
+			"loading without GHCR": {"docker save", "docker load"},
+			"the binaries":         {"linux-amd64.tar.gz", "windows-amd64.zip", "SHA256SUMS", "sha256sum --check", "Get-FileHash", "glibc 2.34"},
+			"the engine's version": {"the engine's version exactly", "where that version's release is"},
+		}},
+		{"docs/reference/releases.md", map[string][]string{
+			"the binaries":           {"linux-amd64.tar.gz", "windows-amd64.zip", "SHA256SUMS", "glibc 2.34", "Enterprise Linux 8", "ATTRIBUTION.md"},
 			"the archive's licences": {"`LICENSE` and `NOTICE`", "Apache License 2.0", "`internal/xmla/LICENSE`"},
 			"an unsigned exe":        {"Neither binary is signed", "SmartScreen", "antivirus"},
-			"the engine's version":   {"the engine's version exactly", "where that version's release is"},
+			"the engine's version":   {"the engine's version exactly"},
+			"image or binary":        {"A **release** is one engine version, published as an image and two binaries", "The **image** is a release as a container image", "A **binary** is a release as one program file"},
+			"native calls":           {"\nscoot plan\n", "$env:SCOOT_DEV_HOST"},
 		}},
 		{"docs/how-to/recover-from-a-failed-run.md", map[string][]string{
 			"on Windows": {"Ctrl+C", "143 is Linux only", "Task Manager"},
@@ -176,8 +182,7 @@ func TestDocsSayWhatEachReaderNeeds(t *testing.T) {
 			"what was not covered": {"## What was not measured"},
 		}},
 		{"README.md", map[string][]string{
-			"image or binary": {"container **image**", "**binary**", "Linux or Windows", "installing the binary or loading the image", "this machine or container can run the project"},
-			"native calls":    {"\nscoot plan\n", "$env:SCOOT_DEV_HOST"},
+			"image or binary": {"shipped as a container image or a binary for Linux or Windows", "installing the binary or loading the image", "this machine or container can run the project"},
 			"the licence":     {"Apache License 2.0", "](LICENSE)", "](NOTICE)", "`third_party/`"},
 		}},
 		{"GLOSSARY.md", map[string][]string{

@@ -1,6 +1,6 @@
 # Strategies
 
-For the person who writes a project's files: what each strategy leaves in the target, and what a first run, a full refresh, a reread, a sweep and a changed definition do. Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
+For the person who writes a project's files: what each strategy leaves in the target, and what a first run, a full refresh, a reread, a sweep and a changed definition do.
 
 | Key | Described |
 |---|---|
@@ -9,6 +9,8 @@ For the person who writes a project's files: what each strategy leaves in the ta
 | `key`, `duplicate_keys` | [Merge](merge.md) |
 | `watermark`, `overlap` | [A watermark and its overlap](watermark.md) |
 | `protected` | [Full refresh](#full-refresh) |
+
+Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
 
 ## The four strategies
 
@@ -19,7 +21,7 @@ For the person who writes a project's files: what each strategy leaves in the ta
 | `group_replace` | Each group in the extract replaces that group's rows; absent groups are left alone | Succeeds; nothing changes, but for the rows of [a data file that holds none now](loaded-files.md#groups-of-files) |
 | `merge` | Each row of the extract replaces the target's row with the same key, or is added if there is none; the target's other rows are left alone | Succeeds; nothing changes |
 
-Each strategy is all or nothing per pipeline run.
+Each strategy is all or nothing per pipeline run: [How a run works](../explanation/how-a-run-works.md) has why.
 
 A **group** is the rows sharing one combination of values in `group_by`; a NULL is a value like any other and matches itself.
 
@@ -37,11 +39,11 @@ A **group** is the rows sharing one combination of values in `group_by`; a NULL 
 
 ## Reread
 
-`--reread` reads every row again and discards nothing. Under merge it passes over the recorded watermark, which is how to load rows that a watermark missed. Under `full` and `group_replace` every run of a table or a query reads every row already, and it changes nothing there. A `merge` or a `group_replace` over [data files](data-files.md) reads every matching file under it, those already loaded too ([what to know](reread.md#reading-data-files-again)). A run that selects an `append` pipeline is refused as a whole, because its rows would be loaded twice, and so is `--reread` with `--full-refresh`. A `protected: true` pipeline is reread like any other. Under a merge with a watermark, [`--reread-from <value>`](reread.md#reading-again-from-a-value) reads again only from that value on, for one pipeline. [What to know](reread.md); [when to use it](../how-to/find-and-load-the-rows-a-merge-missed.md#reading-every-row-again).
+`--reread` reads every row again and discards nothing. Under merge it passes over the recorded watermark, which is how to load rows that a watermark missed. Under `full` and `group_replace` every run of a table or a query reads every row already, and it changes nothing there. A `merge` or a `group_replace` over [data files](data-files.md) reads every matching file under it, those already loaded too ([what to know](reread.md#reading-data-files-again)). A run that selects an `append` pipeline is refused as a whole, because its rows would be loaded twice, and so is `--reread` with `--full-refresh`. A `protected: true` pipeline is reread like any other. Under a merge with a watermark, [`--reread-from <value>`](reread.md#reading-again-from-a-value) reads again only from that value on, for one pipeline. [What to know](reread.md); [when to use it](../how-to/find-and-load-the-rows-a-merge-missed.md#read-every-row-again).
 
 ## Sweep
 
-`--sweep` has a merge that reads a table or a query past a watermark compare the key and the watermark column of every source row with its target first, and read again what is missing or different below its ordinary read. It is how to find rows that arrived later than the overlap, without reading every row. It has no effect on any other pipeline. [What it finds, and what it cannot see](sweep.md); [when to run one](../how-to/find-and-load-the-rows-a-merge-missed.md#finding-what-a-merge-missed).
+`--sweep` has a merge that reads a table or a query past a watermark compare the key and the watermark column of every source row with its target first, and read again what is missing or different below its ordinary read. It is how to find rows that arrived later than the overlap, without reading every row. It has no effect on any other pipeline. [What it finds, and what it cannot see](sweep.md); [when to run one](../how-to/find-and-load-the-rows-a-merge-missed.md#find-what-a-merge-missed).
 
 ## First runs, guards and definition changes
 

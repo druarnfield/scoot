@@ -1,6 +1,6 @@
 # What is tested
 
-For anyone who must know what they may rely on: each statement of what scoot was and was not tested against, under the key or the subject it concerns. Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
+For anyone who must know what they may rely on: each statement of what scoot was and was not tested against, under the key or the subject it concerns.
 
 ## `encrypt: strict`
 

@@ -1,6 +1,6 @@
 # Operating an Oracle source
 
-For the operator: what scoot sets on every Oracle connection, and what to expect of its errors, logins, cancels and speed. Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
+For the operator: what scoot sets on every Oracle connection, and what to expect of its errors, logins, cancels and speed.
 
 Scoot reads Oracle through a Go driver built into the binary.
 

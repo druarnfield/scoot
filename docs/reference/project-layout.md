@@ -1,6 +1,6 @@
 # The files of a project
 
-For the person who writes a project's files: which files a project has, how they are named and how their YAML is read. Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
+For the person who writes a project's files: which files a project has, how they are named and how their YAML is read.
 
 | File | Its page |
 |---|---|

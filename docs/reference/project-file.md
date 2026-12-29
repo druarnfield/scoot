@@ -1,6 +1,6 @@
 # The project file
 
-For the person who writes a project's files: every key of the project file, `scoot_project.yaml`, and of its environments. Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
+For the person who writes a project's files: every key of the project file, `scoot_project.yaml`, and of its environments.
 
 | Key | Described |
 |---|---|
@@ -8,6 +8,8 @@ For the person who writes a project's files: every key of the project file, `sco
 | `host`, `port`, `database`, `user`, `password`, `create_schemas`, `lock_wait_seconds`, `load_connections` | [The file](#the-file) |
 | `encrypt`, `trust_server_certificate`, `host_name_in_certificate`, `certificate`, `server_certificate`, `tls_min` | [Encrypting a SQL Server connection](sqlserver-encryption.md) |
 | `retention_days` | [How long runs are kept](#how-long-runs-are-kept) |
+
+Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
 
 ## The file
 

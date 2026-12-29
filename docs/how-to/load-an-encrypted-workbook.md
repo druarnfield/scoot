@@ -46,7 +46,7 @@ target:
 strategy:
 ```
 
-Check it against the table under it, as for any workbook: [Load a workbook](load-a-workbook.md#check-the-draft-against-its-preview). Here the preview says `316 rows of data read`, and its last row is row 320 of the sheet.
+Check it against the preview under it, as for any workbook: [Load a workbook](load-a-workbook.md#check-the-draft-against-its-preview). Here the preview says `316 rows of data read`, and its last row is row 320 of the sheet.
 
 ## Write the pipeline
 
@@ -78,7 +78,7 @@ scoot preview pay_rates --table
 scoot run --select pay_rates
 ```
 
-The preview says `Sheet "Pay rates": 316 rows of data read. The header is row 4.` The run's closing line says it created the table with 316 rows, from 1 data file.
+The preview says `Sheet "Pay rates": 316 rows of data read. The header is row 4.` The run's closing line says it created the target with 316 rows, from 1 data file.
 
 The run also logs a line you won't see for other workbooks: it holds the rows of a pipeline with `excel.password` in memory and never writes them to disk. A large encrypted workbook therefore needs memory for all its rows: [An encrypted workbook](../reference/workbooks.md#an-encrypted-workbook).
 

@@ -1,6 +1,6 @@
 # Operating a SQL Server source
 
-For the operator: what scoot sets on every connection to a SQL Server source, and what to expect of its errors, logins, cancels and speed. Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
+For the operator: what scoot sets on every connection to a SQL Server source, and what to expect of its errors, logins, cancels and speed.
 
 Scoot reads a SQL Server source through a Go driver built into the binary.
 

@@ -1,6 +1,6 @@
 # File columns
 
-For the person who writes a project's files: the columns that hold a part of a file's name, the file's name, a row's number or a sheet's name. Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
+For the person who writes a project's files: the columns that hold a part of a file's name, the file's name, a row's number or a sheet's name.
 
 | File column | Declared by | Type |
 |---|---|---|

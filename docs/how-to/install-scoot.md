@@ -37,7 +37,7 @@ The **image** is a release as a container image, at `ghcr.io/druarnfield/scoot`.
    4 checks, 0 failed, 0 warnings.
    ```
 
-The image is `linux/amd64`, has no shell, and holds no project and no private CA: [Supplying a CA bundle](connect-to-a-sql-server-whose-certificate-is-refused.md#supplying-a-ca-bundle) has how to give it one. Your project arrives as a bind mount at `/project`, the image's working directory, as in [the last check](#check-that-the-server-can-run-your-project). You can bake it into an image of your own instead.
+The image is `linux/amd64`, has no shell, and holds no project and no private CA: [Supply a CA bundle](connect-to-a-sql-server-whose-certificate-is-refused.md#supply-a-ca-bundle) has how to give it one. Your project arrives as a bind mount at `/project`, the image's working directory, as in [the last check](#check-that-the-server-can-run-your-project). You can bake it into an image of your own instead.
 
 ## The image, on a server that can't reach the registry
 
@@ -95,12 +95,7 @@ There is no installer: you check the archive, unpack it and put the program wher
    duckdb v2.0.1
    ```
 
-If the program won't start, check these:
-
-- **Linux needs glibc 2.34 or newer and the `libstdc++` of GCC 11 or newer.** Every release is started on CentOS Stream 9 and Ubuntu 22.04 before it is published. Enterprise Linux 8 is below the floor and cannot run it: use the image there.
-- The program loads `libstdc++` and `libgcc_s` from the machine; a server installed without them needs the package (`libstdc++` on Enterprise Linux, `libstdc++6` on Ubuntu).
-
-The binary inside the image is this same file.
+If the program won't start, the machine is below what the binary needs, or lacks `libstdc++`: [what the binary needs](../reference/releases.md#what-the-binary-needs).
 
 ### On Windows
 
@@ -119,20 +114,11 @@ The binary inside the image is this same file.
    .\scoot-0.3.0-windows-amd64\scoot.exe --version
    ```
 
-What to know on Windows:
+Windows SmartScreen may warn about a `scoot.exe` that was downloaded, and antivirus software may hold it. Check the archive against `SHA256SUMS`, then allow the file in the way your site does: [what the binary needs](../reference/releases.md#what-the-binary-needs) says why.
 
-- **Windows needs nothing beside the program**: it loads system DLLs only.
-- **Neither binary is signed.** Windows SmartScreen may warn about a `scoot.exe` that was downloaded, and antivirus software may flag or hold it. Check the archive against `SHA256SUMS`, then allow the file in the way your site does.
-- Tested in part: [what is tested](../reference/what-is-tested.md#the-windows-binary).
+Tested in part: [what is tested](../reference/what-is-tested.md#the-windows-binary).
 
-### What an archive holds
-
-- The program, `scoot` or `scoot.exe`.
-- `LICENSE` and `NOTICE`: scoot's own licence, the Apache License 2.0, and its notice.
-- `internal/xmla/LICENSE` and `internal/xmla/ATTRIBUTION.md`: those of the SSAS client scoot carries, a derivative of the xmla extension.
-- `THIRD_PARTY_LICENCES.txt`: the licence texts of every module linked in.
-
-The image carries `LICENSE`, `NOTICE` and `THIRD_PARTY_LICENCES.txt` in `/opt/scoot/`.
+[A release](../reference/releases.md#what-an-archive-holds) says what else each archive holds.
 
 ## Check that the server can run your project
 

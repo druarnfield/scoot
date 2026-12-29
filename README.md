@@ -1,19 +1,16 @@
 # Scoot
 
-Scoot loads data from source systems into tables on a SQL Server target. A **project** of YAML files declares **sources** and **pipelines**; each pipeline reads one **extract** from a source and loads it into one **target** table under a **strategy**: full, append, group replace or merge. Scoot runs as a container **image**, or as a native program on Linux or Windows (a **binary**), one run at a time, and is called by Airflow or by hand. It does no scheduling of its own.
+Loads data into SQL Server, safely and one run at a time.
 
-The words used here (project, source, source kind, source query, driver, pipeline, target, environment, extract, strategy, run, run key, full refresh, release, image, binary) mean what [GLOSSARY.md](GLOSSARY.md) says.
+Scoot loads data into SQL Server. It reads from Oracle, SQL Server and SSAS, and from CSV, Parquet and Excel files, and each load is a short YAML file that says where the rows come from, which table they land in, and how they change it: replace it, add to it, replace part of it, or merge into it. A load either happens whole or leaves your table as it was, so when a run fails you fix the cause and run it again. Scoot is one program, shipped as a container image or a binary for Linux or Windows, and loading is all it does. It doesn't schedule: Airflow, or you, decide when it runs.
 
-## Read next
+The name is the idea: a small runabout for a job that usually gets a lorry.
 
-| You are | Read |
-|---|---|
-| Writing pipelines | [The reference pages](docs/README.md): the three file kinds, strategies, column overrides, the clustered index, selectors and tags, and what to cast in a query |
-| Running scoot on a server | [The how-to pages](docs/README.md#how-to): connecting with TLS, working data, installing the binary or loading the image, recovering from a failed run, and what you may rely on |
-| Calling scoot from Airflow | [Call scoot from Airflow](docs/how-to/call-scoot-from-airflow.md): one thin example DAG |
-| Changing scoot | [The step 1 spec](docs/specs/step-1-engine-cli.md), the [decision records](docs/adr/), and [how to test](docs/maintainers/testing.md), [benchmark](docs/maintainers/benchmarks.md), [change scoot's records](docs/maintainers/changing-the-records.md), [index the run record](docs/maintainers/run-record-indexes.md), [measure a merge](docs/maintainers/merge-on-a-large-target.md), [measure an Oracle fetch](docs/maintainers/oracle-rows-a-fetch.md) and [release](docs/maintainers/releasing.md), which also says how [the changed drivers](docs/maintainers/releasing.md#the-changed-drivers) are held |
+New here? [Load your first CSV file](docs/tutorials/load-your-first-csv-file.md) takes you from an empty folder to rows in a table, and needs nothing but Docker. Scoot uses a few words in a fixed sense, and the [glossary](GLOSSARY.md) has each of them.
 
 ## A project
+
+A project is a folder of YAML files, and scoot reads nothing else:
 
 ```
 scoot_project.yaml         the project: name, engine version, environments
@@ -22,56 +19,53 @@ pipelines/**/<name>.yaml   one pipeline per file
 queries/                   .sql files that pipelines refer to
 ```
 
-A pipeline names a source, says what to read, names its target and declares its strategy:
+A pipeline is one load. It names a source, says what to read there, names its target and declares its strategy. This one keeps a table of sales orders up to date, reading only the rows that changed since its last run:
 
 ```yaml
-# pipelines/finance/fact_activity.yaml
-source: oracle_prod
-table: FIN.ACTIVITY
-target: stg.fact_activity
-strategy: group_replace
-group_by: [MONTH_START, REGION]
+# pipelines/sales/sales_order_header.yaml
+source: aw_sqlserver
+table: Sales.SalesOrderHeader
+target: sales.sales_order_header
+strategy: merge
+key: [SalesOrderID]
+watermark: ModifiedDate
 tags: [nightly]
 ```
+
+That is the whole file. The connection is in the source's own file, and the SQL Server you load is an environment of the project, such as dev or prod, so one project loads either. The rows a pipeline reads in one run are its extract, and scoot checks them against the target before it writes any.
+
+Two more words come up early. A full refresh discards a target's rows and loads them again from the source. A run key is a label you give a run, so that a scheduler can try a failed run again and load nothing twice.
 
 ## The commands
 
 | Command | Does |
 |---|---|
-| `scoot validate` | Checks the project's files without connecting to anything |
-| `scoot plan` | Shows what a run would do to each target, reading metadata only |
-| `scoot run` | Runs the selected pipelines, one at a time, against one environment |
-| `scoot status` | Shows how each pipeline's last run ended |
-| `scoot preview` | Shows what a pipeline would read from one data file, and what became of each row, without loading it |
-| `scoot suggest` | Drafts a pipeline file from a workbook, for a person to check |
-| `scoot files` | Lists the data files recorded as loaded, forgets one, or accepts one without loading it |
-| `scoot doctor` | Checks that this machine or container can run the project |
+| [`scoot validate`](docs/reference/scoot-validate.md) | Checks the project's files without connecting to anything |
+| [`scoot plan`](docs/reference/scoot-plan.md) | Shows what a run would do to each target, reading metadata only |
+| [`scoot run`](docs/reference/scoot-run.md) | Runs the selected pipelines, one at a time, against one environment |
+| [`scoot status`](docs/reference/scoot-status.md) | Shows how each pipeline's last run ended |
+| [`scoot preview`](docs/reference/scoot-preview.md) | Shows what a pipeline would read from one data file, and what became of each row, without loading it |
+| [`scoot suggest`](docs/reference/scoot-suggest.md) | Drafts a pipeline file from a workbook, for a person to check |
+| [`scoot files`](docs/reference/scoot-files.md) | Lists the data files recorded as loaded, forgets one, or accepts one without loading it |
+| [`scoot doctor`](docs/reference/scoot-doctor.md) | Checks that this machine or container can run the project |
 | `scoot --version` | Prints the engine and DuckDB versions |
 
-```sh
-docker run --rm --env-file dev.env -v "$PWD":/project:ro scoot:0.3.0 plan
-docker run --rm --env-file dev.env -v "$PWD":/project:ro scoot:0.3.0 run --select tag:nightly
-```
+Each command's page has its flags, its exit codes and the document it prints.
 
-The same two with the binary, from the project's directory. The variables an env file gives the image are the shell's own here:
+## Read next
 
-```sh
-export SCOOT_DEV_HOST=sql01   # and every other variable the project refers to
-scoot plan
-scoot run --select tag:nightly
-```
+[The documentation](docs/README.md) lists every page by what you are trying to do. Some places to start:
 
-In PowerShell on Windows:
-
-```powershell
-$env:SCOOT_DEV_HOST = "sql01"   # and every other variable the project refers to
-.\scoot.exe plan
-.\scoot.exe run --select tag:nightly
-```
-
-Exit codes: 0 did its job and found nothing bad; 1 did its job and reports a problem (a failed pipeline run, a blocked plan); 2 could not do its job. SQL Server connections are encrypted by default, and an Oracle connection is as the server and the author's settings make it. Scoot writes only to targets it created, and retries nothing itself: recovery is running it again.
-
-`scoot run --sweep` has each merge that reads a table or a query past a watermark compare the key and the watermark column of every source row with its target first, and read again what is missing or different: the rows that arrived later than its overlap reaches. `scoot plan --sweep` previews it. It is refused beside `--full-refresh`, `--reread` and `--reread-from`. [Find and load the rows a merge missed](docs/how-to/find-and-load-the-rows-a-merge-missed.md#finding-what-a-merge-missed) says when to run one.
+| You want to | Start at |
+|---|---|
+| Try scoot | [Load your first CSV file](docs/tutorials/load-your-first-csv-file.md), the tutorial |
+| Put scoot on a server | [Install scoot](docs/how-to/install-scoot.md): installing the binary or loading the image |
+| Load your own tables and files | [The how-to guides](docs/README.md#how-to), one goal a page |
+| Run scoot on a schedule | [Call scoot from Airflow](docs/how-to/call-scoot-from-airflow.md) |
+| Look up a key, a flag or a code | [The reference pages](docs/README.md#reference), and [the codes](docs/reference/codes.md) for a code from a log |
+| Know why a load is safe to run again | [How a run works](docs/explanation/how-a-run-works.md) |
+| Know what is tested | [What is tested](docs/reference/what-is-tested.md) and [what you may rely on](docs/reference/what-you-may-rely-on.md) |
+| Change scoot | [The step 1 spec](docs/specs/step-1-engine-cli.md), the [decision records](docs/adr/), and how to [test](docs/maintainers/testing.md), [benchmark](docs/maintainers/benchmarks.md), [change scoot's records](docs/maintainers/changing-the-records.md), [index the run record](docs/maintainers/run-record-indexes.md), [measure a merge](docs/maintainers/merge-on-a-large-target.md), [measure an Oracle fetch](docs/maintainers/oracle-rows-a-fetch.md), [load the docs' dataset](docs/maintainers/the-dataset.md) and [release](docs/maintainers/releasing.md), which also says how [the changed drivers](docs/maintainers/releasing.md#the-changed-drivers) are held |
 
 ## Licence
 

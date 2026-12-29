@@ -1,6 +1,6 @@
 # The environment's connections
 
-For the operator: what scoot sets on its connections to the environment's SQL Server, what to expect of them, and how to verify TCP Keep Alive. Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
+For the operator: what scoot sets on its connections to the environment's SQL Server, what to expect of them, and how to verify TCP Keep Alive.
 
 Scoot reaches the environment's SQL Server through the Go driver a [SQL Server source](operating-a-sqlserver-source.md) is read through, for everything: the lock, the control transaction that changes a target, the reads of what a target is, the state schema, the creation of a load table and the load into it.
 

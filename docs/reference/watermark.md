@@ -1,11 +1,13 @@
 # A watermark and its overlap
 
-For the person who writes a project's files: how a merge reads on from a watermark, how a query is sent past one, and how an overlap catches late rows. Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
+For the person who writes a project's files: how a merge reads on from a watermark, how a query is sent past one, and how an overlap catches late rows.
 
 | Key | Described |
 |---|---|
 | `watermark` | [Read on from a watermark](#read-on-from-a-watermark) |
 | `overlap` | [Catch late rows with an overlap](#catch-late-rows-with-an-overlap) |
+
+Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
 
 ## Read on from a watermark
 
@@ -95,4 +97,6 @@ The number is from 1 to 999,999. `validate` checks how it is written; `plan` and
 - **With no overlap an ordinary run counts nothing,** because it reads nothing below the watermark. Nor does a run that reads every row.
 - **An override that rounds the watermark column hides some late changes.** The furthest is measured from the source's value, but whether the target holds a row already is told by its rounded one. A changed row whose old and new values round to the same is not counted. It is loaded all the same.
 
-**A row later than the overlap is lost in silence, until a sweep.** No ordinary run reads it, unless you widen the overlap or the row changes again, and nothing says so. A run with [`--sweep`](sweep.md) finds and loads it without reading every row, so run one [on a schedule](../explanation/choosing-a-strategy.md#when-a-sweep-is-worth-it-and-which-index-serves-it), such as weekly, and after an outage at the source. Give an overlap longer than the longest transaction that writes to the source, with room to spare: the price is only the rows read again. A change that does not move the watermark column is not caught by any overlap. A run with [`--reread`](reread.md) loads the rows that were missed, and one with [`--reread-from`](reread.md#reading-again-from-a-value) those from a value on.
+**A row later than the overlap is lost in silence, until a sweep.** No ordinary run reads it, unless you widen the overlap or the row changes again, and nothing says so. A run with [`--sweep`](sweep.md) finds and loads it without reading every row,: [What a watermark loses in silence](../explanation/what-a-watermark-loses-in-silence.md) has how long an overlap to give and when to sweep. A change that does not move the watermark column is not caught by any overlap. A run with [`--reread`](reread.md) loads the rows that were missed, and one with [`--reread-from`](reread.md#reading-again-from-a-value) those from a value on.
+
+[Load only changed rows](../how-to/load-only-changed-rows.md) has the steps of a first merge past a watermark, and [Find and load the rows a merge missed](../how-to/find-and-load-the-rows-a-merge-missed.md) those of a wider overlap, a sweep and a reread.
