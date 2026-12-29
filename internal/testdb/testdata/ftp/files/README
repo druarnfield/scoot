@@ -1,0 +1,3 @@
+The FTP services of compose.yaml mount this folder, as make databases-fixtures
+copies it outside the tree, for their user's files/. The tests write their data
+files there, each in a folder of its own that it removes.

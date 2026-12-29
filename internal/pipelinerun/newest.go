@@ -3,6 +3,8 @@ package pipelinerun
 import (
 	"context"
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/druarnfield/scoot/internal/definition"
 	"github.com/druarnfield/scoot/internal/engine"
@@ -24,6 +26,12 @@ type newestRow struct {
 	// ahead is the rows of the extract dated more than a day ahead, which
 	// fail the check: nil when there are none.
 	ahead *definition.Violation
+}
+
+// ofTheName says a column is a name part of the file pattern.
+func (r *run) ofTheName(column string) bool {
+	is := func(part string) bool { return strings.EqualFold(part, column) }
+	return slices.ContainsFunc(r.Pipeline.NameParts(), is)
 }
 
 // newestBy settles that for one staged extract. It is called before the check
@@ -51,7 +59,10 @@ func (r *run) newestBy(ctx context.Context, stage string, def definition.Definit
 	if err != nil {
 		return nil, err
 	}
-	if w.Family == source.FamilyDatetime {
+	// A date in a file's name is no clock's reading: a file named for a day
+	// still to come, a forecast or a period's end, is an ordinary file, and
+	// a merge over files starts no read from the watermark.
+	if w.Family == source.FamilyDatetime && !r.ofTheName(n.column) {
 		c := def.Columns[at]
 		found, err := offended(ctx, r.DB, stage, []definition.Check{{
 			Column: c.Name, Type: c.Written(), Kind: definition.CheckWatermarkAhead,
@@ -135,4 +146,38 @@ func (r *run) keepNewest(ctx context.Context, in filling, key []string, n *newes
 		return 0, failWith(engine.FailLoadFailed, err, "could not leave only the newest row of each key in %s %s", in.called, in.table)
 	}
 	return older, nil
+}
+
+// dropOlderThanTarget deletes from the filled load table of a merge over data
+// files every row of which the target holds a newer one, and returns how many
+// went. Loaded files limit what such a merge reads, and nothing says that a
+// file read now is newer than those read before it: one that arrives late
+// would put old values back (ADR 0022). A row as new as the target's stays,
+// so a corrected file corrects its rows.
+//
+// The load table holds one row for each key by now, and no rank: the two
+// tables' watermark columns are of one type, and are compared as they are.
+// The target is only read, on a connection of its own that waits for a lock
+// as long as the control transaction does.
+func (r *run) dropOlderThanTarget(ctx context.Context, load definition.Table, def definition.Definition, key []string, n *newestRow) (int64, *failure) {
+	watermark := def.Spelled([]string{n.column})[0]
+	dropped, err := func() (int64, error) {
+		tx, err := r.Environment.Begin(ctx)
+		if err != nil {
+			return 0, err
+		}
+		defer tx.Rollback()
+		if err := tx.SetLockTimeout(ctx, r.LockWait); err != nil {
+			return 0, err
+		}
+		rows, err := tx.Exec(ctx, definition.DeleteOlderThanTarget(r.Target, load, key, watermark))
+		if err != nil {
+			return 0, err
+		}
+		return rows, tx.Commit(ctx)
+	}()
+	if err != nil {
+		return 0, failWith(engine.FailLoadFailed, err, "could not drop from the load table %s the rows of which %s holds a newer one", load, r.Target)
+	}
+	return dropped, nil
 }

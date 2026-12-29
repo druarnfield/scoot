@@ -129,6 +129,21 @@ func (l *loader) validateSource(source *Source) {
 			c.add(s.At("chunk_connections"), "chunk_connections: at least 1 is needed, found %d", s.ChunkConnections)
 		}
 		c.timeLimit(&s.Fields, s.TimeLimitMinutes)
+	case SourceLocal:
+		// What a reference holds is judged when it is read.
+		switch root := source.Local.Root; {
+		case !root.IsLiteral():
+		case root.Literal == "":
+			c.add(root.Pos, "root: must not be empty")
+		case !absolute(root.Literal):
+			c.add(root.Pos, "root: %q is not an absolute path: a file source's root is written from the top of the disk, or of the share", root.Literal)
+		}
+	case SourceSFTP:
+		c.sftp(source.SFTP)
+	case SourceFTP:
+		c.ftp(source.FTP)
+	case SourceS3:
+		c.s3(source.S3)
 	case "":
 		// Its type could not be read, which is reported.
 	default:
@@ -220,17 +235,21 @@ func (l *loader) validatePipeline(pipeline *Pipeline) {
 	if source != nil {
 		typ = source.Type
 	}
-	ssas := false
+	ssas, files := false, false
 	extensions := []string{".sql"}
 	switch typ {
 	case SourceSSAS:
 		ssas, extensions = true, statementExtensions
 		c.statementKeys(file)
 	case SourceOracle, SourceSQLServer:
-		c.readKeys(file, "table", "query", "query_file")
+		c.readKeys(file, readKeys...)
+	case SourceLocal, SourceSFTP, SourceFTP, SourceS3:
+		files = true
+		c.fileKeys(file, typ)
+		c.csvBlock(pipeline)
 	case "":
 		extensions = append(extensions, statementExtensions...)
-		c.readKeys(file, "table", "query", "query_file")
+		c.readKeys(file, readKeys...)
 	default:
 		panic(&UnnamedKindError{Switch: "the rules of a pipeline file", Kind: typ})
 	}
@@ -252,7 +271,14 @@ func (l *loader) validatePipeline(pipeline *Pipeline) {
 	case typ != "":
 		c.ssasOnly(file)
 	}
-	c.strategy(file, ssas)
+	if files {
+		c.fileStrategy(file)
+	} else {
+		c.strategy(file, ssas)
+		if typ != "" {
+			c.noFiles(file, source)
+		}
+	}
 
 	for i, tag := range file.Tags {
 		if file.Has("tags") && !validName(tag) {
@@ -263,13 +289,20 @@ func (l *loader) validatePipeline(pipeline *Pipeline) {
 	if file.Has("depends_on") && len(file.DependsOn) > 0 {
 		c.add(file.At("depends_on"), "depends_on: reserved for a later version; it must be absent or empty")
 	}
-	c.overrides(file)
+	if files {
+		c.fileColumns(pipeline)
+	} else {
+		c.overrides(file)
+	}
 	if file.Has("target") {
 		if _, fault := parseTarget(file.Target); fault != "" {
 			c.add(file.At("target"), "target: %s", fault)
 		}
 	}
 }
+
+// readKeys are the four ways a pipeline says what it reads.
+var readKeys = []string{"table", "query", "query_file", "files"}
 
 // readKeys checks that exactly one of the keys that say what is read is
 // given, and that it is not empty.
@@ -493,7 +526,28 @@ func (c check) overrides(file *PipelineFile) {
 		}
 		seen[folded] = true
 
-		if !override.seen["type"] && !override.seen["nullable"] {
+		if override.short && file.seen["files"] {
+			continue // the files key is refused here, and its columns with it
+		}
+		if override.short {
+			// The type alone is how a pipeline that reads data files lists a
+			// column: a column override stays a mapping.
+			c.add(override.At("type"), "%s: expected a mapping of keys, found %s", name, strconv.Quote(override.Type))
+			continue
+		}
+		for _, key := range conversionKeyNames {
+			if override.seen[key] {
+				c.add(override.At(key), "%[1]s: only a column of a pipeline that reads data files takes %[1]s", key)
+			}
+		}
+		ofFiles := false
+		for _, key := range append(slices.Clone(foundByKeys), "from", "format") {
+			if override.seen[key] && !file.seen["files"] {
+				c.add(override.At(key), "%[1]s: only a pipeline that reads data files takes %[1]s", key)
+				ofFiles = true
+			}
+		}
+		if !ofFiles && !override.seen["type"] && !override.seen["nullable"] {
 			c.add(override.Pos(), "%s: a column override gives a type, nullable, or both", name)
 		}
 		if override.Has("type") {

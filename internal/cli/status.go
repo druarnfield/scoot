@@ -196,6 +196,79 @@ func statusError(p engine.PipelineStatus) []string {
 	return nil
 }
 
+// sourceLine is what a pipeline run recorded of its source: its name, its
+// source kind and what the pipeline reads of it. It is empty when the
+// pipeline run recorded none.
+func sourceLine(v engine.RecordedValues) string {
+	if v.Source == nil || v.SourceKind == nil {
+		return ""
+	}
+	switch {
+	case v.FilePattern != nil:
+		// A pipeline that reads data files has no source object.
+		return fmt.Sprintf("%s (%s), files %s", *v.Source, *v.SourceKind, *v.FilePattern)
+	case slices.Contains(v.NotRecorded, "file_pattern"):
+		return fmt.Sprintf("%s (%s), files not recorded", *v.Source, *v.SourceKind)
+	case v.SourceObject != nil:
+		return fmt.Sprintf("%s (%s), %s", *v.Source, *v.SourceKind, *v.SourceObject)
+	}
+	return ""
+}
+
+// filesLine is what a pipeline run recorded of its data files, as far as it
+// got: those that matched its file pattern, those it read and those it left
+// out, and the rows its rules dropped when there were some. It is empty for
+// a pipeline that reads none.
+func filesLine(v engine.RecordedValues) string {
+	if v.FilesMatched == nil {
+		return ""
+	}
+	parts := []string{numtext.Grouped(*v.FilesMatched) + " matched"}
+	if v.FilesRead != nil {
+		parts = append(parts, numtext.Grouped(*v.FilesRead)+" read"+filesReadApart(v))
+	}
+	if v.FilesLeftOut != nil {
+		left := numtext.Grouped(*v.FilesLeftOut) + " left out"
+		if v.FilesSettling != nil && *v.FilesSettling > 0 {
+			// The others were loaded files.
+			left += " (" + numtext.Grouped(*v.FilesSettling) + " still settling)"
+		}
+		parts = append(parts, left)
+	}
+	line := strings.Join(parts, ", ")
+	if v.RowsDropped != nil && *v.RowsDropped > 0 {
+		line += "; " + numtext.Count(*v.RowsDropped, "row") + " dropped"
+	}
+	return line
+}
+
+// filesReadApart counts the files a pipeline run read by why, in brackets:
+// new ones, changed ones, and those read again with their group when there
+// are some. It is empty when none was read, and for a record made before the
+// last two were counted.
+func filesReadApart(v engine.RecordedValues) string {
+	if *v.FilesRead == 0 || v.FilesChanged == nil || v.FilesGroupReadAgain == nil {
+		return ""
+	}
+	changed, again := *v.FilesChanged, *v.FilesGroupReadAgain
+	var reread int64
+	if v.FilesReread != nil {
+		reread = *v.FilesReread
+	}
+	said := " (" + numtext.Grouped(*v.FilesRead-changed-again-reread) + " new, " + numtext.Grouped(changed) + " changed"
+	if again > 0 {
+		group := "their group"
+		if again == 1 {
+			group = "its group"
+		}
+		said += ", " + numtext.Grouped(again) + " read again with " + group
+	}
+	if reread > 0 {
+		said += ", " + numtext.Grouped(reread) + " read for the reread"
+	}
+	return said + ")"
+}
+
 // recordedLines are the other values a pipeline run recorded, one line for
 // each that applies to it: "name: value". One that applies and that its
 // engine was too old to record is "name: not recorded".
@@ -212,10 +285,13 @@ func recordedLines(v engine.RecordedValues) []string {
 	if v.SkipReason != nil {
 		add("skip reason", *v.SkipReason)
 	}
-	if v.Source != nil && v.SourceKind != nil && v.SourceObject != nil {
-		add("source", fmt.Sprintf("%s (%s), %s", *v.Source, *v.SourceKind, *v.SourceObject))
+	if line := sourceLine(v); line != "" {
+		add("source", line)
 	} else {
 		notRecorded("source", "source")
+	}
+	if line := filesLine(v); line != "" {
+		add("files", line)
 	}
 	if v.Strategy != nil {
 		strategy := *v.Strategy

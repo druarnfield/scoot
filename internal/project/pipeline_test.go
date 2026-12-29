@@ -25,13 +25,13 @@ func TestSourceMustMatchAFileInSources(t *testing.T) {
 
 func TestExactlyOneOfTableQueryAndQueryFile(t *testing.T) {
 	wantProblems(t, load(t, orders("source: erp\ntarget: stg.orders\nstrategy: full\n")),
-		ordersPath+":1: exactly one of table, query and query_file is needed, found none")
+		ordersPath+":1: exactly one of table, query, query_file and files is needed, found none")
 
 	wantProblems(t, load(t, orders("source: erp\ntable: t\nquery: SELECT 1 AS a\ntarget: stg.orders\nstrategy: full\n")),
-		ordersPath+":3: exactly one of table, query and query_file is needed, found table and query")
+		ordersPath+":3: exactly one of table, query, query_file and files is needed, found table and query")
 
 	wantProblems(t, load(t, orders("source: erp\ntable: t\nquery: SELECT 1 AS a\nquery_file: finance/customers.sql\ntarget: stg.orders\nstrategy: full\n")),
-		ordersPath+":3: exactly one of table, query and query_file is needed, found table, query and query_file")
+		ordersPath+":3: exactly one of table, query, query_file and files is needed, found table, query and query_file")
 
 	wantProblems(t, load(t, orders("source: erp\nquery: SELECT 1 AS a\ntarget: stg.orders\nstrategy: full\n")))
 

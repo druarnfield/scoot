@@ -22,6 +22,7 @@ var stagePointNames = map[stagePoint]engine.StagePoint{
 	afterLoad:    engine.StagePointAfterLoad,
 	beforeCommit: engine.StagePointBeforeCommit,
 	afterCommit:  engine.StagePointAfterCommit,
+	filesFetched: engine.StagePointFilesFetched,
 }
 
 // reached tells the test a stage point was reached and returns what it
@@ -30,7 +31,7 @@ func (r *run) reached(ctx context.Context, at stagePoint, control *mssql.Tx) err
 	if r.StagePoints.Reached == nil {
 		return nil
 	}
-	if r.points.session == 0 && at != afterCommit {
+	if r.points.session == 0 && at != afterCommit && control != nil {
 		rows, err := control.Query(ctx, "SELECT @@SPID AS session_id")
 		if err != nil {
 			return fmt.Errorf("stage point %s: the control connection's session id could not be read: %w", stagePointNames[at], err)

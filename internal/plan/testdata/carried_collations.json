@@ -62,7 +62,8 @@
       "block": null,
       "skip": null,
       "watermark": null,
-      "sweep": null
+      "sweep": null,
+      "files": null
     },
     {
       "pipeline": "people",
@@ -128,7 +129,8 @@
       "block": null,
       "skip": null,
       "watermark": null,
-      "sweep": null
+      "sweep": null,
+      "files": null
     },
     {
       "pipeline": "staff",
@@ -151,7 +153,8 @@
       "block": null,
       "skip": null,
       "watermark": null,
-      "sweep": null
+      "sweep": null,
+      "files": null
     }
   ]
 }

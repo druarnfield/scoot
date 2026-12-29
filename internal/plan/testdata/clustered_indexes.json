@@ -60,7 +60,8 @@
       "block": null,
       "skip": null,
       "watermark": null,
-      "sweep": null
+      "sweep": null,
+      "files": null
     },
     {
       "pipeline": "kept",
@@ -86,7 +87,8 @@
       "block": null,
       "skip": null,
       "watermark": null,
-      "sweep": null
+      "sweep": null,
+      "files": null
     },
     {
       "pipeline": "rekeyed",
@@ -132,7 +134,8 @@
       "block": null,
       "skip": null,
       "watermark": null,
-      "sweep": null
+      "sweep": null,
+      "files": null
     },
     {
       "pipeline": "appended",
@@ -170,7 +173,8 @@
       "block": null,
       "skip": null,
       "watermark": null,
-      "sweep": null
+      "sweep": null,
+      "files": null
     },
     {
       "pipeline": "heaped",
@@ -208,7 +212,8 @@
       "block": null,
       "skip": null,
       "watermark": null,
-      "sweep": null
+      "sweep": null,
+      "files": null
     },
     {
       "pipeline": "grown",
@@ -262,7 +267,8 @@
       "block": null,
       "skip": null,
       "watermark": null,
-      "sweep": null
+      "sweep": null,
+      "files": null
     },
     {
       "pipeline": "refused",
@@ -291,7 +297,8 @@
       },
       "skip": null,
       "watermark": null,
-      "sweep": null
+      "sweep": null,
+      "files": null
     }
   ]
 }

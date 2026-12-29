@@ -71,6 +71,10 @@ const (
 	DoctorTargetsUnread         DoctorWarningCode = "targets_unread"
 	DoctorShortPassword         DoctorWarningCode = "short_password"
 	DoctorDevBuild              DoctorWarningCode = "dev_build"
+	// DoctorSettledForWithoutMLSD is an FTP source whose server lists no time
+	// a file's age can be told from, with pipelines that declare settled_for
+	// on it: each of their runs is blocked.
+	DoctorSettledForWithoutMLSD DoctorWarningCode = "settled_for_without_mlsd"
 )
 
 // DoctorSummary counts what the result reports.

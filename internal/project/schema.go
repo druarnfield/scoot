@@ -1,6 +1,10 @@
 package project
 
-import "fmt"
+import (
+	"fmt"
+
+	"go.yaml.in/yaml/v4"
+)
 
 // The types in this file are the schema of the project files: the decoder
 // reads a file by walking one of them, so a key a type does not declare is an
@@ -60,6 +64,16 @@ const (
 	SourceOracle    = "oracle"
 	SourceSQLServer = "sqlserver"
 	SourceSSAS      = "ssas"
+	// SourceLocal is a file source on the machine's own disk, a mounted
+	// share included.
+	SourceLocal = "local"
+	// SourceSFTP is a file source on an SSH server, reached over SFTP.
+	SourceSFTP = "sftp"
+	// SourceFTP is a file source on an FTP server, over FTPS or plain FTP.
+	SourceFTP = "ftp"
+	// SourceS3 is a file source in a bucket of S3, or of a store that
+	// speaks its protocol.
+	SourceS3 = "s3"
 )
 
 // OracleSource is a source file whose `type` is oracle.
@@ -143,6 +157,122 @@ type SSASSource struct {
 	TimeLimitMinutes int `yaml:"time_limit_minutes" default:"30" minimum:"1"`
 }
 
+// LocalSource is a source file whose `type` is local: a folder of data
+// files, which the operating system has mounted if it is a share.
+type LocalSource struct {
+	Fields `yaml:"-"`
+
+	Type string `yaml:"type" scoot:"required"`
+	// Root is the folder every file pattern of the source is written from.
+	// It is an absolute path.
+	Root Value[string] `yaml:"root" scoot:"required"`
+}
+
+// SFTPSource is a source file whose `type` is sftp: a folder of data files
+// on an SSH server (ADR 0028). It logs in one way, with Password or with
+// PrivateKey, and checks the server's host key one way, by HostKey, by
+// KnownHosts or, under TrustHostKey, not at all.
+type SFTPSource struct {
+	Fields `yaml:"-"`
+
+	Type string        `yaml:"type" scoot:"required"`
+	Host Value[string] `yaml:"host" scoot:"required"`
+	// Port defaults to 22.
+	Port Value[int]    `yaml:"port" default:"22"`
+	User Value[string] `yaml:"user" scoot:"required"`
+	// Root is the folder on the server every file pattern of the source is
+	// written from.
+	Root     Value[string] `yaml:"root" scoot:"required"`
+	Password Value[string] `yaml:"password" scoot:"ref"`
+	// PrivateKey is the key's text, not the path of its file, and
+	// PrivateKeyPassphrase what it is encrypted under, when it is.
+	PrivateKey           Value[string] `yaml:"private_key" scoot:"ref"`
+	PrivateKeyPassphrase Value[string] `yaml:"private_key_passphrase" scoot:"ref"`
+	// HostKey is the server's public key as ssh-keyscan prints it, or a list
+	// of them for a server that is changing keys.
+	HostKey Texts `yaml:"host_key"`
+	// KnownHosts is the path of an OpenSSH known_hosts file.
+	KnownHosts Value[string] `yaml:"known_hosts"`
+	// TrustHostKey, when true, skips the check of the host key.
+	TrustHostKey bool `yaml:"trust_host_key"`
+}
+
+// FTPSource is a source file whose `type` is ftp: a folder of data files on an
+// FTP server (ADR 0028). Its data connections are encrypted whenever its
+// control connection is, and are always passive.
+type FTPSource struct {
+	Fields `yaml:"-"`
+
+	Type string        `yaml:"type" scoot:"required"`
+	Host Value[string] `yaml:"host" scoot:"required"`
+	// Port defaults to 21, or to 990 under encrypt: implicit, so it states no
+	// one default.
+	Port Value[int]    `yaml:"port"`
+	User Value[string] `yaml:"user" scoot:"required"`
+	// Password is an anonymous server's too, which takes any.
+	Password Value[string] `yaml:"password" scoot:"required,ref"`
+	// Root is the folder on the server every file pattern of the source is
+	// written from.
+	Root Value[string] `yaml:"root" scoot:"required"`
+	// Encrypt is one of FTPEncryptValues and defaults to explicit.
+	Encrypt Value[string] `yaml:"encrypt" default:"\"explicit\""`
+	// The four certificate keys, with ADR 0017's meanings. They need TLS.
+	TrustServerCertificate Value[bool]   `yaml:"trust_server_certificate" default:"false"`
+	HostNameInCertificate  Value[string] `yaml:"host_name_in_certificate"`
+	// Certificate is the path of a CA file.
+	Certificate Value[string] `yaml:"certificate" pattern:"\\.([Pp][Ee][Mm]|[Dd][Ee][Rr])$"`
+	// TLSMin is one of TLSVersions. Unset is Go's default, 1.2.
+	TLSMin Value[string] `yaml:"tls_min"`
+}
+
+// S3Source is a source file whose `type` is s3: a bucket, or a folder in
+// one, on S3 or on a store that speaks its protocol (ADR 0028). Its keys are
+// its only credential: nothing of the machine it runs on is read.
+type S3Source struct {
+	Fields `yaml:"-"`
+
+	Type   string        `yaml:"type" scoot:"required"`
+	Bucket Value[string] `yaml:"bucket" scoot:"required"`
+	// Root is a folder in the bucket, which every file pattern of the
+	// source is written from. Without it that is the bucket itself.
+	Root Value[string] `yaml:"root"`
+	// Region is always given: a store may refuse one it does not use.
+	Region Value[string] `yaml:"region" scoot:"required"`
+	// Endpoint is the URL of a store that is not S3 itself. Its scheme says
+	// whether the connection is encrypted.
+	Endpoint Value[string] `yaml:"endpoint"`
+	// PathStyle asks for the bucket in the URL's path and not in its host
+	// name. It defaults to false and is never guessed from Endpoint.
+	PathStyle bool `yaml:"path_style" default:"false"`
+	// AccessKeyID is treated as a user is: it may be printed.
+	AccessKeyID     Value[string] `yaml:"access_key_id" scoot:"required"`
+	SecretAccessKey Value[string] `yaml:"secret_access_key" scoot:"required,ref"`
+	SessionToken    Value[string] `yaml:"session_token" scoot:"ref"`
+	// The certificate keys, over HTTPS, with the meanings they have for a
+	// SQL Server (ADR 0017). TrustServerCertificate defaults to false.
+	TrustServerCertificate Value[bool]   `yaml:"trust_server_certificate" default:"false"`
+	HostNameInCertificate  Value[string] `yaml:"host_name_in_certificate"`
+	// Certificate is the path of a CA file, which replaces the system's.
+	Certificate Value[string] `yaml:"certificate" pattern:"\\.([Pp][Ee][Mm]|[Dd][Ee][Rr])$"`
+	// TLSMin is one of TLSVersions. Unset is Go's default, 1.2.
+	TLSMin Value[string] `yaml:"tls_min"`
+}
+
+// The values of a pipeline's `format`: how its data files are read.
+const (
+	FormatCSV     = "csv"
+	FormatParquet = "parquet"
+	FormatExcel   = "excel"
+)
+
+// formats are all of them, in the order a message lists them, and
+// builtFormats those this engine reads: a pipeline of any other is refused
+// by name until its format is built.
+var (
+	formats      = []string{FormatCSV, FormatParquet, FormatExcel}
+	builtFormats = []string{FormatCSV, FormatParquet}
+)
+
 // The values of a pipeline's `strategy`. scoot's records hold them, so none
 // is ever renamed (docs/maintainers/changing-the-records.md).
 const (
@@ -175,12 +305,28 @@ type PipelineFile struct {
 	Fields `yaml:"-"`
 
 	Source string `yaml:"source" scoot:"required" pattern:"^[a-z][a-z0-9_]*$" maxLength:"64"`
-	// Exactly one of Table, Query and QueryFile is given. An SSAS source has
-	// no Table, and its QueryFile ends .dax or .mdx where another's ends
-	// .sql.
+	// Exactly one of Table, Query, QueryFile and Files is given. An SSAS
+	// source has no Table, and its QueryFile ends .dax or .mdx where
+	// another's ends .sql. A file source takes Files alone.
 	Table     string `yaml:"table"`
 	Query     string `yaml:"query"`
 	QueryFile string `yaml:"query_file" pattern:"\\.(sql|dax|mdx)$"`
+	// Files is the file pattern of a pipeline that reads data files, written
+	// from its source's root, and Format how they are read. The two are
+	// given together.
+	Files  string `yaml:"files"`
+	Format string `yaml:"format"`
+	// Except are file patterns without name parts: a data file that fits one
+	// is not a matching file.
+	Except []string `yaml:"except"`
+	// NoFiles is ok where no matching file is a success that changes
+	// nothing; without it, it is a failure.
+	NoFiles string `yaml:"no_files"`
+	// SettledFor is how long a data file must have gone unmodified before a
+	// run reads it, as SettledForSyntax writes it: 15m.
+	SettledFor string `yaml:"settled_for"`
+	// CSV is how the files of format csv are written.
+	CSV *CSV `yaml:"csv"`
 	// Language is the language of an SSAS pipeline's statement, dax or mdx.
 	Language string `yaml:"language"`
 	// Target is schema.table or database.schema.table, as written.
@@ -234,8 +380,39 @@ type Chunks struct {
 	QueryFile string   `yaml:"query_file" pattern:"\\.(dax|mdx)$"`
 }
 
+// CSV is a pipeline's `csv` block: how its CSV files are written. Nothing is
+// taken from a file: a key that is not given has a fixed default.
+type CSV struct {
+	Fields `yaml:"-"`
+
+	// The dialect (ADR 0025): how a file is split into records and fields.
+	// Delimiter is one character or delimiterWord, Quote one or noQuoteWord,
+	// and Escape one, or the quote doubled when it is not given.
+	Delimiter string `yaml:"delimiter" default:"\",\""`
+	Quote     string `yaml:"quote" default:"\"\\\"\""`
+	Escape    string `yaml:"escape"`
+	// HeaderRows is 1, or 0 where a file has no header and its columns are
+	// found by position. SkipRows are the lines above it.
+	HeaderRows int    `yaml:"header_rows" default:"1" minimum:"0" maximum:"1"`
+	SkipRows   int    `yaml:"skip_rows" default:"0" minimum:"0"`
+	Encoding   string `yaml:"encoding" default:"\"utf-8\""`
+
+	// The conversion's keys (ADR 0026), given once for every column. A
+	// column's own key replaces the block's.
+	DecimalMark   string   `yaml:"decimal_mark"`
+	ThousandsMark string   `yaml:"thousands_mark"`
+	Negative      []string `yaml:"negative"`
+	Symbols       []string `yaml:"symbols"`
+	Formats       []string `yaml:"formats"`
+	// NullWords are the texts that are NULL in every column.
+	NullWords []string `yaml:"null_words"`
+}
+
 // ColumnOverride is one entry of a pipeline's `columns`: a type, a
-// nullability, or both.
+// nullability, or both. On a pipeline that reads data files the entries are
+// every column it loads, and one may be written as its type alone. A column
+// of a Parquet file may give no type, and be written with nothing after its
+// name.
 type ColumnOverride struct {
 	Fields `yaml:"-"`
 
@@ -243,7 +420,78 @@ type ColumnOverride struct {
 	// types scoot can write.
 	Type     string `yaml:"type"`
 	Nullable bool   `yaml:"nullable"`
+
+	// How the column is found in a data file, on a pipeline that reads them.
+	// Header is what its header reads where that is not its name: a text or
+	// a pattern, or a list of either. Column is its place from 1; with
+	// Header, both must hold. Optional says a data file may lack it.
+	Header   Texts `yaml:"header"`
+	Column   int   `yaml:"column" minimum:"1"`
+	Optional bool  `yaml:"optional" default:"false"`
+
+	// The conversion's keys (ADR 0026): how the column's values are written
+	// in a data file. Only a pipeline that reads data files takes them.
+	DecimalMark   string   `yaml:"decimal_mark"`
+	ThousandsMark string   `yaml:"thousands_mark"`
+	Negative      []string `yaml:"negative"`
+	Symbols       []string `yaml:"symbols"`
+	Percent       bool     `yaml:"percent"`
+	Duration      string   `yaml:"duration"`
+	Formats       []string `yaml:"formats"`
+	Yes           []string `yaml:"yes"`
+	No            []string `yaml:"no"`
+
+	// The keys of a file column (ADR 0024), on a pipeline that reads data
+	// files. From is what an entry's value is taken from in place of the
+	// data, one of froms. Format is how the date of a name part is written
+	// in the name, in the letters of formats.
+	From   string `yaml:"from"`
+	Format string `yaml:"format"`
+
+	// short says the entry was written as its type alone.
+	short bool
 }
+
+// decodeShort reads an entry written as its type alone, `units: int`, as the
+// mapping `{type: int}` at the same place.
+func (c *ColumnOverride) decodeShort(written string, name, value Pos) {
+	c.Fields = Fields{self: name, at: map[string]Pos{"type": value}, seen: map[string]bool{"type": true}, entries: map[string][]string{}}
+	c.Type, c.short = written, true
+}
+
+// Texts is a text, or a list of them.
+type Texts []string
+
+func (t *Texts) decodeNode(d *decoder, n *yaml.Node, key string) bool {
+	items := []*yaml.Node{n}
+	switch n.Kind {
+	case yaml.SequenceNode:
+		items = n.Content
+	case yaml.MappingNode:
+		d.add(at(n), "%s: expected a string or a list of them, found %s", key, describe(n))
+		return false
+	}
+	ok := true
+	for _, item := range items {
+		if item.Kind == yaml.AliasNode {
+			ok = false // reported by plain
+			continue
+		}
+		s, itemOK := d.str(item, key)
+		ok = ok && itemOK
+		*t = append(*t, s)
+	}
+	return ok
+}
+
+// The words a key of the csv block takes in place of a character.
+const (
+	delimiterWord = "tab"
+	noQuoteWord   = "none"
+)
+
+// encodings are the values of the csv block's `encoding`.
+var encodings = []string{"utf-8", "utf-16", "latin-1", "windows-1252"}
 
 // Pos is a place in a file. The zero Pos is no place.
 type Pos struct {

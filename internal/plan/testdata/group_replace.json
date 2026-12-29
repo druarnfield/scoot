@@ -43,7 +43,8 @@
       },
       "skip": null,
       "watermark": null,
-      "sweep": null
+      "sweep": null,
+      "files": null
     },
     {
       "pipeline": "fact_orders",
@@ -71,7 +72,8 @@
       },
       "skip": null,
       "watermark": null,
-      "sweep": null
+      "sweep": null,
+      "files": null
     },
     {
       "pipeline": "fact_plans",
@@ -99,7 +101,8 @@
       },
       "skip": null,
       "watermark": null,
-      "sweep": null
+      "sweep": null,
+      "files": null
     },
     {
       "pipeline": "fact_returns",
@@ -128,7 +131,8 @@
       },
       "skip": null,
       "watermark": null,
-      "sweep": null
+      "sweep": null,
+      "files": null
     },
     {
       "pipeline": "fact_sales",
@@ -154,7 +158,8 @@
       "block": null,
       "skip": null,
       "watermark": null,
-      "sweep": null
+      "sweep": null,
+      "files": null
     },
     {
       "pipeline": "fact_stock",
@@ -190,7 +195,8 @@
       "block": null,
       "skip": null,
       "watermark": null,
-      "sweep": null
+      "sweep": null,
+      "files": null
     }
   ]
 }

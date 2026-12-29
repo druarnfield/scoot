@@ -215,6 +215,12 @@ type nodeDecoder interface {
 	decodeNode(d *decoder, n *yaml.Node, key string) bool
 }
 
+// shortDecoder is an entry of a map that may be written as one string in the
+// place of its mapping.
+type shortDecoder interface {
+	decodeShort(written string, name, value Pos)
+}
+
 // decodeValue reads the value of one key by the field's declared type.
 func (d *decoder) decodeValue(n *yaml.Node, out reflect.Value, key string, fields *Fields) bool {
 	if n.Kind == yaml.AliasNode {
@@ -281,6 +287,16 @@ func (d *decoder) decodeValue(n *yaml.Node, out reflect.Value, key string, field
 				return
 			}
 			entry := reflect.New(out.Type().Elem().Elem())
+			if short, ok := entry.Interface().(shortDecoder); ok && value.Kind == yaml.ScalarNode && !isNull(value) {
+				short.decodeShort(value.Value, at(name), at(value))
+				entries.SetMapIndex(reflect.ValueOf(name.Value), entry)
+				return
+			}
+			if _, ok := entry.Interface().(shortDecoder); ok && isNull(value) {
+				// A name with nothing after it is an entry that gives no
+				// key: a column of a Parquet file under its file's type.
+				value = &yaml.Node{Kind: yaml.MappingNode, Line: value.Line, Column: value.Column}
+			}
 			if d.decodeStruct(value, entry.Elem(), at(name), name.Value+": ") {
 				entries.SetMapIndex(reflect.ValueOf(name.Value), entry)
 			}

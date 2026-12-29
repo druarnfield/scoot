@@ -30,3 +30,9 @@ Turned down:
 - **A changed pattern or format changes the value for data files read from then on.** Rows of loaded files keep what they were given until a reread.
 - **A file column added later is NULL on the rows of loaded files,** as any new column is (ADR 0022), so a file column is nullable unless the author says otherwise.
 - **A CSV row number rests on the order DuckDB reads records in,** which held on 3 million rows with the parallel reader on and off but is not a documented promise. A test holds DuckDB to it. Numbering by file inside one read of several files came out wrong, so each file is numbered on its own. Parquet has a row number built in.
+
+## Amendment: a CSV row number is scoot's own count
+
+*Added 28 December 2026. It records what ADR 0025's amendment (#432) changed here; nothing an author declares or meets is another.*
+
+The last consequence above has a CSV row number rest on the order DuckDB reads records in, and a test hold DuckDB to it. Scoot now reads a CSV file with a tokenizer of its own and counts the records itself, so the number rests on nothing of DuckDB's, and that test is gone. What the number is stays as decided: the record's position in its own file from 1, the header not counted. A Parquet file's row number is still DuckDB's, plus 1.

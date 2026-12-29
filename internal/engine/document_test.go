@@ -19,7 +19,8 @@ import (
 // documents are the JSON documents the commands print, and the engine's
 // error, which a command prints the problems of.
 var documents = []any{
-	engine.PlanResult{}, engine.RunResult{},
+	engine.PlanResult{}, engine.RunResult{}, engine.PreviewResult{},
+	engine.FilesListResult{}, engine.FilesForgetResult{}, engine.FilesAcceptResult{},
 	engine.StatusResult{}, engine.ValidateResult{}, engine.DoctorResult{}, engine.Error{},
 }
 
@@ -69,9 +70,9 @@ func TestNoListOfADocumentACommandPrintsIsNull(t *testing.T) {
 	if err != nil || !strings.Contains(string(doc), `"problems":[{"path":"scoot.yaml","line":2,`) {
 		t.Errorf("a list with a row is printed as %s (%v)", doc, err)
 	}
-	var result engine.ValidateResult
-	if _, err := engine.Document(&result); err != nil || result.Problems != nil {
-		t.Errorf("the value handed over was changed (%v): its problems are %v", err, result.Problems)
+	var result engine.PreviewResult
+	if _, err := engine.Document(&result); err != nil || result.Columns != nil {
+		t.Errorf("the value handed over was changed (%v): its columns are %v", err, result.Columns)
 	}
 }
 

@@ -57,6 +57,7 @@ var stateTables = map[string][]string{
 		"declaration_fingerprint", "source", "source_kind", "source_object", "total_rows",
 		"read_from", "read_to", "read_reason", "late_rows", "furthest_late",
 		"sweep_compared", "sweep_missing", "sweep_different", "sweep_not_at_source", "sweep_ranges", "sweep_ms",
+		"file_pattern", "files_listed", "files_matched", "files_read", "files_left_out", "rows_dropped", "files_changed", "files_group_read_again", "files_settling", "files_reread",
 	},
 	"targets": {
 		"project", "target", "pipeline", "strategy", "group_by", "created_run_id", "last_success_run_id",
@@ -64,6 +65,11 @@ var stateTables = map[string][]string{
 	},
 	"definition_history": {"project", "target", "entry", "format", "document", "run_id", "recorded_at"},
 	"load_state":         {"project", "target", "kind", "format", "document", "pipeline", "run_id", "written_at"},
+	// The file sources spec, section 23.
+	"loaded_files": {
+		"project", "target", "file_name", "size_bytes", "modified_at", "etag", "sha256", "rows_loaded",
+		"loaded_at", "run_id", "pipeline", "accepted", "accepted_by",
+	},
 }
 
 func TestMigrateCreatesTheStateSchemaWhenItIsMissing(t *testing.T) {

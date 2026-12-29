@@ -40,6 +40,18 @@ func (f fakeEngine) Status(context.Context, engine.StatusRequest) (engine.Status
 	return engine.StatusResult{}, nil
 }
 
+func (f fakeEngine) ListFiles(context.Context, engine.FilesListRequest) (engine.FilesListResult, error) {
+	return engine.FilesListResult{}, nil
+}
+
+func (f fakeEngine) ForgetFiles(context.Context, engine.FilesChangeRequest) (engine.FilesForgetResult, error) {
+	return engine.FilesForgetResult{}, nil
+}
+
+func (f fakeEngine) AcceptFiles(context.Context, engine.FilesChangeRequest) (engine.FilesAcceptResult, error) {
+	return engine.FilesAcceptResult{}, nil
+}
+
 func runWith(eng engine.Engine, args ...string) result {
 	var stdout, stderr bytes.Buffer
 	app := cli.App{

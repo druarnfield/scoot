@@ -10,6 +10,8 @@ import (
 	"context"
 	"errors"
 	"net"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"testing"
@@ -17,13 +19,18 @@ import (
 
 	"github.com/druarnfield/scoot/internal/duck"
 	"github.com/druarnfield/scoot/internal/extract"
+	"github.com/druarnfield/scoot/internal/ftpsource/ftptest"
 	"github.com/druarnfield/scoot/internal/project"
+	"github.com/druarnfield/scoot/internal/s3source/s3test"
+	"github.com/druarnfield/scoot/internal/sftpsource/sftptest"
 	"github.com/druarnfield/scoot/internal/testdb"
 	"github.com/druarnfield/scoot/internal/xmla/xmlatest"
 )
 
 // noConnection are the kinds that are not in overConnection, each with why.
-var noConnection = map[string]string{}
+var noConnection = map[string]string{
+	project.SourceLocal: "it reads the files of this machine: there is no server to go silent, and nothing is fetched",
+}
 
 // overConnection are the kinds read over a connection, each once for every
 // sort of connection it has. A kind of project.SourceKinds that is in neither
@@ -40,7 +47,23 @@ var overConnection = []struct {
 	{kind: project.SourceSQLServer, over: "TLS", find: sqlServer},
 	{kind: project.SourceSSAS, over: "a sealed session", find: ssasServer,
 		not: map[string]string{silentBeforeTheRows: "opening its source query sends the statement, and the rows come with the answer: " + silentAtTheOpen + " is this fault"}},
+	{kind: project.SourceSFTP, over: "SSH", find: sftpServer, not: filesAreThere},
+	{kind: project.SourceFTP, over: "plain FTP", find: ftpServer(project.EncryptDisable), not: filesAreThere},
+	{kind: project.SourceFTP, over: "explicit TLS", find: ftpServer(project.EncryptExplicit), not: dataPassesBy},
+	{kind: project.SourceFTP, over: "implicit TLS", find: ftpServer(project.EncryptImplicit), not: dataPassesBy},
+	{kind: project.SourceS3, over: "HTTP", find: s3Server(s3test.Find), not: filesAreThere},
+	{kind: project.SourceS3, over: "HTTPS", find: s3Server(s3test.FindTLS), not: filesAreThere},
 }
+
+var (
+	filesAreThere = map[string]string{
+		atWork: "a data file is there or not: no server works on one before its first byte",
+	}
+	dataPassesBy = map[string]string{
+		atWork:            filesAreThere[atWork],
+		silentUnderTheRow: "the port of each transfer is named under TLS, so no relay can be put before it from here: internal/ftpsource/silent_test.go does it from inside the driver",
+	}
+)
 
 // server is one kind's server, and what is read from it.
 type server struct {
@@ -77,7 +100,9 @@ const (
 	silentAndNothingAsked = "the server goes silent with nothing asked of it, and the connection is closed"
 )
 
-// faults are what each kind is put through.
+// faults are what each kind is put through. For a kind whose data files are
+// fetched, the rows arrive in the fetch: the extract reads them from this
+// machine.
 var faults = []struct {
 	name string
 	run  func(*attempt)
@@ -298,23 +323,43 @@ func (a *attempt) over(conn *extract.Connection) {
 	a.nothingLeft()
 }
 
-// noRows holds that there is no table: a read that was cancelled leaves
-// none, before its connection is closed.
+// noRows holds that there is no table, and no fetched copy: a read that was
+// cancelled leaves neither, before its connection is closed.
 func (a *attempt) noRows() {
 	a.t.Helper()
 	if n := tables(a.t, a.db); n != 0 {
 		a.t.Errorf("%d tables are left", n)
 	}
+	if left := a.fetched("[0-9]*"); len(left) != 0 {
+		a.t.Errorf("the fetched copies %v are left", left)
+	}
 }
 
 // nothingLeft holds that scoot closed each connection it made, which only the
-// other end can tell, and left no table.
+// other end can tell, and left no table and nothing of a fetch.
 func (a *attempt) nothingLeft() {
 	a.t.Helper()
 	if n := a.relay.LeftOpen(bound); n != 0 {
 		a.t.Errorf("%d connections to the server are still open", n)
 	}
 	a.noRows()
+	if left := a.fetched(""); len(left) != 0 {
+		a.t.Errorf("the folders of fetched copies %v are left", left)
+	}
+}
+
+// fetched are the folders of fetched copies, or what in them has such a name.
+func (a *attempt) fetched(name string) []string {
+	a.t.Helper()
+	dir, err := a.db.TempDir(context.Background())
+	if err != nil {
+		a.t.Fatal(err)
+	}
+	found, err := filepath.Glob(filepath.Join(dir, "fetched-*", name))
+	if err != nil {
+		a.t.Fatal(err)
+	}
+	return found
 }
 
 // Oracle has rows from the first moment, and none for seconds of a count. It
@@ -384,16 +429,85 @@ func ssasServer(t *testing.T) server {
 	}
 }
 
+// The data file of the file sources, which no buffer between the server and
+// the relay holds whole.
+const dataFile = "orders.csv"
+
+var (
+	largeFile = orders(1_200_000)
+	theFile   = extract.Query{Files: &extract.Files{
+		Pattern: dataFile, Format: project.FormatCSV, Columns: []extract.FileColumn{{Name: "id", Type: "int", Nullable: true}},
+	}}
+)
+
+func sftpServer(t *testing.T) server {
+	srv := sftptest.Find(t)
+	cfg := srv.Config(t, srv.Root(t, sftptest.File{Name: dataFile, Content: largeFile}))
+	return server{address: srv.Address(), rows: theFile, through: func(r *testdb.Relay) *project.Source {
+		return &project.Source{Name: "drop", Type: project.SourceSFTP, SFTP: &project.SFTPSource{
+			Host: literal("127.0.0.1"), Port: literal(r.Port()), User: literal(cfg.User), Root: literal(cfg.Root),
+			PrivateKey: literal(cfg.PrivateKey), HostKey: cfg.HostKeys,
+		}}
+	}}
+}
+
+func ftpServer(encrypt string) func(*testing.T) server {
+	return func(t *testing.T) server {
+		srv := ftptest.Find(t, encrypt)
+		cfg := srv.Config(ftptest.Root(t, ftptest.File{Name: dataFile, Content: largeFile}))
+		return server{address: srv.Address(), rows: theFile, through: func(r *testdb.Relay) *project.Source {
+			if encrypt == project.EncryptDisable {
+				r.Rewrite(func(sent []byte) []byte { return dataPortsThrough(r, sent) })
+			}
+			src := &project.FTPSource{
+				Host: literal("127.0.0.1"), Port: literal(r.Port()), User: literal(cfg.User), Password: literal(cfg.Password),
+				Root: literal(cfg.Root), Encrypt: literal(encrypt),
+			}
+			if cfg.Certificate != "" {
+				src.Certificate = literal(cfg.Certificate)
+			}
+			return &project.Source{Name: "drop", Type: project.SourceFTP, FTP: src}
+		}}
+	}
+}
+
+// passivePort is the reply that names the port of the next transfer.
+var passivePort = regexp.MustCompile(`(?m)^229 .*\(\|\|\|(\d+)\|\)`)
+
+// dataPortsThrough has the server name a port of the relay's in place of its
+// own, so that a transfer is held with the rest.
+func dataPortsThrough(r *testdb.Relay, sent []byte) []byte {
+	at := passivePort.FindSubmatchIndex(sent)
+	if at == nil {
+		return sent
+	}
+	_, port, err := net.SplitHostPort(r.Front(net.JoinHostPort("127.0.0.1", string(sent[at[2]:at[3]]))))
+	if err != nil {
+		return sent
+	}
+	return slices.Concat(sent[:at[2]], []byte(port), sent[at[3]:])
+}
+
+func s3Server(find func(testing.TB) s3test.Store) func(*testing.T) server {
+	return func(t *testing.T) server {
+		store := find(t)
+		cfg := store.Config(store.Root(t, s3test.File{Name: dataFile, Content: largeFile}))
+		return server{address: address(store.Host, store.Port), rows: theFile, through: func(r *testdb.Relay) *project.Source {
+			// The store checks a request's signature, which holds the host
+			// scoot asked for, and takes the relay's.
+			src := &project.S3Source{
+				Bucket: literal(cfg.Bucket), Root: literal(cfg.Root), Region: literal(cfg.Region), PathStyle: true,
+				Endpoint:    literal("http://" + r.Address()),
+				AccessKeyID: literal(cfg.AccessKeyID), SecretAccessKey: literal(cfg.SecretAccessKey),
+			}
+			if store.CA != "" {
+				src.Endpoint, src.Certificate = literal("https://"+r.Address()), literal(store.CA)
+			}
+			return &project.Source{Name: "archive", Type: project.SourceS3, S3: src}
+		}}
+	}
+}
+
 var yes = project.Value[bool]{Literal: true, Pos: project.Pos{Line: 1}}
 
 func address(host string, port int) string { return net.JoinHostPort(host, strconv.Itoa(port)) }
-
-// tables is how many tables the DuckDB holds.
-func tables(t *testing.T, db *duck.DB) int {
-	t.Helper()
-	var n int
-	if err := db.QueryRowContext(context.Background(), "SELECT count(*) FROM duckdb_tables()").Scan(&n); err != nil {
-		t.Fatal(err)
-	}
-	return n
-}

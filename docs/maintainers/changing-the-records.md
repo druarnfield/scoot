@@ -16,7 +16,7 @@ One principle sits under the rules below: a new engine compares only what the ol
 ## Rules for every change
 
 1. **The schema version is the only gate.** Every new kind of record and every new format raises it, even when no table changes.
-2. **Names stored as values are fixed.** The strategies (`full`, `append`, `group_replace`, `merge`) and the outcomes (`running`, `succeeded`, `failed`, `skipped`, `interrupted`) are never renamed: rows already written hold them. Nor are the source kinds (`oracle`, `sqlserver`, `ssas`) and `a query`, which stands in the place of a source object; the kind of load state, `watermark`; and the reasons a merge's read started where it did (`record`, `first_run`, `full_refresh`, `reread`, `watermark_missing`, `watermark_changed`, `column_added`, `no_value_recorded`, `no_watermark`). A new one may be added.
+2. **Names stored as values are fixed.** The strategies (`full`, `append`, `group_replace`, `merge`) and the outcomes (`running`, `succeeded`, `failed`, `skipped`, `interrupted`) are never renamed: rows already written hold them. Nor are the source kinds (`oracle`, `sqlserver`, `ssas`, `local`, `sftp`, `ftp`, `s3`) and `a query`, which stands in the place of a source object; the kinds of load state, `watermark` and `loaded_files`; and the reasons a merge's read started where it did (`record`, `first_run`, `full_refresh`, `reread`, `watermark_missing`, `watermark_changed`, `column_added`, `no_value_recorded`, `no_watermark`, `new_files`). A new one may be added.
 3. **An unchanged project never looks changed** because a new engine derives a setting differently.
 4. **There is no list of work an upgrade leaves pending.** A record is usable as it is, or a migration or a conversion on read makes it so.
 
@@ -28,7 +28,7 @@ A migration is a fixed list of T-SQL statements. `run` alone applies the missing
 |---|---|
 | Create a table or an index | Delete or rewrite load state or the target record |
 | Add a column that is nullable or has a default | Change what an existing column or value means |
-| Widen a column | Touch a table outside `_scoot` |
+| Widen a column, or let it be NULL | Touch a table outside `_scoot` |
 | Drop a column whose value is held elsewhere for every old row, or that nothing reads | Edit a released migration |
 
 - **A column added later is empty for old rows.** It means "not recorded": never show it as a zero or a guess. Give the column a line in `notRecorded` (`internal/state/status.go`), which says when the value applies: that is how `status` tells "not recorded" from "does not apply".
@@ -52,8 +52,11 @@ A migration is a fixed list of T-SQL statements. `run` alone applies the missing
 | 2 | The records foundation (#265): what a pipeline run declares and reads, the definition history, the run record's indexes | Closed |
 | 3 | Merge past a watermark (#286): the load state, a merge's key, what it read and how late its rows were, whether a reread was asked for | Closed |
 | 4 | Sweep (#321): whether a sweep was asked for, on `runs`, and on `pipeline_runs` the rows compared, missing, different and no longer at the source, the number of ranges, and how long the key read and the comparison took | Closed |
+| 5 | File sources (#394): on `pipeline_runs` the file pattern, the files listed, matched, read and left out, those of the files read that were changed, read again with their group or read for a reread, those of the files left out that were still settling, and the rows dropped; the list of loaded files, `loaded_files`, and the load state kind `loaded_files` | Open |
 
-**Every one of them is closed,** so the next change to scoot's records starts migration 5, which is open until its own checksum is recorded.
+**Migration 5 is open** until its own checksum is recorded, so the changes the file sources work makes to scoot's records are added to it, and no build that holds it may run against a real environment.
+
+**Migration 5 adds ten columns and a table so far, and lets `load_state.run_id` be NULL,** for a record that an operator wrote and no run did. The columns are nullable, all empty for a pipeline of any other source. `files_reread` counts the loaded files a reread read, which are neither changed nor read with their group, and `files_settling` those of `files_left_out` that were still settling or waited for one that was. Both were added while the migration was open, so no released engine recorded files without them, and neither has a line in `notRecorded`. Migration 5 also adds a reason for a merge's read, `new_files`, which a merge over data files records. The table is [the list of loaded files](#the-list-of-loaded-files). It adds five more names stored as values: the source kinds `local`, `sftp`, `ftp` and `s3`, and the load state kind `loaded_files`, with its format 1. A pipeline that reads data files records an empty `source_object`, never `a query` and never NULL, so that `status` can tell it from a row whose engine was too old to record one.
 
 **Migration 4 adds columns only:** one with a default, six that are nullable. It builds no index, adds no kind and no format, and adds no name stored as a value. Its values only inform, so no run reads one back.
 
@@ -164,15 +167,15 @@ A later format also needs a new schema version (rule 1), its own section here, a
 
 ## The load state
 
-`_scoot.load_state` keeps how a target's rows were loaded, where the next run needs more than the columns of `targets` say. There is a row for each project, target and kind, with the target as the three-part name lower-cased. A row has its kind, its format and its document, and the pipeline and run that wrote it with the time. The run may no longer be recorded.
+`_scoot.load_state` keeps how a target's rows were loaded, where the next run needs more than the columns of `targets` say. There is a row for each project, target and kind, with the target as the three-part name lower-cased. A row has its kind, its format and its document, and the pipeline and run that wrote it with the time. The run may no longer be recorded, and `run_id` is NULL where an operator wrote the row by accepting a file.
 
 - **It is about the target's rows and not the pipeline:** a renamed pipeline keeps it, and a new target has none.
-- **It is read under the target's lock and written only in the control transaction,** after the version is held, in the commit that changes the target. `plan` reads it without the lock.
+- **It is read under the target's lock and written only in the control transaction,** after the version is held, in the commit that changes the target. The one exception is [the list of loaded files](#the-list-of-loaded-files), which an operator may change too, under the same lock. `plan` reads it without the lock.
 - **After a success only what that run vouches for remains, whatever the strategy.** Every successful pipeline run deletes the target's rows here and writes back what it knows. A run that does not succeed changes nothing.
 - **It is never pruned.**
 - **A record that cannot be read stops every strategy but `full`:** a kind or a format the engine does not know, or a document that is not of its format. `ReadLoadState` (`internal/state/load_state.go`) reads every kind, whatever the pipeline declares, so a new kind is added there. A reread passes over a damaged record, but under append, and replaces it.
 
-There is one kind so far, `watermark`.
+There are two kinds so far: `watermark`, and `loaded_files`, the record beside [the list of loaded files](#the-list-of-loaded-files).
 
 ### The watermark, format 1
 
@@ -216,6 +219,79 @@ An example:
 
 A later format also needs a new schema version (rule 1), its own section here, a case in `ReadWatermark` (`internal/source/watermark.go`) beside those of the older ones, and saved documents in `internal/source/testdata/load_state`: one for each family, one with no value and one of a query, written by hand from its section. Once a release has written a format, neither its section nor its saved documents are edited.
 
+## The list of loaded files
+
+`_scoot.loaded_files` has a row for each data file a target's rows came from (the file sources spec, sections 14 and 23; ADR 0021). It is load state, held in a table of its own because it grows by a row a file: what the section above says of when load state is read and written holds for it.
+
+| Column | Holds |
+|---|---|
+| `project`, `target`, `file_name` | The key. `target` is the three-part name lower-cased. `file_name` is the name under the source's root, with `/` between folders |
+| `size_bytes`, `modified_at`, `etag` | The listing the file's bytes were read under. `modified_at` is in UTC, to 100 nanoseconds; from an `ftp` server without `MLSD`, which does not state its time zone, it is the server's time written as if it were UTC. `etag` is S3's alone |
+| `sha256` | Of the file's bytes, as 64 lower-case hexadecimal characters |
+| `rows_loaded` | The rows the file gave the extract |
+| `loaded_at`, `run_id`, `pipeline` | When, by SQL Server's clock in UTC, and by which pipeline run. The run may no longer be recorded. `run_id` is NULL for an accepted file, which no run loaded |
+| `accepted`, `accepted_by` | Whether an operator recorded the file without scoot loading it, and who: the SQL Server login and the client's host name, as `runs.invoked_by` has them. `rows_loaded` is then what scoot last loaded under the name, 0 if it never did |
+
+- **The names are data.** A later engine reads them as this one wrote them: relative to the root, compared exactly, case included. The column has the collation `Latin1_General_100_BIN2` whatever the database's is.
+- **A space at the end of a name is the one thing the key does not tell apart:** SQL Server compares two strings as if the shorter ended in spaces, under a binary collation too. `RecordLoadedFiles` (`internal/state/loaded_files.go`) compares the length as well, so that such a file never takes the place of another's row, and the key refuses its row. A run no longer comes to that: it fails first over a matching file with such a name (`invalid_file_name`).
+- **The key can be wider than an index takes,** 1,700 bytes: SQL Server warns of that when the table is made, and refuses only a row whose project, target and name together are.
+- **A listing is compared as the list keeps it:** `source.ListingTime` cuts a modified time to 100 nanoseconds in UTC before it is written and before it is compared.
+- **An operator changes it outside a run,** with `scoot files forget` and `accept` (`internal/engine/local/files.go`): under the target's lock, with the version held first, in one transaction. Accepting into a target with no list writes the record beside it too, and deletes the rows an older list left. A file may be accepted before the target exists, so a list may stand for a target with no row in `targets`.
+- **It is never pruned.** Pruning deletes rows of the run record alone.
+- **A run that reads every matching file replaces a target's rows here,** as a `full` pipeline, a full refresh and a run into a target that was dropped do, and so does the first run that finds no record beside the list. Any other adds a row for each file it read, and writes the new listing of a loaded file whose listing alone moved.
+- **A group replace run takes files out of it:** the loaded files that no longer match and whose group it read again, by name, in the commit that replaces the group (ADR 0022). A group with a loaded file still settling is not read at all, so its files keep their records and its rows stay (`held_while_settling`).
+
+### The record beside the list, format 1
+
+A row of `_scoot.load_state` of the kind `loaded_files` stands beside the list. **Its presence tells a list with no file in it from a list that is missing,** and its document says where the files were and how they were read. Every successful pipeline run that reads data files writes it; a success of a pipeline that reads none leaves the target without it, and the rows of the list are then not read.
+
+A document is one JSON object. The order of its keys and the white space mean nothing. Every key is always there, and no other may be.
+
+| Key | Holds |
+|---|---|
+| `kind` | The source's kind: `local`, `sftp`, `ftp` or `s3` |
+| `host` | Where the root is, by kind: the table below |
+| `root` | The source's root, as it was resolved for the run. An `s3` source's has no `/` at its end, and is an empty string where the source gives none |
+| `reading` | The hash of how the files are read, as 64 lower-case hexadecimal characters |
+
+| `kind` | `host` | Example |
+|---|---|---|
+| `local` | An empty string: it has none | |
+| `sftp`, `ftp` | `<host>:<port>`, the host as the source has it, and the port always, also where it is the kind's own | `drop.example:22` |
+| `s3` | `s3://<bucket>` for a source with no `endpoint`, and `<the endpoint's host>/<bucket>` for any other, with the port where `endpoint` writes one. The scheme of the endpoint and the region are not in it | `s3://example-archive`, `store.example:7070/example-archive` |
+
+**The text of `host` is a value and not a message.** A run compares it whole, and a difference is a source that moved: the run warns (`root_moved`), hashes every matching file, and under `append` may stop. So a kind never comes to write it another way once migration 5 is closed. It is an address and no sentence for that reason.
+
+**The hash of how the files are read** is the SHA-256 of these lines, each ended by one LF and with one tab between its parts:
+
+| Line | Its parts after the first word | Where |
+|---|---|---|
+| `format` | The format | First |
+| `block` | A key of the format's block, and its value as JSON | One for each key, in this order: `delimiter`, `quote`, `escape`, `header_rows`, `skip_rows`, `encoding`, `decimal_mark`, `thousands_mark`, `negative`, `symbols`, `formats`, `null_words` |
+| `column` | The column's name, its type as the pipeline writes it, and `null` or `not null` | One for each column of the extract: the data's as the pipeline lists them, then the name parts in the pattern's order, then the entries with `from` as listed |
+| `key` | A key of the column above, and its value as JSON | One for each key, in this order: `header`, `column`, `optional`, `decimal_mark`, `thousands_mark`, `negative`, `symbols`, `percent`, `duration`, `formats`, `yes`, `no`. The column of a name part has `format` alone, and an entry with `from` has `from` alone |
+
+A key that is not given has no line, and neither has one that gives its default or, in the block, an empty list. A mark or a list on a column replaces the block's, so there it has its line whatever it is. A file column whose entry gives no type has the one it gets, and a name part that is `nvarchar(450)` and may be NULL, as it is with no entry, has no line at all. A column of a Parquet file listed with no type has an empty one, and a Parquet pipeline with no `columns` has no line for the columns of the data. A tab as the delimiter is `"\t"` and no quote is `"none"`. A `header` is always a list, and a list keeps the order it is written in. The JSON has no white space of its own and escapes no more than Go's `encoding/json` does with its HTML escapes off.
+
+`Pipeline.ReadingSHA256` (`internal/project/fingerprint.go`) writes it. Until migration 5 is closed, a key that changes how a file is read is a further line there; after that the method never changes, and a new one is a new format. For a pipeline with none of the keys:
+
+```sh
+printf 'format\tcsv\ncolumn\torder_no\tnvarchar(20)\tnull\ncolumn\tunits\tint\tnull\ncolumn\tnet\tdecimal(18,2)\tnot null\n' | sha256sum
+```
+
+An example, whose `reading` is what that command prints:
+
+```json
+{
+  "kind": "local",
+  "host": "",
+  "root": "/srv/drop/sales",
+  "reading": "a7e8c6422a31bc4c1414a053e92b7dd088a48f0b5346f2a960d614a90a50b7b3"
+}
+```
+
+A run compares them with the pipeline as text. Another `kind`, `host` or `root` has it hash every matching file (`root_moved`), and another `reading` has it warn (`reading_changed`). So a change to how `reading` is worked out, or to how a root is written, makes every file pipeline warn once after an upgrade. The run that warned writes the record anew when it succeeds, one that read no file too. A later format also needs a new schema version (rule 1), its own section here, a case in `ReadFilesSource` (`internal/state/loaded_files.go`) beside those of the older ones, and a saved document in `internal/state/testdata/load_state`, written by hand from its section. Once a release has written a format, neither its section nor its saved documents are edited.
+
 ## What holds this
 
 These run on every pull request:
@@ -234,6 +310,11 @@ These run on every pull request:
 | `TestAnEntryIsWrittenInTheFormatOfTheSavedDocuments` | What scoot writes under the current number |
 | `TestEveryFormatOfTheWatermarkIsStillRead`, `TestAWatermarkIsWrittenInTheFormatOfTheSavedDocuments` | The same two, for the watermark and each of its families |
 | `TestAMergeFromSQLServerRecordsItsWatermarkInFormat1`, `TestAMergeFromOracleRecordsItsWatermarkInFormat1` | What a merge really leaves in `load_state`, whole, for each family, a query and no value |
+| `TestEveryFormatOfTheRecordBesideTheListOfLoadedFilesIsStillRead`, `TestTheRecordBesideTheListIsWrittenInTheFormatOfTheSavedDocuments` | The same two, for the record beside the list of loaded files |
+| `TestTheRecordsDocumentHasEverySourceKindAndTheHostItWrites` | Every source kind is in rule 2, and what each kind of file source writes as `host` is as this document has it |
+| `TestTheListOfLoadedFilesKeepsANameExactlyAndIsATargetsOwn` | A file's name is compared exactly, and a target's list is its own |
+| `TestCrashAChangeOfTheLoadedFilesThatDiesBeforeItsCommitChangesNothing`, `TestCrashARunAndAMigrationMeetAChangeOfTheLoadedFiles` | A change of the list by an operator is whole or nothing, and neither a run of the target nor a migration comes between |
+| `TestPruningLeavesTheListOfLoadedFilesAlone` | The retention period does not touch the list |
 | `TestAMergeLoadsInAnEnvironmentOfEveryRelease` | A merge, and the load state it needs, in an environment a release has filled |
 
 Before each release, a rehearsal included, [the upgrade test](releasing.md#the-upgrade-test) runs the last published engine and then the new image against one database, and a failure stops the release.

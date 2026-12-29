@@ -466,8 +466,9 @@ func TestADuckDBTypeWithNoEncodingIntoItsColumnIsRefusedBeforeAnyRow(t *testing.
 		{encoder.Column{TypeID: tDateTime2N, Scale: 6}, "DATE '2024-02-29'"},
 		{encoder.Column{TypeID: tNVarChar, Size: 40}, "CAST('x' AS BLOB)"},
 		// How the extension rounds into a coarser datetimeoffset was never
-		// measured, and no target definition has one.
-		{encoder.Column{TypeID: tDateTimeOffsetN, Scale: 3}, "TIMESTAMPTZ '2024-02-29 12:34:56+00'"},
+		// measured, and no target definition has one but (3), that of a
+		// Parquet timestamp in whole milliseconds.
+		{encoder.Column{TypeID: tDateTimeOffsetN, Scale: 4}, "TIMESTAMPTZ '2024-02-29 12:34:56+00'"},
 		// xml: no target definition has it.
 		{encoder.Column{TypeID: 0xf1}, "'<a/>'"},
 	} {

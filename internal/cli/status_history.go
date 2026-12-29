@@ -11,8 +11,8 @@ import (
 
 // statusHistoryText is the text form of a Status result with one pipeline's
 // history: the header, where the pipeline began to fail if it is failing,
-// then its target's load state, its definition history and one row per
-// pipeline run, both newest first, with beneath a pipeline run what status
+// then its target's load state and loaded files, its definition history and
+// one row per pipeline run, both newest first, with beneath a pipeline run what status
 // --run shows of it. Times are UTC.
 func statusHistoryText(result engine.StatusResult) string {
 	h := result.History
@@ -29,18 +29,14 @@ func statusHistoryText(result engine.StatusResult) string {
 		if result.StateSchemaExists {
 			b.WriteString("It has never run in this environment.\n")
 		}
-		if h.LoadState != nil {
-			b.WriteString("\n" + loadStateText(*h.LoadState))
-		}
+		b.WriteString(targetRecordsText(*h))
 		if len(h.DefinitionHistory) > 0 {
 			b.WriteString("\n" + definitionHistoryText(h.DefinitionHistory))
 		}
 		return b.String()
 	}
 
-	if h.LoadState != nil {
-		b.WriteString("\n" + loadStateText(*h.LoadState))
-	}
+	b.WriteString(targetRecordsText(*h))
 	b.WriteString("\n" + definitionHistoryText(h.DefinitionHistory))
 	b.WriteString("\nPipeline runs, newest first\n")
 	rows := [][]string{{"STARTED (UTC)", "OUTCOME", "DURATION", "ROWS IN", "RUN"}}
@@ -79,9 +75,46 @@ func failureText(f engine.FailingSince) string {
 	return "Last success             " + point(*f.LastSuccess) + "First failure after it   " + point(f.FirstFailure) + declaration + "\n"
 }
 
+// targetRecordsText is what is recorded of the target's rows: its load state
+// and its loaded files, each a block where there is something to say.
+func targetRecordsText(h engine.PipelineHistory) string {
+	var b strings.Builder
+	if h.LoadState != nil {
+		// A target with loaded files is read from data files: no watermark is
+		// recorded for one, and none is missing.
+		b.WriteString("\n" + loadStateText(*h.LoadState, h.LoadedFiles != nil))
+	}
+	if h.LoadedFiles != nil {
+		b.WriteString("\n" + loadedFilesText(*h.LoadedFiles))
+	}
+	return b.String()
+}
+
+// loadedFilesText is how many data files the target's rows came from and the
+// one loaded last.
+func loadedFilesText(s engine.LoadedFilesSummary) string {
+	count := "no loaded file"
+	if s.Files > 0 {
+		accepted := "none accepted"
+		if s.Accepted > 0 {
+			accepted = numtext.Grouped(s.Accepted) + " of them accepted"
+		}
+		count = numtext.Count(s.Files, "loaded file") + ", " + accepted
+	}
+	lines := []string{count}
+	if f := s.Newest; f != nil {
+		line := "newest loaded: " + oneLine(f.FileName) + ", " + clock(&f.LoadedAt)
+		if f.RunID != nil {
+			line += " by run " + *f.RunID
+		}
+		lines = append(lines, line)
+	}
+	return "Loaded files of the target\n    " + strings.Join(lines, "\n    ") + "\n"
+}
+
 // loadStateText is what is recorded of how the target's rows were loaded. A
 // watermark is written as beneath the pipeline run that recorded it.
-func loadStateText(s engine.LoadState) string {
+func loadStateText(s engine.LoadState, files bool) string {
 	var lines []string
 	if len(s.Key) > 0 {
 		lines = append(lines, "key: "+keyText(s.Key))
@@ -91,6 +124,7 @@ func loadStateText(s engine.LoadState) string {
 		lines = append(lines, "a run is writing it now: ask again when that run has ended")
 	case s.Damaged != nil:
 		lines = append(lines, "damaged: "+*s.Damaged)
+	case w == nil && files:
 	case w == nil:
 		lines = append(lines, "no watermark is recorded")
 	default:

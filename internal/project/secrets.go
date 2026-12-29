@@ -21,6 +21,14 @@ func (s *Source) secrets() []Value[string] {
 		return []Value[string]{s.Oracle.Password}
 	case SourceSSAS:
 		return []Value[string]{s.SSAS.Password}
+	case SourceLocal: // a folder is reached with no secret
+		return nil
+	case SourceSFTP:
+		return []Value[string]{s.SFTP.Password, s.SFTP.PrivateKey, s.SFTP.PrivateKeyPassphrase}
+	case SourceFTP:
+		return []Value[string]{s.FTP.Password}
+	case SourceS3: // the key's id is treated as a user is
+		return []Value[string]{s.S3.SecretAccessKey, s.S3.SessionToken}
 	case "": // the file's type could not be read, so it declares nothing
 		return nil
 	}

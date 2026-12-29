@@ -68,7 +68,7 @@ type PipelinePlan struct {
 	// Source is the name of the source the pipeline reads.
 	Source string `json:"source"`
 	// SourceType is that source's type, as a source file writes it:
-	// sqlserver, oracle or ssas.
+	// sqlserver, oracle, ssas or local.
 	SourceType string `json:"source_type"`
 	// Target is the target as one three-part name.
 	Target   string `json:"target"`
@@ -83,7 +83,10 @@ type PipelinePlan struct {
 	// heap.
 	ClusteredIndex []string    `json:"clustered_index" list:"null_when_none"`
 	Outcome        PlanOutcome `json:"outcome"`
-	// Action is nil when the pipeline is skipped or blocked.
+	// Action is nil when the pipeline is skipped or blocked, and when it
+	// would run and change nothing, because its file set is empty: each
+	// matching file is loaded or still settling, or none matches and it
+	// declares no_files: ok.
 	Action *Action `json:"action"`
 	// FirstRun says the run would create the target.
 	FirstRun bool `json:"first_run"`
@@ -110,7 +113,76 @@ type PipelinePlan struct {
 	// Sweep is what a sweep that was asked for would do to the pipeline; nil
 	// when none was, and when the pipeline is skipped or blocked.
 	Sweep *PlanSweep `json:"sweep"`
+	// Files is what a pipeline that reads data files found when it listed
+	// them; nil for any other source, when the pipeline is skipped, and
+	// when its source could not be listed.
+	Files *PlanFiles `json:"files"`
 }
+
+// PlanFiles is the listing a plan made for a pipeline that reads data
+// files, and the file set a run would read.
+type PlanFiles struct {
+	// Listed is how many names the source listed, and Matched how many of
+	// them match the file pattern.
+	Listed  int64 `json:"listed"`
+	Matched int64 `json:"matched"`
+	// Hidden is how many names fit the file pattern and are passed over,
+	// since no wildcard matches a name or folder that starts with . or ~$.
+	// They are not among the matched. Settling and Loaded are the matching
+	// files a run would leave out: still within their settling time, and
+	// already loaded.
+	Hidden   int64 `json:"hidden"`
+	Settling int64 `json:"settling"`
+	Loaded   int64 `json:"loaded"`
+	// Fetched is what the plan fetched to decide.
+	Fetched PlanFetched `json:"fetched"`
+	// FileSet is every data file a run would read, in the order of their
+	// names. One whose name fits in more than one way, which blocks the
+	// pipeline, is matched and not here.
+	FileSet []PlanFile `json:"file_set"`
+}
+
+// PlanFetched counts the data files a plan fetched, or read in place, and
+// why. A file read for both reasons is in both counts and once in Files.
+type PlanFetched struct {
+	Files int64 `json:"files"`
+	Bytes int64 `json:"bytes"`
+	// Compared is how many files had their footers read to compare their
+	// columns, and Hashed how many loaded files were read to see whether
+	// their bytes changed.
+	Compared int64 `json:"compared"`
+	Hashed   int64 `json:"hashed"`
+}
+
+// PlanFile is one data file of a file set.
+type PlanFile struct {
+	// Name is the file's name under its source's root.
+	Name string `json:"name"`
+	// Reason is why a run would read it.
+	Reason FileReason `json:"reason"`
+	// NameParts are the values of the file pattern's name parts, by name.
+	NameParts map[string]string `json:"name_parts"`
+}
+
+// FileReason is why a data file is in a file set, from a closed set.
+type FileReason string
+
+const (
+	// FileNew is a matching file that is not a loaded file.
+	FileNew FileReason = "new"
+	// FileChanged is a loaded file whose bytes are no longer those that were
+	// loaded.
+	FileChanged FileReason = "changed"
+	// FileGroupReadAgain is a loaded file that has not changed, read because
+	// a group replace pipeline reads its group again: a file of the same
+	// group is new or changed.
+	FileGroupReadAgain FileReason = "group_read_again"
+	// FileAccepted is an accepted file, read because the run passes over the
+	// list of loaded files, or reads the file's group again.
+	FileAccepted FileReason = "accepted"
+	// FileReread is a loaded file, changed or not, that a reread reads.
+	FileReread FileReason = "reread"
+)
 
 // PlanSweep is what a sweep would do to one pipeline.
 type PlanSweep struct {
@@ -172,9 +244,15 @@ const (
 	// ReadNoValueRecorded: no row extracted so far had a value that could be
 	// the watermark.
 	ReadNoValueRecorded ReadReason = "no_value_recorded"
-	// ReadNoWatermark: the merge declares no watermark. No plan or run result
+	// ReadNoWatermark: the merge reads a table or a query and declares no
+	// watermark. No plan or run result
 	// says it, since neither has a watermark then; a pipeline run records it.
 	ReadNoWatermark ReadReason = "no_watermark"
+	// ReadNewFiles: the merge reads data files, and read those that are new
+	// or changed since its list of loaded files was written; none, when
+	// there was none. A merge over data files that made its target, was a
+	// full refresh or was asked for a reread records that reason instead.
+	ReadNewFiles ReadReason = "new_files"
 )
 
 // PlanOutcome is what a plan says of a pipeline, from a closed set.
@@ -254,6 +332,59 @@ const (
 	// from another source, table or query, so the rows the change brings in
 	// below it are not read.
 	WarnSourceChanged WarningCode = "source_changed"
+	// WarnSameContentLoaded is a data file an append loaded under a new name
+	// whose content a loaded file already has. Only a run gives it: a plan
+	// does not look for loaded content under a new name.
+	WarnSameContentLoaded WarningCode = "same_content_loaded"
+	// WarnAcceptedFilesRead: accepted files are read, though an operator
+	// recorded them as loaded, because the run reads every matching file, or
+	// reads their group again.
+	WarnAcceptedFilesRead WarningCode = "accepted_files_read"
+	// WarnChangedFileReadAgain: a merge that does not keep the newest row of
+	// each key reads a changed file again, and the later read wins.
+	WarnChangedFileReadAgain WarningCode = "changed_file_read_again"
+	// WarnLoadedFilesGone: loaded files no longer match, and their group is
+	// read again without them or a full refresh loads the target anew, so
+	// rows they gave leave the target.
+	WarnLoadedFilesGone WarningCode = "loaded_files_gone"
+	// WarnFileNameCase: names were listed that fit the file pattern only
+	// when case is ignored. They are not read: a name's case counts.
+	WarnFileNameCase WarningCode = "file_name_case"
+	// WarnFilePatternBackslash: the file pattern holds a backslash, and
+	// listed names would fit it with each backslash read as /. A folder is
+	// written with / on every machine.
+	WarnFilePatternBackslash WarningCode = "file_pattern_backslash"
+	// WarnHeldWhileSettling: a loaded file is still settling, and the group
+	// it is in, or the whole target where a run replaces every row, is not
+	// read until it has settled.
+	WarnHeldWhileSettling WarningCode = "held_while_settling"
+	// WarnLoadedFilesEmpty: loaded files that gave rows hold none now, and a
+	// group replace that groups by a column of the data cannot tell which
+	// groups those rows are in, so they may remain in the target.
+	WarnLoadedFilesEmpty WarningCode = "loaded_files_empty"
+	// WarnLoadedFilesMissing: the target has rows and no list of loaded
+	// files, so a merge or a group replace reads every matching file. Under
+	// append the same is a block.
+	WarnLoadedFilesMissing WarningCode = "loaded_files_missing"
+	// WarnLoadedFilesWithoutTarget: the target's table is not there and its
+	// list holds files a run loaded, so the table was dropped: a run loads
+	// it again from every matching file, and the rows of a loaded file that
+	// no longer matches do not come back.
+	WarnLoadedFilesWithoutTarget WarningCode = "loaded_files_without_target"
+	// WarnLoadedFilesLackColumn: a column is added to the target, and the
+	// rows of the loaded files the run does not read stay NULL there.
+	WarnLoadedFilesLackColumn WarningCode = "loaded_files_lack_column"
+	// WarnRootMoved: the source's kind, host or root is not the one the
+	// loaded files were read from, so every matching file is hashed once.
+	WarnRootMoved WarningCode = "root_moved"
+	// WarnReadingChanged: the pipeline's format, its block or its columns are
+	// not those the loaded files were read with, and the rows of those the
+	// run does not read stay as they were read.
+	WarnReadingChanged WarningCode = "reading_changed"
+	// WarnSettledForNoEffect: the pipeline declares settled_for on an s3
+	// source, whose listing holds only finished objects, so the wait only
+	// delays the load.
+	WarnSettledForNoEffect WarningCode = "settled_for_no_effect"
 )
 
 // Block says why a pipeline cannot run. Its code is one of the block codes.

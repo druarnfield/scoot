@@ -43,7 +43,7 @@ func TestATargetsLoadStateIsItsOwnAndIsReplacedAsAWhole(t *testing.T) {
 	}
 	replace := func(r mssql.Executor, project, target string, w *source.Watermark) {
 		t.Helper()
-		if err := state.ReplaceLoadState(ctx, r, project, target, "orders", run, w); err != nil {
+		if err := state.ReplaceLoadState(ctx, r, project, target, "orders", run, w, nil); err != nil {
 			t.Fatalf("the load state of %s in %s: %v", target, project, err)
 		}
 	}

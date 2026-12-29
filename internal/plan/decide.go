@@ -4,8 +4,11 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
+	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/druarnfield/scoot/internal/definition"
 	"github.com/druarnfield/scoot/internal/engine"
@@ -55,7 +58,139 @@ type Source struct {
 	// and Columns lacks some or all of the statement's.
 	NoRow      bool
 	FromTarget int
+	// Files is what a pipeline that reads data files found when its source
+	// listed them; nil for any other pipeline, and when the listing could
+	// not be made. Columns are then the columns the pipeline declares.
+	Files *Files
 }
+
+// Files is the listing of a pipeline that reads data files.
+type Files struct {
+	// Pattern is the file pattern as the pipeline declares it, and Parts are
+	// the names of its name parts, in its order.
+	Pattern string
+	Parts   []string
+	// From is how many columns the pipeline declares with from:. They stand
+	// last in Source.Columns, after the name parts'.
+	From int
+	// Format is the format the pipeline declares, and Parquet what the
+	// footers of a Parquet file set said; nil where none was read.
+	Format  string
+	Parquet *ParquetFiles
+	// NoFilesOK says the pipeline declares no_files: ok.
+	NoFilesOK bool
+	// SettledBy is when a matching file must have been modified, or before,
+	// to be read: the run's clock less the settling time the pipeline
+	// declares. It is zero where the pipeline declares none.
+	SettledBy time.Time
+	// AgeUnknown is why the listing's times do not say how old a file is;
+	// empty where they do. A pipeline with a SettledBy is then blocked.
+	AgeUnknown string
+	// Under is the part of the root that was listed, as a name under it
+	// starts; empty for the root itself.
+	Under string
+	// Listed is how many names were listed there, and Matched how many of
+	// them match. Hidden and LeftOut are those that fit the pattern and do
+	// not match: hidden from its wildcards, and left out by except.
+	Listed, Matched, Hidden, LeftOut int
+	// WithSlashes is how many names on the source would fit the pattern with
+	// each backslash in it read as /; 0 for a pattern with none.
+	WithSlashes int
+	// CaseOnly is how many listed names fit the pattern only when case is
+	// ignored, and CaseOnlyNames the first of them: none matches.
+	CaseOnly      int
+	CaseOnlyNames []string
+	// Matching are the matching files a name says one thing of, in the order
+	// of their names. Which of them a run reads is the decision's: FileSet.
+	Matching []File
+	// Misnamed is how many of the matching names hold a name part whose text
+	// does not fit its type, and NameMisfits what does not in the first of
+	// them, in the order of the names.
+	Misnamed    int
+	NameMisfits []NameMisfit
+	// Ambiguous is how many of the matching names fit the pattern in more
+	// than one way, and Unclear the first of them; nil when there is none.
+	Ambiguous int
+	Unclear   *UnclearFile
+	// List is the target's list of loaded files, by name; nil when the
+	// target has none, which is not a list with no file in it.
+	List map[string]LoadedFile
+	// Recorded is where the loaded files were and how they were read, as the
+	// record beside the list has it; nil when the target has no list. Now is
+	// where the source is and how the pipeline reads it.
+	Recorded *FilesSource
+	Now      FilesSource
+	// Gone are the loaded files that no longer match, each with its Group,
+	// where a group replace pipeline reads some group again; one whose group
+	// its name does not tell is not among them. Only its Name and Group are
+	// filled.
+	Gone []File
+	// Empty are the changed files that hold no row now, in the order of their
+	// names, where a plan looked: a group replace pipeline also groups by a
+	// column of the data. A run does not look before it reads, and knows once
+	// it has.
+	Empty []string
+	// Unhashed says why one of the files of FilesToHash could not be hashed;
+	// empty when each was, and when none was asked.
+	Unhashed string
+}
+
+// File is one matching file, as its listing gave it.
+type File struct {
+	Name string
+	// NameParts are the texts the pattern's name parts take, in its order.
+	NameParts []string
+	// Size, Modified and ETag are its listing. ETag is an S3 object's.
+	Size     int64
+	Modified time.Time
+	ETag     string
+	// SHA256 is that of its bytes, where they were read to tell whether it is
+	// a loaded file and has changed; empty for a file that was not hashed.
+	SHA256 string
+	// Group is what the file's name says of a group replace pipeline's
+	// grouping columns, in a form that is the same for two files whose values
+	// SQL Server takes as equal, and for no others. It is empty for every file
+	// where no grouping column comes from the name, which makes them one
+	// group, and where GroupsFiles says nobody needs it.
+	Group string
+}
+
+// LoadedFile is what a target's list of loaded files holds of one data file:
+// the listing when it was read, the SHA-256 of its bytes and its rows.
+type LoadedFile struct {
+	Size     int64
+	Modified time.Time
+	ETag     string
+	SHA256   string
+	Rows     int64
+	// Accepted says an operator recorded it without scoot loading it.
+	Accepted bool
+}
+
+// moved says a matching file's listing is no longer the one recorded, so
+// that only its bytes say whether it changed (ADR 0021). The times are
+// compared as the list keeps them.
+func (l LoadedFile) moved(f File) bool {
+	return l.Size != f.Size || l.ETag != f.ETag || !source.ListingTime(l.Modified).Equal(source.ListingTime(f.Modified))
+}
+
+// UnclearFile is a data file whose name fits the file pattern in more than
+// one way, with two of them: each the texts the name parts take.
+type UnclearFile struct {
+	Name       string
+	One, Other []string
+}
+
+// NameMisfit is the text of a name part in one data file's name that does not
+// fit the part's type. Reason says why, as the rest of a sentence that starts
+// with the text.
+type NameMisfit struct {
+	File, Part, Text, Type, Reason string
+}
+
+// readsFiles says the pipeline reads data files: its source is a file
+// source.
+func (s Source) readsFiles() bool { return project.IsFileSource(s.kind()) }
 
 // kind is the source's kind by its name.
 func (s Source) kind() string {
@@ -186,8 +321,16 @@ type Block struct {
 // Decision is what a run would do to one target. Plan shows it and Run does
 // it: nothing else decides an action, a block or a skip.
 type Decision struct {
-	// Action is empty when the pipeline is blocked or skipped.
+	// Action is empty when the pipeline is blocked or skipped, and when it
+	// reads nothing.
 	Action engine.Action
+	// ReadsNothing says the file set is empty, and that this is no failure: a
+	// run succeeds, changes nothing and creates no target.
+	ReadsNothing bool
+	// Files is the file set of a pipeline that reads data files, and what
+	// becomes of its list of loaded files; nil for any other pipeline, and
+	// when the pipeline is blocked or skipped before its target is decided.
+	Files *FileSet
 	// FirstRun says the run would create the target.
 	FirstRun bool
 	// CreatesSchema says the run would create the target's schema.
@@ -208,6 +351,10 @@ type Decision struct {
 	// Watermark is where the read starts; nil when the pipeline declares no
 	// watermark, and when it is blocked or skipped.
 	Watermark *Watermark
+	// AgedBy is the watermark of a merge over data files, which is only the
+	// age of a row (ADR 0022): it starts no read and no value of it is
+	// recorded, so it is never Watermark. Nil when the pipeline declares none.
+	AgedBy *Watermark
 	// Reread is what the run says of a reread: what is read for it, or that it
 	// has no effect, and why. It is empty for any other run, and for a pipeline
 	// that is blocked or skipped.
@@ -266,6 +413,622 @@ func noColumn(in Input) Decision {
 		"%s, and the server named no column of it: scoot has no target %s to take the columns from, and cannot create one with no column; %s", is, in.Target.Name, run)
 }
 
+// unread blocks a pipeline whose source could not be read as far as a
+// decision needs: it could not be connected to, or what the pipeline reads
+// of it could not be described.
+func unread(in Input) Decision {
+	src := in.Source
+	switch {
+	case src.Type == project.SourceSSAS && strings.HasSuffix(src.Unreachable, "."):
+		// A message in whole sentences ends in advice of its own.
+		return blocked(engine.BlockSourceUnreachable, "the source %s could not be connected to: %s", src.Name, src.Unreachable)
+	case src.Unreachable != "" && src.readsFiles():
+		// A folder is neither up nor down, and has no connection values.
+		return blocked(engine.BlockSourceUnreachable, "the source %s could not be connected to: %s", src.Name, src.Unreachable)
+	case src.Unreachable != "":
+		return blocked(engine.BlockSourceUnreachable,
+			"the source %s could not be connected to: %s; check its connection values and that it is up", src.Name, src.Unreachable)
+	case src.MetadataError != "" && src.readsFiles():
+		return blocked(engine.BlockSourceMetadataFailed, "%s could not be listed on the source %s: %s", src.Object, src.Name, src.MetadataError)
+	case src.MetadataError != "":
+		return blocked(engine.BlockSourceMetadataFailed,
+			"the columns of %s could not be read from the source %s: %s", src.Object, src.Name, src.MetadataError)
+	case src.InvalidChunkValues != "":
+		return blocked(engine.BlockInvalidChunkValues,
+			"the chunk values of %s could not be taken from its values statement on the source %s: %s", src.Object, src.Name, src.InvalidChunkValues)
+	case src.Unwrappable != "":
+		return blocked(engine.BlockInvalidWatermark, "the watermark of %s cannot be used with %s: %s", in.Pipeline, src.Object, src.Unwrappable)
+	}
+	return Decision{}
+}
+
+// Ageless says the pipeline declares a settling time and the listing does not
+// say how old a file is. Nothing is then read of any file: no answer would be
+// used.
+func (f *Files) Ageless() bool { return !f.SettledBy.IsZero() && f.AgeUnknown != "" }
+
+// unknownAges blocks a pipeline that declares a settling time on a source
+// whose listing does not say how old a file is: a file still being written
+// could not be told from a whole one, whichever way scoot guessed.
+func unknownAges(in Input) Decision {
+	return blocked(engine.BlockSettlingTimeUnknown,
+		"the pipeline %s declares settled_for, and the age of a data file on the source %s cannot be told: %s; nothing is read: take settled_for out, and have each file uploaded under another name and renamed once it is whole",
+		in.Pipeline, in.Source.Name, in.Source.Files.AgeUnknown)
+}
+
+// unclearFiles blocks a pipeline that reads data files for what its listing
+// alone shows: ages it needs and cannot tell, a name that fits the file pattern in more than one way, one
+// whose name part does not fit its type, or no name that matches it.
+func unclearFiles(in Input) Decision {
+	src := in.Source
+	switch files := src.Files; {
+	case files == nil:
+		return Decision{}
+	case files.Ageless():
+		return unknownAges(in)
+	case files.Unclear != nil:
+		return ambiguousName(src.Name, *files)
+	case files.Misnamed > 0:
+		return invalidNamePart(src.Name, *files)
+	case len(files.unlistable()) > 0:
+		return invalidFileName(src.Name, *files)
+	case files.Matched == 0 && !files.NoFilesOK:
+		return noMatchingFile(src.Name, *files)
+	}
+	return Decision{}
+}
+
+// FileSet is which matching files a run reads, decided from the target's
+// list of loaded files and the strategy (file sources spec #394, sections 14
+// and 15).
+type FileSet struct {
+	// Read are the data files a run reads, in the order of their names, each
+	// with why.
+	Read []PlannedFile
+	// Loaded is how many matching files are left out as loaded files.
+	Loaded int
+	// Settling is how many matching files are left out as still within their
+	// settling time.
+	Settling int
+	// Relisted are the loaded files left out whose listing has moved and
+	// whose bytes have not: a run records their listing as it is now, and
+	// loads nothing of them.
+	Relisted []File
+	// Compared is how many files of a Parquet file set had their footers
+	// read to compare their columns, and ComparedBytes their size.
+	Compared      int
+	ComparedBytes int64
+	// Hashed is how many matching files were read to tell whether they
+	// changed, and HashedBytes their sizes together.
+	Hashed      int
+	HashedBytes int64
+	// Replaces says a run's files become the whole list: every matching file
+	// is read, or the target has no list yet.
+	Replaces bool
+	// Gone are the names of the loaded files that no longer match and whose
+	// group is read again, and GoneRows the rows they gave: a run takes them
+	// off the list in the commit that replaces the group.
+	Gone     []string
+	GoneRows int64
+	// Held are the names of the loaded files still settling that hold their
+	// group, or the whole target where a run replaces every row: a run that
+	// read it now would replace it without the rows those files gave, so no
+	// file of it is read until they have settled. HeldBack is how many other
+	// files, new or changed, wait with them; Settling counts both.
+	Held     []string
+	HeldBack int
+	// HeldTarget says it is the whole target that is held.
+	HeldTarget bool
+}
+
+// PlannedFile is one data file of a file set, and why a run reads it.
+type PlannedFile struct {
+	File
+	Reason engine.FileReason
+}
+
+// Names are the names of the data files a run reads.
+func (s *FileSet) Names() []string {
+	names := make([]string, len(s.Read))
+	for i, file := range s.Read {
+		names[i] = file.Name
+	}
+	return names
+}
+
+// read are the names of the files a run reads for one reason.
+func (s *FileSet) read(reason engine.FileReason) []string {
+	var names []string
+	for _, file := range s.Read {
+		if file.Reason == reason {
+			names = append(names, file.Name)
+		}
+	}
+	return names
+}
+
+// readsEveryFile says a run of the pipeline reads every matching file,
+// whatever the list of loaded files holds: a full pipeline and a full
+// refresh, which replace every row of the target, and a reread.
+func (in Input) readsEveryFile() bool { return in.replacesEveryRow() || in.readsAgain() }
+
+// Settling says a matching file is still within the settling time: it was
+// modified after the last moment that lets a run read it. One dated ahead of
+// the run's clock is.
+func (f *Files) Settling(file File) bool {
+	return !f.SettledBy.IsZero() && file.Modified.After(f.SettledBy)
+}
+
+// waits says a matching file is left for a later run as still settling,
+// whatever its group. One listed as it was loaded waits for nothing: it is a
+// loaded file, or its bytes say otherwise.
+func (f *Files) waits(file File) bool {
+	loaded, known := f.List[file.Name]
+	return f.Settling(file) && (!known || loaded.moved(file))
+}
+
+// FilesToHash are the matching files only their bytes decide: each is the
+// place in Source.Files.Matching of a file the list holds under a listing
+// that has moved. Whoever gathers the facts hashes them, and gives each its
+// SHA256. There is none where every matching file is read, and one still
+// settling waits: its bytes may not all be there.
+//
+// After the source moved no listing is trusted once, so it is every matching
+// file (ADR 0021): those the list does not hold too, which may be loaded
+// files under another name, and those still settling, for the move is then
+// recorded and no later run asks again.
+func (in Input) FilesToHash() []int {
+	files := in.Source.Files
+	if files == nil || files.Ageless() || in.readsEveryFile() {
+		return nil
+	}
+	var places []int
+	for i, file := range files.Matching {
+		loaded, known := files.List[file.Name]
+		if files.sourceMoved() || known && loaded.moved(file) && !files.Settling(file) {
+			places = append(places, i)
+		}
+	}
+	return places
+}
+
+// FileSet decides the file set from the listing and the list of loaded files
+// alone; nil for a pipeline with no listing. Decide gives the same one,
+// unless something else blocks or skips the pipeline first.
+func (in Input) FileSet() *FileSet {
+	files := in.Source.Files
+	if files == nil {
+		return nil
+	}
+	every, again := in.readsEveryFile(), in.groupsReadAgain()
+	set := &FileSet{Replaces: in.replacesEveryRow() || files.List == nil}
+	// What a loaded file still settling holds is not read: its rows would
+	// leave the target with the group, or with every row.
+	held := in.heldGroups(again)
+	if set.HeldTarget = in.holdsTarget(); set.HeldTarget {
+		// A run reads nothing, and the list stays as it is.
+		set.Replaces = false
+	}
+	if p := files.Parquet; p != nil {
+		set.Compared, set.ComparedBytes = p.Compared, p.Bytes
+	}
+	for _, file := range files.Matching {
+		if file.SHA256 != "" {
+			set.Hashed++
+			set.HashedBytes += file.Size
+		}
+		loaded, known := files.List[file.Name]
+		switch {
+		case set.HeldTarget || held[file.Group]:
+			set.hold(files, file)
+		case files.waits(file) || files.Settling(file) && (every || again[file.Group]):
+			// One that is as it was loaded waits for nothing where no run
+			// would read it: it is a loaded file, below.
+			set.Settling++
+		case every && loaded.Accepted:
+			// Its acceptance ends with the run, which loads it.
+			set.Read = append(set.Read, PlannedFile{File: file, Reason: engine.FileAccepted})
+		case in.readsAgain() && (known || files.List == nil && in.holdsRows()):
+			// With no list nothing says which files are new.
+			set.Read = append(set.Read, PlannedFile{File: file, Reason: engine.FileReread})
+		case every || !known:
+			// Under a full pipeline every file is read as a new one is: the
+			// list says nothing of what a run does.
+			set.Read = append(set.Read, PlannedFile{File: file, Reason: engine.FileNew})
+		case again[file.Group] && !loaded.changed(file):
+			// The group replaces its rows in the target, this file's too.
+			set.Read = append(set.Read, PlannedFile{File: file, Reason: againFor(loaded)})
+		case loaded.changed(file):
+			set.Read = append(set.Read, PlannedFile{File: file, Reason: engine.FileChanged})
+		case loaded.moved(file):
+			set.Loaded++
+			set.Relisted = append(set.Relisted, file)
+		default:
+			set.Loaded++
+		}
+	}
+	// A loaded file that no longer matches stays on the list while its group
+	// is held.
+	read := map[string]bool{}
+	for group := range again {
+		read[group] = !held[group]
+	}
+	set.leaveGroups(files, read)
+	return set
+}
+
+// hold counts a matching file of a group, or of a target, that is held: the
+// loaded file still settling that holds it, a loaded file that is as it was
+// loaded, or a new or changed file, which waits with them.
+func (s *FileSet) hold(files *Files, file File) {
+	loaded, known := files.List[file.Name]
+	switch {
+	case known && files.Settling(file):
+		s.Held = append(s.Held, file.Name)
+		s.Settling++
+	case known && !loaded.changed(file):
+		s.Loaded++
+		if loaded.moved(file) && !s.HeldTarget {
+			s.Relisted = append(s.Relisted, file)
+		}
+	default:
+		s.HeldBack++
+		s.Settling++
+	}
+}
+
+// holds says a matching file is a loaded file still settling: its bytes may
+// not all be there, and the rows it gave are in the target.
+func (f *Files) holds(file File) bool {
+	_, known := f.List[file.Name]
+	return known && f.Settling(file)
+}
+
+// heldGroups are the groups a group replace would read again and does not,
+// since a loaded file of each is still settling (the owner's ruling on entry
+// 1 of the calls of file sources spec #394): read now, the group would be
+// replaced without the rows that file gave. Its other files wait with it.
+func (in Input) heldGroups(again map[string]bool) map[string]bool {
+	held := map[string]bool{}
+	for _, file := range in.Source.Files.Matching {
+		if again[file.Group] && in.Source.Files.holds(file) {
+			held[file.Group] = true
+		}
+	}
+	return held
+}
+
+// holdsTarget says a run that replaces every row of the target reads nothing,
+// since a loaded file is still settling: the target would be without its
+// rows until a later run. A target that was dropped has no row to lose.
+func (in Input) holdsTarget() bool {
+	if !in.replacesEveryRow() || in.targetDropped() {
+		return false
+	}
+	return slices.ContainsFunc(in.Source.Files.Matching, in.Source.Files.holds)
+}
+
+// heldWarning is what plan and run say of the loaded files still settling
+// that hold a group or the target; nothing when there is none.
+func (s *FileSet) heldWarning(in Input) []engine.Warning {
+	if len(s.Held) == 0 {
+		return nil
+	}
+	files, gave, has := "1 loaded file of "+in.Pipeline+" is", "the file", "the file has"
+	if len(s.Held) > 1 {
+		files, gave, has = numtext.Count(len(s.Held), "loaded file")+" of "+in.Pipeline+" are", "the files", "the files have"
+	}
+	with := "it"
+	if len(s.Held) > 1 {
+		with = "them"
+	}
+	waits := ""
+	switch {
+	case s.HeldBack == 1:
+		waits = "1 other file waits with " + with + ", and "
+	case s.HeldBack > 1:
+		waits = numtext.Count(s.HeldBack, "other file") + " wait with " + with + ", and "
+	}
+	group := "its group"
+	if len(s.Held) > 1 {
+		group = "the group of each"
+	}
+	held := fmt.Sprintf("a run that read %s now would replace the group in %s without the rows %s gave, so the group is held and no file of it is read: %sa run reads the group",
+		group, in.Target.Name, gave, waits)
+	if s.HeldTarget {
+		held = fmt.Sprintf("a run now would replace every row of %s without the rows %s gave, so nothing is read: %sa run reads every matching file", in.Target.Name, gave, waits)
+	}
+	return []engine.Warning{{Code: engine.WarnHeldWhileSettling, Message: fmt.Sprintf(
+		"%s still settling: %s; %s once %s gone unmodified for the settling time", files, shown(s.Held), held, has)}}
+}
+
+// shownFiles is how many data files a message names before it counts the rest.
+const shownFiles = 10
+
+// shown are the names of data files as a message gives them.
+func shown(names []string) string {
+	named := strings.Join(names[:min(len(names), shownFiles)], ", ")
+	if more := len(names) - shownFiles; more > 0 {
+		named += " and " + numtext.Grouped(more) + " more"
+	}
+	return named
+}
+
+// files gives the decision made from the target its file set, where the
+// pipeline reads data files, and blocks for what the list of loaded files
+// shows: a loaded file that could not be hashed, a changed file under append
+// and a target with rows and no list. With an empty file set there is nothing
+// to read, and whatever the target is it stays. What blocks or skips every
+// run of the pipeline does so to this one too.
+func (in Input) files(d Decision) Decision {
+	set := in.FileSet()
+	if set == nil || d.Block != nil || d.Skip != nil {
+		return d
+	}
+	files, t := in.Source.Files, in.Target
+	renamed := in.renamed()
+	switch changed := set.read(engine.FileChanged); {
+	case files.Unhashed != "" && files.sourceMoved():
+		return blocked(engine.FailExtractFailed,
+			"a matching file of %s could not be read to see whether it is a loaded file, which every one is once after the source moved: %s", in.Pipeline, files.Unhashed)
+	case files.Unhashed != "":
+		return blocked(engine.FailExtractFailed,
+			"a loaded file of %s whose listing has moved could not be read to see whether it changed: %s", in.Pipeline, files.Unhashed)
+	case len(changed) > 0 && in.Strategy == project.StrategyAppend:
+		count, its := "1 loaded file", "its rows are"
+		if len(changed) > 1 {
+			count, its = numtext.Count(len(changed), "loaded file"), "their rows are"
+		}
+		return blocked(engine.BlockChangedFile,
+			"%s changed on the source %s since scoot loaded %s: %s; %s in the target and an append pipeline cannot take them back, so nothing is loaded: put back the bytes that were loaded, or run with --full-refresh to load %s again from the files that match now",
+			count, in.Source.Name, t.Name, shown(changed), its, t.Name)
+	case len(renamed) > 0:
+		return in.renamedFiles(renamed)
+	case len(changed) > 0 && in.Strategy == project.StrategyMerge:
+		// A merge reads a changed file again whole: its rows replace those of
+		// their keys (ADR 0022).
+	case in.Strategy == project.StrategyGroupReplace:
+		// A changed file is read again with its group, and with no list every
+		// matching file is new: either way each group is read whole.
+	case in.Strategy == project.StrategyAppend && files.List == nil && !in.readsEveryFile() && in.holdsRows():
+		return blocked(engine.BlockLoadedFilesMissing,
+			"%s has %s and no list of loaded files, so scoot cannot tell which data files they came from, and every matching file would load again: record those whose rows it holds with `scoot files accept %s --file NAME`, or run with --full-refresh to load it from the files that match now",
+			t.Name, held(t), in.Pipeline)
+	}
+	if len(set.Read) == 0 {
+		return Decision{ReadsNothing: true, Files: set, Warnings: slices.Concat(in.droppedTarget(), in.backslashed(), in.nameCase(), set.heldWarning(in), in.settingsChanged(set), in.settlesForNothing())}
+	}
+	d.Files = set
+	d.Warnings = append(d.Warnings, in.backslashed()...)
+	d.Warnings = append(d.Warnings, in.nameCase()...)
+	d.Warnings = append(d.Warnings, set.heldWarning(in)...)
+	d.Warnings = append(d.Warnings, in.droppedTarget()...)
+	d.Warnings = append(d.Warnings, in.settingsChanged(set)...)
+	d.Warnings = append(d.Warnings, in.settlesForNothing()...)
+	d.Warnings = append(d.Warnings, in.columnsLacked(d)...)
+	if changed := set.read(engine.FileChanged); len(changed) > 0 && in.Strategy == project.StrategyMerge && !in.Newest {
+		count, its := "1 changed file is", "its"
+		if len(changed) > 1 {
+			count, its = numtext.Count(len(changed), "changed file")+" are", "their"
+		}
+		d.Warnings = append(d.Warnings, engine.Warning{Code: engine.WarnChangedFileReadAgain, Message: fmt.Sprintf(
+			"%s read again whole: %s; the later read wins, so each of %s rows replaces the row %s holds of its key, a newer one too: declare a watermark and duplicate_keys: newest to keep the newest row of each key",
+			count, shown(changed), its, t.Name)})
+	}
+	d.Warnings = append(d.Warnings, in.listMissing(set)...)
+	d.Warnings = append(d.Warnings, set.goneWarning(in)...)
+	d.Warnings = append(d.Warnings, in.goneForGood(d)...)
+	if d.Action == engine.ActionReplaceGroups {
+		d.Warnings = append(d.Warnings, in.LoadedFilesEmpty(files.Empty)...)
+	}
+	if accepted := set.read(engine.FileAccepted); len(accepted) > 0 {
+		what := "reads every matching file"
+		if in.groupsReadAgain() != nil {
+			what = "reads a group of files again"
+		}
+		d.Warnings = append(d.Warnings, engine.Warning{Code: engine.WarnAcceptedFilesRead, Message: fmt.Sprintf(
+			"a run that "+what+" reads %s too, recorded as loaded by an operator without scoot loading it: %s; one that cannot be read fails the run with the target untouched, and after a success none is an accepted file any more",
+			numtext.Count(len(accepted), "accepted file"), shown(accepted))})
+	}
+	return d
+}
+
+// caseOnly are the names that fit but for their case, as a message gives
+// them.
+func (f *Files) caseOnly() string {
+	said := strings.Join(f.CaseOnlyNames, ", ")
+	if more := f.CaseOnly - len(f.CaseOnlyNames); more > 0 {
+		said += ", and " + numtext.Grouped(more) + " more"
+	}
+	return said
+}
+
+// backslashed is what plan and run say of a file pattern that holds a
+// backslash where files would fit it with each backslash read as /; nothing
+// when none would, so that a name that truly holds a backslash draws no
+// warning. A folder is written with / on every machine, and a pattern
+// written as a Windows path matches nothing with no other word of why.
+func (in Input) backslashed() []engine.Warning {
+	files := in.Source.Files
+	if files == nil || files.WithSlashes == 0 {
+		return nil
+	}
+	return []engine.Warning{{Code: engine.WarnFilePatternBackslash, Message: fmt.Sprintf(
+		"the file pattern %s of %s holds a backslash, and %s on the source %s would fit it with each backslash read as /: a folder is written with / on every machine, so write %s",
+		files.Pattern, in.Pipeline, numtext.Count(files.WithSlashes, "file"), in.Source.Name, strings.ReplaceAll(files.Pattern, `\`, "/"))}}
+}
+
+// nameCase is what plan and run say of listed names that fit the file pattern
+// only when case is ignored (the owner's ruling on entry 5 of the calls of
+// file sources spec #394); nothing when there is none. A name's case counts,
+// so none of them is read, and without this nothing would say so.
+func (in Input) nameCase() []engine.Warning {
+	files := in.Source.Files
+	if files == nil || files.CaseOnly == 0 {
+		return nil
+	}
+	names, are, rename := "1 name listed on the source "+in.Source.Name+" fits", "is", "rename the file, or write the pattern as it is named"
+	if files.CaseOnly > 1 {
+		names = numtext.Count(files.CaseOnly, "name") + " listed on the source " + in.Source.Name + " fit"
+		are, rename = "are", "rename the files, or write the pattern as they are named"
+	}
+	return []engine.Warning{{Code: engine.WarnFileNameCase, Message: fmt.Sprintf(
+		"%s %s only when case is ignored, and %s not read: %s; a name's case counts: %s", names, files.Pattern, are, files.caseOnly(), rename)}}
+}
+
+// settlesForNothing is what plan and run say of a settling time on an s3
+// source (file sources spec #394, section 5). A bucket lists an object only
+// once its upload is whole, so no listed object is half written, and the
+// wait a settling time asks for keeps nothing out but finished files.
+func (in Input) settlesForNothing() []engine.Warning {
+	if in.Source.Type != project.SourceS3 || in.Source.Files.SettledBy.IsZero() {
+		return nil
+	}
+	return []engine.Warning{{Code: engine.WarnSettledForNoEffect, Message: fmt.Sprintf(
+		"on the s3 source %s, settled_for only delays the load: an object a bucket lists is finished, so %s waits for nothing a file could still become; remove settled_for from the pipeline to load each file on the first run that lists it",
+		in.Source.Name, in.Pipeline)}}
+}
+
+// ambiguousName names the first data file whose name can be read in more than
+// one way, and two of its readings.
+func ambiguousName(source string, files Files) Decision {
+	reading := func(texts []string) string {
+		parts := make([]string, len(files.Parts))
+		for i, name := range files.Parts {
+			parts[i] = fmt.Sprintf("%s %q", name, texts[i])
+		}
+		return strings.Join(parts, " and ")
+	}
+	others := ""
+	switch more := files.Ambiguous - 1; {
+	case more == 1:
+		others = ", as does 1 other data file"
+	case more > 1:
+		others = ", as do " + numtext.Count(more, "other data file")
+	}
+	return blocked(engine.BlockAmbiguousFileName,
+		"the data file %s on the source %s fits %s in more than one way%s: %s, or %s; scoot picks neither: write a pattern that reads the name one way, or put a value in a folder's name",
+		files.Unclear.Name, source, files.Pattern, others, reading(files.Unclear.One), reading(files.Unclear.Other))
+}
+
+// NameProblems are what a run of a pipeline that reads data files fails on
+// for the names of its matching files alone, in the words of the block.
+func NameProblems(source string, files Files) []string {
+	var out []string
+	if files.Unclear != nil {
+		out = append(out, ambiguousName(source, files).Block.Message)
+	}
+	if files.Misnamed > 0 {
+		out = append(out, invalidNamePart(source, files).Block.Message)
+	}
+	return out
+}
+
+// invalidNamePart names the first data files whose name parts do not fit their
+// types, each with the text, and counts the others. Every matching file is
+// held to it, a loaded file too: a file is never lost in silence for its name.
+func invalidNamePart(source string, files Files) Decision {
+	names, correct, leave := "the name of 1 matching file on the source "+source+" does not fit", "the name", "the file"
+	if files.Misnamed > 1 {
+		names = fmt.Sprintf("the names of %s on the source %s do not fit", numtext.Count(files.Misnamed, "matching file"), source)
+		correct, leave = "the names", "the files"
+	}
+	var shown []string
+	named, last := 0, ""
+	for _, m := range files.NameMisfits {
+		if m.File != last {
+			named, last = named+1, m.File
+		}
+		shown = append(shown, fmt.Sprintf("%s, %s %q %s", m.File, m.Part, m.Text, m.Reason))
+	}
+	if more := files.Misnamed - named; more > 0 {
+		shown = append(shown, "and "+numtext.Grouped(more)+" more")
+	}
+	return blocked(engine.BlockInvalidNamePart,
+		"%s the types declared for the name parts of %s, so nothing is read: %s; correct %s or the entry of the name part under columns, or leave %s out with except",
+		names, files.Pattern, strings.Join(shown, "; "), correct, leave)
+}
+
+// MaxFileName is the longest name of a data file the list of loaded files
+// holds, in UTF-16 code units: the width of its column.
+const MaxFileName = 450
+
+// unlistable are the matching files whose names the list of loaded files
+// cannot hold as they are, each with why, in the order of the names. A run
+// that read one would fail at its commit, with every file of the set read
+// and loaded for nothing, or would record it under another name and read it
+// on every run.
+func (f *Files) unlistable() []string {
+	var out []string
+	for _, file := range f.Matching {
+		name := file.Name
+		switch units := len(utf16.Encode([]rune(name))); {
+		case !utf8.ValidString(name):
+			out = append(out, strconv.Quote(name)+" is not valid UTF-8, and SQL Server would keep it under another name")
+		case units > MaxFileName:
+			out = append(out, fmt.Sprintf("%q is %s characters long, and the list holds a name of %d at most", name, numtext.Grouped(units), MaxFileName))
+		case strings.HasSuffix(name, " "):
+			out = append(out, strconv.Quote(name)+" ends in a space, and SQL Server does not tell it from the name without one")
+		}
+	}
+	return out
+}
+
+// invalidFileName blocks a pipeline one of whose matching files has a name
+// the list of loaded files cannot hold.
+func invalidFileName(source string, files Files) Decision {
+	refused := files.unlistable()
+	names, rename := "the name of 1 matching file", "rename the file, or leave it out with except"
+	if len(refused) > 1 {
+		names, rename = "the names of "+numtext.Count(len(refused), "matching file"), "rename the files, or leave them out with except"
+	}
+	said := refused[:min(len(refused), shownFiles)]
+	more := ""
+	if n := len(refused) - len(said); n > 0 {
+		more = "; and " + numtext.Grouped(n) + " more"
+	}
+	return blocked(engine.BlockInvalidFileName, "%s on the source %s cannot be kept in the list of loaded files, so nothing is read: %s%s; %s",
+		names, source, strings.Join(said, "; "), more, rename)
+}
+
+// noMatchingFile says how many names were listed under what, and which of
+// them fit the pattern and were passed over all the same.
+func noMatchingFile(source string, files Files) Decision {
+	under := "its root"
+	if files.Under != "" {
+		under = files.Under
+	}
+	var listed string
+	switch files.Listed {
+	case 0:
+		listed = "no name was listed under " + under
+	case 1:
+		listed = "1 name was listed under " + under + ", and it does not match"
+	default:
+		listed = fmt.Sprintf("%s were listed under %s, and none matches", numtext.Count(files.Listed, "name"), under)
+	}
+	fit := func(n int) string {
+		if n == 1 {
+			return "1 that fits is"
+		}
+		return numtext.Grouped(n) + " that fit are"
+	}
+	if files.Hidden > 0 {
+		listed += "; " + fit(files.Hidden) + " hidden: no wildcard or name part matches a name or folder that starts with . or ~$"
+	}
+	if files.LeftOut > 0 {
+		listed += "; " + fit(files.LeftOut) + " left out by except"
+	}
+	if n := files.CaseOnly; n > 0 {
+		fits := "1 name fits"
+		if n > 1 {
+			fits = numtext.Count(n, "name") + " fit"
+		}
+		listed += "; " + fits + " only when case is ignored: " + files.caseOnly()
+	}
+	return blocked(engine.BlockNoMatchingFile, "no data file matches %s on the source %s: %s", files.Pattern, source, listed)
+}
+
 // takeFromTarget makes each column of the definition that was taken from the
 // target what it is there, unless a rename that is new names it otherwise.
 func takeFromTarget(in Input, def definition.Definition) {
@@ -286,21 +1049,8 @@ func decide(in Input) Decision {
 	}
 	// The source first: without its columns there is no definition.
 	src := in.Source
-	switch {
-	case src.Type == project.SourceSSAS && strings.HasSuffix(src.Unreachable, "."):
-		// A message in whole sentences ends in advice of its own.
-		return blocked(engine.BlockSourceUnreachable, "the source %s could not be connected to: %s", src.Name, src.Unreachable)
-	case src.Unreachable != "":
-		return blocked(engine.BlockSourceUnreachable,
-			"the source %s could not be connected to: %s; check its connection values and that it is up", src.Name, src.Unreachable)
-	case src.MetadataError != "":
-		return blocked(engine.BlockSourceMetadataFailed,
-			"the columns of %s could not be read from the source %s: %s", src.Object, src.Name, src.MetadataError)
-	case src.InvalidChunkValues != "":
-		return blocked(engine.BlockInvalidChunkValues,
-			"the chunk values of %s could not be taken from its values statement on the source %s: %s", src.Object, src.Name, src.InvalidChunkValues)
-	case src.Unwrappable != "":
-		return blocked(engine.BlockInvalidWatermark, "the watermark of %s cannot be used with %s: %s", in.Pipeline, src.Object, src.Unwrappable)
+	if d := unread(in); d.Block != nil {
+		return d
 	}
 	if src.Type == project.SourceSSAS {
 		// The server's names are met here alone: from here on a column has
@@ -313,6 +1063,16 @@ func decide(in Input) Decision {
 		for i, name := range names {
 			src.Columns[i].Name = name
 		}
+	}
+	if d := unclearFiles(in); d.Block != nil {
+		// Why nothing matches, where a slash was meant.
+		d.Warnings = append(d.Warnings, in.backslashed()...)
+		return d
+	}
+	if d, stop := in.parquet(); stop {
+		d.reread(in)
+		d.sweep(in)
+		return d
 	}
 	if d := noColumn(in); d.Block != nil {
 		return d
@@ -330,12 +1090,19 @@ func decide(in Input) Decision {
 	case project.SourceSSAS:
 		// A statement's columns are what its schema block declares.
 		derive = definition.FromSSASStatement
+	case project.SourceLocal, project.SourceSFTP, project.SourceFTP, project.SourceS3:
+		// A data file's columns are what the pipeline declares, and a
+		// Parquet file's what the file states.
+		derive = definition.FromFileColumns
+		if src.readsParquet() {
+			derive = src.fromParquetColumns
+		}
 	default:
 		panic(&project.UnnamedKindError{Switch: "the derivation of the target definition", Kind: kind})
 	}
 	def, err := derive(src.Columns)
 	if err != nil {
-		return blocked(engine.BlockRefusedType, "%s has %v", src.Object, err)
+		return in.refusedType(err)
 	}
 	takeFromTarget(in, def)
 	// A SQL Server query's code-page strings cannot be cast on the source.
@@ -361,6 +1128,9 @@ func decide(in Input) Decision {
 			strings.Join(missing.Columns, ", "), src.Object)
 	case err != nil:
 		return blocked(engine.BlockOverrideColumnMissing, "the pipeline's columns cannot be applied to the extract of %s: %v", src.Object, err)
+	}
+	if d := in.untyped(def); d.Block != nil {
+		return d
 	}
 	// The one refusal an override lifts, so it is asked after them.
 	if err := def.CheckWidth(); err != nil {
@@ -389,8 +1159,12 @@ func decide(in Input) Decision {
 		}
 	}
 	if d.Block == nil {
-		d = decideTarget(in, def, key)
-		d.startAt(in, watermark)
+		d = in.files(decideTarget(in, def, key))
+		if src.readsFiles() {
+			d.agedBy(watermark)
+		} else {
+			d.startAt(in, watermark)
+		}
 		d.reread(in)
 		d.sweep(in)
 		d.ClusteredIndex = key

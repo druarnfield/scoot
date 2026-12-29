@@ -184,6 +184,14 @@ func (d Definition) Checks(page *CodePage) []Check {
 		if !c.Nullable {
 			check(CheckNull, "", d.null(c), "", false)
 		}
+		if c.parquetNanos() {
+			// Staged in nanoseconds, and its column holds units of 100: a
+			// finer value is cut by the bulk encoder, as every read of
+			// scoot's cuts a fraction. It has no test: every moment a count
+			// of nanoseconds holds is inside the column's range, and the
+			// encoder refuses a time past the day's end by itself.
+			continue
+		}
 		t := readType(c.Type)
 		switch t.name {
 		case "nchar", "nvarchar":

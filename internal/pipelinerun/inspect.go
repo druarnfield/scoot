@@ -82,6 +82,9 @@ type Subject struct {
 	// ColumnsOnly says no row will be read. The source query is then closed
 	// once its columns are read, and there is no Extract.
 	ColumnsOnly bool
+	// Now is the clock a settling time is counted back from: that of the
+	// machine the run is on, taken once for the whole run.
+	Now time.Time
 	// Progress is told how the extract goes, from when the source query is
 	// opened.
 	Progress extract.Progress
@@ -105,13 +108,32 @@ type Facts struct {
 	// AlsoRead has Extract read ranges of that column as well, once StartAt
 	// was called; nil when Extract is.
 	AlsoRead func([]source.Range) error
+	// ReadFiles has Extract read only the data files named, of those the
+	// listing matched; nil unless the pipeline reads data files, and when
+	// Extract is.
+	ReadFiles func(names []string) error
+	// FilesRead are the data files Extract read, each with its hash and its
+	// rows, once it has returned without an error; nil when ReadFiles is.
+	FilesRead func() []extract.HashedFile
+	// MarkFiles has Extract add a column of that name to the staged extract,
+	// the place of each row's data file among FilesRead; nil when ReadFiles
+	// is.
+	MarkFiles func(column string) error
+	// Address is where the data files are; nil when there was no listing.
+	Address *extract.Address
 	// query is the source query, once its columns are read.
 	query *extract.SourceQuery
+	// listed is the source query of a pipeline that reads data files, kept
+	// open under ColumnsOnly until the loaded files whose listing moved are
+	// hashed.
+	listed *extract.SourceQuery
 }
 
 // read is what a pipeline reads, as a message names it.
 func read(p *project.Pipeline) string {
 	switch file := p.File; {
+	case p.ReadsFiles():
+		return "the data files " + file.Files
 	case file.QueryFile != "":
 		return "the query file " + path.Join(project.QueriesDir, file.QueryFile)
 	case p.ReadsQuery():
@@ -127,14 +149,15 @@ func read(p *project.Pipeline) string {
 // database, schema and table exist, the target's record in the state
 // schema, and a managed target's live columns and row count. It writes
 // nothing and reads no source row, but for those of an SSAS pipeline's
-// values statement, which it runs to its end. Plan and Run both decide from
+// values statement, which it runs to its end, and, for a plan, the first rows
+// of the data files findEmpty looks into. Plan and Run both decide from
 // what it returns. The error is of the environment: what could
 // not be read from the instance or the state schema.
 func Inspect(ctx context.Context, s Subject) (Facts, error) {
 	file := s.Pipeline.File
 	facts := Facts{Input: plan.Input{
 		Pipeline: s.Pipeline.Name, Strategy: file.Strategy, ClusteredIndex: file.ClusteredIndex,
-		Overrides: overrides(file), Rename: file.Rename, CreateSchemas: s.CreateSchemas,
+		Overrides: overrides(s.Pipeline), Rename: file.Rename, CreateSchemas: s.CreateSchemas,
 		Protected: file.Protected, FullRefresh: s.FullRefresh, Reread: s.Reread, RereadFrom: s.RereadFrom,
 		Sweep: s.Sweep, Newest: file.Strategy == project.StrategyMerge && file.DuplicateKeys == project.DuplicatesNewest,
 		Source: plan.Source{
@@ -162,6 +185,9 @@ func Inspect(ctx context.Context, s Subject) (Facts, error) {
 	if s.Connection != nil {
 		facts.readSource(ctx, s)
 	}
+	if listed := facts.listed; listed != nil {
+		defer listed.Close()
+	}
 
 	metadata := state.WithMetadataWait(s.Environment, s.LockWait)
 	there, err := mssql.ReadTarget(ctx, metadata, s.Target.Database, s.Target.Schema, s.Target.Name)
@@ -183,11 +209,28 @@ func Inspect(ctx context.Context, s Subject) (Facts, error) {
 			// guard on a changed strategy, grouping columns or key reads.
 			t := &facts.Input.Target
 			t.Managed, t.Strategy, t.GroupBy, t.Key = true, recorded.Strategy, recorded.GroupBy, recorded.Key
-			// Read whatever the pipeline declares: damage stops one that has
-			// no watermark too.
-			if t.Watermark, t.LoadStateDamage, err = state.ReadLoadState(ctx, records, s.Project, s.Target.Key()); err != nil {
+		}
+		// Read whatever the pipeline declares: damage stops one that has no
+		// watermark too. A file can be accepted before anything is loaded, so
+		// a pipeline that reads data files may have a list and no target.
+		if recorded != nil || s.Pipeline.ReadsFiles() {
+			t := &facts.Input.Target
+			loaded, err := state.ReadAllLoadState(ctx, records, s.Project, s.Target.Key())
+			if err != nil {
 				return Facts{}, err
 			}
+			if t.LoadStateDamage = loaded.Damage; loaded.Watermark != nil {
+				t.Watermark = &loaded.Watermark.Watermark
+			}
+			if err := facts.readLoadedFiles(ctx, records, s, loaded.Files); err != nil {
+				return Facts{}, err
+			}
+		}
+	}
+	facts.compareFiles(ctx)
+	if facts.listed != nil {
+		if err := facts.findEmpty(ctx, s.Pipeline); err != nil {
+			return Facts{}, err
 		}
 	}
 	if facts.Input.Target.TableExists && facts.Input.Target.Managed {
@@ -202,12 +245,31 @@ func Inspect(ctx context.Context, s Subject) (Facts, error) {
 }
 
 // overrides are a pipeline's column overrides, in name order: each with the
-// type, the nullability or both that its entry gives.
-func overrides(file project.PipelineFile) []definition.Override {
+// type, the nullability or both that its entry gives. A pipeline that reads
+// data files has none: its columns are its whole table, and the source query
+// is given them. Unless the files are Parquet, whose types are their own:
+// what an entry of a column of the data declares there is an override of its
+// file's. A file column's entry never is one.
+func overrides(p *project.Pipeline) []definition.Override {
+	file := p.File
+	names := slices.Collect(maps.Keys(file.Columns))
+	if p.ReadsFiles() {
+		if file.Format != project.FormatParquet {
+			return nil
+		}
+		names = nil
+		for _, c := range p.FileColumns() {
+			names = append(names, c.Name)
+		}
+	}
+	slices.Sort(names)
 	var out []definition.Override
-	for _, name := range slices.Sorted(maps.Keys(file.Columns)) {
+	for _, name := range names {
 		entry := file.Columns[name]
 		o := definition.Override{Column: name}
+		if entry == nil || !entry.Has("type") && !entry.Has("nullable") {
+			continue // a Parquet column listed under its file's type
+		}
 		if entry.Has("type") {
 			o.Type = entry.Type
 		}
@@ -265,11 +327,116 @@ func (f *Facts) readSource(ctx context.Context, s Subject) {
 		return
 	}
 	f.query, f.Input.Source.Columns = query, query.Columns()
-	if s.ColumnsOnly {
+	if listing := query.Files(); listing != nil {
+		f.Input.Source.Files, f.Address = filesOf(s.Pipeline, listing), &listing.Address
+		if settled := s.Pipeline.SettledFor(); settled > 0 {
+			f.Input.Source.Files.SettledBy = s.Now.Add(-settled)
+		}
+	}
+	switch {
+	case s.ColumnsOnly && f.Input.Source.Files != nil:
+		// Inspect closes it, once it has hashed what it must.
+		f.listed = query
+		return
+	case s.ColumnsOnly:
 		query.Close()
 		return
 	}
 	f.Extract, f.StartAt, f.AlsoRead = query.Extract, query.StartAt, query.AlsoRead
+	if f.Input.Source.Files != nil {
+		f.ReadFiles, f.FilesRead, f.MarkFiles = query.ReadFiles, query.FilesRead, query.MarkFiles
+	}
+}
+
+// readLoadedFiles reads the target's list of loaded files, where the pipeline
+// reads data files and the target has one, and then the bytes of each
+// matching file the list holds under a listing that has moved: only its hash
+// says whether it changed (file sources spec #394, section 16, step 2). No
+// row of a data file is read. A file that cannot be hashed is a fact.
+// recorded is the record beside the list, nil when the target has none: where
+// the source is not the one it names, every matching file is hashed.
+func (f *Facts) readLoadedFiles(ctx context.Context, records mssql.Executor, s Subject, recorded *state.FilesSource) error {
+	files := f.Input.Source.Files
+	if files == nil || recorded == nil {
+		return nil
+	}
+	files.Recorded, files.Now = (*plan.FilesSource)(recorded), plan.FilesSource(*FilesSource(*f.Address, s.Pipeline))
+	list, err := state.ReadLoadedFiles(ctx, records, s.Project, s.Target.Key())
+	if err != nil {
+		return err
+	}
+	files.List = make(map[string]plan.LoadedFile, len(list))
+	for _, file := range list {
+		files.List[file.Name] = plan.LoadedFile{Size: file.Size, Modified: file.Modified, ETag: file.ETag, SHA256: file.SHA256, Rows: file.Rows, Accepted: file.Accepted}
+	}
+	for _, place := range f.Input.FilesToHash() {
+		file := &files.Matching[place]
+		hashed, err := f.query.HashFile(ctx, file.Name)
+		if err != nil && files.Settling(*file) && ctx.Err() == nil {
+			continue // it is being written, and waits as any file still settling does
+		}
+		if err != nil {
+			files.Unhashed = err.Error()
+			break
+		}
+		// The listing the bytes were read under is the one to record.
+		file.Size, file.Modified, file.ETag, file.SHA256 = hashed.Size, hashed.Modified, hashed.ETag, hashed.SHA256
+	}
+	return f.groupFiles(ctx, s)
+}
+
+// compareFiles reads the footers of a Parquet file set and compares them,
+// where the pipeline's columns are known only from its files (file sources
+// spec #394, section 9): the file set is the one the listing and the list of
+// loaded files decide. No row of a data file is read. What the footers say
+// is a fact, and so is one that cannot be read.
+func (f *Facts) compareFiles(ctx context.Context) {
+	files := f.Input.Source.Files
+	if files == nil || f.query == nil || !f.query.ComparesFiles() {
+		return
+	}
+	files.Parquet = &plan.ParquetFiles{}
+	if files.Ageless() || files.Unclear != nil || files.Misnamed > 0 || files.Unhashed != "" {
+		return // the decision stops at each, before it asks for a column
+	}
+	names := f.Input.FileSet().Names()
+	if len(names) == 0 {
+		files.Parquet.NoFile = true
+		return
+	}
+	compared, err := f.query.CompareFiles(ctx, names)
+	if err != nil {
+		files.Parquet.Unread = err.Error()
+		return
+	}
+	files.Parquet.Compared, files.Parquet.Bytes = compared.Files, compared.Bytes
+	if d := compared.Differ; d != nil {
+		files.Parquet.Differ = &plan.FilesDiffer{Column: d.Column, One: d.One, OneType: d.OneType, Other: d.Other, OtherType: d.OtherType}
+		return
+	}
+	f.Input.Source.Columns = f.query.Columns()
+}
+
+// filesOf is a pipeline's listing as a decision is made from it.
+func filesOf(p *project.Pipeline, found *extract.Listing) *plan.Files {
+	files := &plan.Files{
+		Pattern: p.File.Files, Parts: found.Parts, From: len(p.FromColumns()), NoFilesOK: p.File.NoFiles == project.NoFilesOK, Under: found.Under, Format: p.File.Format,
+		Listed: found.Listed, Matched: found.Matched, Hidden: found.Hidden, LeftOut: found.LeftOut, Ambiguous: found.Ambiguous,
+		AgeUnknown: found.AgeUnknown, CaseOnly: found.CaseOnly, CaseOnlyNames: found.CaseOnlyNames, WithSlashes: found.WithSlashes,
+	}
+	for _, file := range found.FileSet {
+		files.Matching = append(files.Matching, plan.File{
+			Name: file.Name, NameParts: file.NameParts, Size: file.Size, Modified: file.Modified, ETag: file.ETag,
+		})
+	}
+	files.Misnamed = found.Misnamed
+	for _, m := range found.NameMisfits {
+		files.NameMisfits = append(files.NameMisfits, plan.NameMisfit(m))
+	}
+	if u := found.Unclear; u != nil {
+		files.Unclear = &plan.UnclearFile{Name: u.Name, One: u.One, Other: u.Other}
+	}
+	return files
 }
 
 // takeColumns gives an MDX extract with no row the columns it lacks, which no
@@ -325,12 +492,31 @@ func (f *Facts) takeColumns() {
 // queryOf is the pipeline's source query, with everything of the pipeline a
 // source may read it by.
 func queryOf(p *project.Pipeline) extract.Query {
+	if p.ReadsFiles() {
+		files := &extract.Files{
+			Pattern: p.File.Files, Except: p.File.Except, Format: p.File.Format,
+			CSV: extract.CSVKeys(p.CSVKeys()), Block: p.FileBlock(),
+		}
+		for _, c := range p.FileColumns() {
+			files.Columns = append(files.Columns, extract.FileColumn{
+				Name: c.Name, Type: c.Type, Nullable: c.Nullable, Keys: c.Keys,
+				Header: c.Header, Position: c.Position, Optional: c.Optional,
+			})
+		}
+		for _, c := range p.NamePartColumns() {
+			files.NameParts = append(files.NameParts, extract.NamePartColumn(c))
+		}
+		for _, c := range p.FromColumns() {
+			files.From = append(files.From, extract.FromColumn(c))
+		}
+		return extract.Query{Files: files}
+	}
 	q := extract.Query{
 		Object: p.File.Table, Statement: p.SQL, Language: p.Language,
 		// On every run, the first included: a query that cannot be told where to
 		// start is refused at once and not on the second run.
 		Startable: p.ReadsQuery() && p.File.Watermark != "",
-		Rename:    p.File.Rename, Overrides: overrides(p.File),
+		Rename:    p.File.Rename, Overrides: overrides(p),
 	}
 	if chunks := p.File.Chunks; chunks != nil {
 		q.Chunks = &extract.Chunks{Type: chunks.Type, Values: chunks.Values, Statement: p.ValuesStatement}

@@ -2,6 +2,8 @@ package project
 
 import (
 	"fmt"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -237,6 +239,21 @@ func (s *Source) EnvVars() []string {
 		ref(&r, s.SSAS.Database)
 		ref(&r, s.SSAS.User)
 		ref(&r, s.SSAS.Password)
+	case SourceLocal:
+		ref(&r, s.Local.Root)
+	case SourceSFTP:
+		ref(&r, s.SFTP.Host)
+		ref(&r, s.SFTP.Port)
+		ref(&r, s.SFTP.User)
+		ref(&r, s.SFTP.Root)
+		ref(&r, s.SFTP.Password)
+		ref(&r, s.SFTP.PrivateKey)
+		ref(&r, s.SFTP.PrivateKeyPassphrase)
+		ref(&r, s.SFTP.KnownHosts)
+	case SourceFTP:
+		s.FTP.refs(&r)
+	case SourceS3:
+		s.S3.refs(&r)
 	case "":
 		// It could not be read, which is reported.
 	default:
@@ -257,6 +274,14 @@ func (s *Source) ResolveProblems(lookup Lookup) []engine.Problem {
 		_, problems = s.Oracle.ResolveAt(s.Path, lookup)
 	case SourceSSAS:
 		_, problems = s.SSAS.ResolveAt(s.Path, lookup)
+	case SourceLocal:
+		_, problems = s.Local.ResolveAt(s.Path, lookup)
+	case SourceSFTP:
+		_, problems = s.SFTP.ResolveAt(s.Path, lookup)
+	case SourceFTP:
+		_, problems = s.FTP.ResolveAt(s.Path, lookup)
+	case SourceS3:
+		_, problems = s.S3.ResolveAt(s.Path, lookup)
 	case "":
 		// It could not be read, which is reported.
 	default:
@@ -386,6 +411,75 @@ func (s *SSASSource) ResolveAt(path string, lookup Lookup) (ResolvedSSASSource, 
 	}
 	return out, r.problems
 }
+
+// ResolvedLocalSource is a local file source with its root read.
+type ResolvedLocalSource struct {
+	// Root is an absolute path.
+	Root string
+}
+
+// ResolveAt reads the source's values. The problems are reported against
+// the source file at path.
+func (s *LocalSource) ResolveAt(path string, lookup Lookup) (ResolvedLocalSource, []engine.Problem) {
+	r := &resolver{lookup: lookup, path: path}
+	out := ResolvedLocalSource{Root: resolve(r, "root", s.Root, "")}
+	if s.Root.IsRef() && !absolute(out.Root) {
+		r.add(s.Root.Pos, fmt.Sprintf("root: the variable %s does not hold an absolute path", s.Root.Env))
+	}
+	return out, r.problems
+}
+
+// DefaultSFTPPort is the port of an sftp source that gives none.
+const DefaultSFTPPort = 22
+
+// ResolvedSFTPSource is an sftp source with every value read and the port's
+// default filled in.
+type ResolvedSFTPSource struct {
+	Host string
+	Port int
+	User string
+	Root string
+	// Exactly one of Password and PrivateKey is set. PrivateKey is the key's
+	// text.
+	Password             string
+	PrivateKey           string
+	PrivateKeyPassphrase string
+	// Exactly one of the three is set: HostKeys, each a public key as
+	// ssh-keyscan prints it; KnownHosts, a path; or TrustHostKey.
+	HostKeys     []string
+	KnownHosts   string
+	TrustHostKey bool
+}
+
+// ResolveAt reads the source's values. The problems are reported against
+// the source file at path.
+func (s *SFTPSource) ResolveAt(path string, lookup Lookup) (ResolvedSFTPSource, []engine.Problem) {
+	r := &resolver{lookup: lookup, path: path}
+	out := ResolvedSFTPSource{
+		Host:                 resolve(r, "host", s.Host, ""),
+		Port:                 resolve(r, "port", s.Port, DefaultSFTPPort),
+		User:                 resolve(r, "user", s.User, ""),
+		Root:                 resolve(r, "root", s.Root, ""),
+		Password:             resolve(r, "password", s.Password, ""),
+		PrivateKey:           resolve(r, "private_key", s.PrivateKey, ""),
+		PrivateKeyPassphrase: resolve(r, "private_key_passphrase", s.PrivateKeyPassphrase, ""),
+		HostKeys:             []string(s.HostKey),
+		KnownHosts:           resolve(r, "known_hosts", s.KnownHosts, ""),
+		TrustHostKey:         s.TrustHostKey,
+	}
+	return out, r.problems
+}
+
+// absolute reports whether a root is an absolute path: one of the machine
+// scoot runs on, or one that starts with a slash, so that a project written
+// for a Linux container is valid on the Windows machine it is edited on.
+func absolute(root string) bool {
+	return filepath.IsAbs(root) || strings.HasPrefix(root, "/") || windowsAbsolute.MatchString(root)
+}
+
+// windowsAbsolute is a path from a drive's top, or a share by its UNC name,
+// which is valid on the Linux machine a Windows project is edited on.
+var windowsAbsolute = regexp.MustCompile(`^([A-Za-z]:[\\/]|\\\\[^\\]+\\[^\\]+)`)
 
 // OwnTimeLimit is the time limit the pipeline sets for one statement, its
 // time_limit_minutes, or zero when it sets none and its source's applies.

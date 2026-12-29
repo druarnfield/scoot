@@ -24,6 +24,14 @@ import (
 // scoot no longer recognises it. A mark is a text of scoot's own, which
 // scoot put into the error and reads back out of what DuckDB wraps it in.
 var matchedByText = map[string]string{
+	// Held by tests that need no server: each runs against one in its own
+	// process.
+	"sftpsource/sftpsource.go: \"unable to authenticate\"": "TestALoginTheSSHLibrarySaysWasRefusedIsRecognisedByItsText (internal/sftpsource/library_text_test.go)",
+	"s3source/s3source.go: \"checksum did not match\"":     "TestTheSDKsChecksumFailureIsRecognisedByItsText (internal/s3source/library_text_test.go)",
+	"s3source/s3source.go: \"TLS handshake timeout\"":      "TestTheHTTPClientsHandshakeTimeoutIsRecognisedByItsText (internal/s3source/library_text_test.go)",
+	// DuckDB's refusal of a Parquet file with a BSON column, which has no
+	// code: the test writes such a file and has DuckDB read its footer.
+	"fileread/parquet.go: \"Unsupported converted type (20)\"": "TestAFileWithABSONColumnFailsByName (internal/fileread/parquet_test.go)",
 	// The SQL Server driver gives a refused certificate and a refused TLS
 	// handshake no type, and ADR 0018 says so. The tests need a SQL Server
 	// with the test certificates.

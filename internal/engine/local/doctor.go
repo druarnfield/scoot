@@ -473,13 +473,38 @@ func (d *doctor) sources() {
 		if len(project.MissingEnvVars(d.lookup, src.EnvVars())) > 0 {
 			continue
 		}
-		note, err := extract.Check(d.ctx, d.db, src, d.lookup)
+		found, err := extract.Check(d.ctx, d.db, src, d.lookup)
 		if err != nil {
 			d.check(engine.CheckSourceConnects, src.Name, false, "%v", err)
 			continue
 		}
-		d.check(engine.CheckSourceConnects, src.Name, true, "%s", noted("connected and answered a query", note))
+		d.check(engine.CheckSourceConnects, src.Name, true, "%s", noted(extract.Reached(src), found.Note))
+		d.settledFor(src.Name, found.AgeUnknown)
 	}
+}
+
+// settledFor warns of the pipelines that declare a settling time on a source
+// whose listing does not say how old a file is, for the reason given: each of
+// their runs is blocked.
+func (d *doctor) settledFor(source, unknown string) {
+	if unknown == "" {
+		return
+	}
+	var declare []string
+	for _, pipeline := range d.project.Pipelines {
+		if pipeline.File.Source == source && pipeline.SettledFor() > 0 {
+			declare = append(declare, pipeline.Name)
+		}
+	}
+	if len(declare) == 0 {
+		return
+	}
+	slices.Sort(declare)
+	what := "the pipeline " + declare[0] + " declares settled_for on this source and cannot run"
+	if len(declare) > 1 {
+		what = "the pipelines " + strings.Join(declare, ", ") + " declare settled_for on this source and cannot run"
+	}
+	d.warn(engine.DoctorSettledForWithoutMLSD, source, nil, "%s: %s, so the age of a data file cannot be told (settling_time_unknown)", what, unknown)
 }
 
 // noted is a message with which setting is in force, where the connection is

@@ -42,6 +42,14 @@ func Connect(ctx context.Context, db *duck.DB, src *project.Source, lookup proje
 		to, err = connectSQLServer(ctx, db, src, lookup)
 	case project.SourceSSAS:
 		to, err = connectSSAS(ctx, db, src, lookup, o)
+	case project.SourceLocal:
+		to, err = connectLocal(ctx, db, src, lookup)
+	case project.SourceSFTP:
+		to, err = connectSFTP(ctx, db, src, lookup)
+	case project.SourceFTP:
+		to, err = connectFTP(ctx, db, src, lookup)
+	case project.SourceS3:
+		to, err = connectS3(ctx, db, src, lookup)
 	case "":
 		err = fmt.Errorf("the source %s has no type", src.Name)
 	default:
@@ -56,16 +64,34 @@ func Connect(ctx context.Context, db *duck.DB, src *project.Source, lookup proje
 	return nil, &failure{name: ErrUnreachable, err: err}
 }
 
+// Checked is what Check found of a source that answered.
+type Checked struct {
+	// Note says which setting is in force where the connection is not sure
+	// to be encrypted, for a kind that says so, and what else its kind has
+	// to say of the server; empty when it has nothing.
+	Note string
+	// AgeUnknown is why the age of a data file cannot be told from the
+	// source's listing, so that no pipeline can declare settled_for on it;
+	// empty where it can, and for a source with no data files.
+	AgeUnknown string
+}
+
 // Check tries a source once. The error is why it does not answer, or nil when
-// it does; the note then says which setting is in force where the connection
-// is not sure to be encrypted, for a kind that says so.
-func Check(ctx context.Context, db *duck.DB, src *project.Source, lookup project.Lookup) (note string, err error) {
+// it does.
+func Check(ctx context.Context, db *duck.DB, src *project.Source, lookup project.Lookup) (Checked, error) {
 	conn, err := Connect(ctx, db, src, lookup, ConnectOptions{})
 	if err != nil {
-		return "", err
+		return Checked{}, err
 	}
 	defer conn.Close()
-	return conn.source.check(ctx)
+	var out Checked
+	if out.Note, err = conn.source.check(ctx); err != nil {
+		return Checked{}, err
+	}
+	if files, ok := conn.source.(*fileSource); ok {
+		out.AgeUnknown = files.ageUnknown
+	}
+	return out, nil
 }
 
 // unresolved is the error of connection values that cannot be read, or nil.

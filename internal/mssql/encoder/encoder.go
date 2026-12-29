@@ -14,6 +14,7 @@ package encoder
 import (
 	"encoding/binary"
 	"fmt"
+	bindings "github.com/duckdb/duckdb-go-bindings"
 	"slices"
 	"unicode/utf16"
 	"unicode/utf8"
@@ -166,6 +167,7 @@ type column struct {
 	dayUnits int64 // the wire's units in a day
 	scale    uint8
 	once     bool // rounded once, a tie to the later unit, whatever the scale
+	nanos    bool // the vector counts nanoseconds, and the wire's scale is 7
 	// limit is the first magnitude a decimal's precision cannot hold, when
 	// the vector's type can hold more: zero otherwise.
 	limitLo, limitHi uint64
@@ -318,18 +320,31 @@ func (c *column) planTime(own, wire Column, src mapping.Type) bool {
 		// the extension rounds to that once, a tie to the later unit.
 		c.once = own.TypeID != tDateTime2N
 		c.setScale(wire.Scale)
+		if c.nanos = src == mapping.TypeTimestampNS; c.nanos {
+			return wire.Scale == 7
+		}
 		return src == mapping.TypeTimestamp && wire.Scale <= 7
 	case tTimeN:
 		c.kind, c.srcW, c.once = kTime, 8, true
 		c.setScale(wire.Scale)
+		if c.nanos = src == mapping.TypeTimeNS; c.nanos {
+			return wire.Scale == 7
+		}
 		return src == mapping.TypeTime && wire.Scale <= 7
 	}
 	// No target definition has a datetimeoffset coarser than microseconds,
 	// and how the extension rounds into one was never measured: there is
 	// nothing to copy.
+	//
+	// A datetimeoffset(3) is that of a Parquet timestamp in milliseconds
+	// adjusted to UTC (file sources spec #394, section 9): its values are
+	// whole milliseconds, so nothing rounds into it.
 	c.kind, c.srcW, c.once = kOffset, 8, true
 	c.setScale(wire.Scale)
-	return src == mapping.TypeTimestampTZ && (wire.Scale == 6 || wire.Scale == 7)
+	if c.nanos = src == bindings.TypeTimestampTZNS; c.nanos {
+		return wire.Scale == 7
+	}
+	return src == mapping.TypeTimestampTZ && (wire.Scale == 3 || wire.Scale == 6 || wire.Scale == 7)
 }
 
 // planBytes plans a uniqueidentifier, a string or a binary.
@@ -637,6 +652,9 @@ func (c *column) moment(buf []byte, data unsafe.Pointer, r int) ([]byte, Kind) {
 		return append(buf, 3, byte(d), byte(d>>8), byte(d>>16)), ""
 	}
 	us := *(*int64)(unsafe.Add(data, r*8))
+	if c.nanos {
+		return c.nanoMoment(buf, us)
+	}
 	if c.kind == kTime {
 		if us < 0 || us >= dayMicros {
 			return buf, TimeOutOfRange
@@ -668,6 +686,39 @@ func (c *column) moment(buf []byte, data unsafe.Pointer, r int) ([]byte, Kind) {
 	}
 	buf = append(buf, byte(c.timeW+3))
 	buf = appendTime(buf, uint64(t), c.timeW)
+	return append(buf, byte(d), byte(d>>8), byte(d>>16)), ""
+}
+
+// nanoMoment appends a time(7), a datetime2(7) or a datetimeoffset(7) from
+// a count of nanoseconds, which is how DuckDB holds a TIME_NS, a
+// TIMESTAMP_NS and a TIMESTAMPTZ_NS: the columns of a Parquet file written
+// in nanoseconds (file sources spec #394, section 9). The column holds
+// units of 100 ns, and a value finer than that is cut to it, towards the
+// earlier moment before 1970 too, as every read of scoot's cuts a fraction;
+// every moment a count of nanoseconds can hold is between 1677 and 2262,
+// inside the column's range.
+func (c *column) nanoMoment(buf []byte, ns int64) ([]byte, Kind) {
+	const dayNanos = dayMicros * 1000
+	if c.kind == kTime {
+		if ns < 0 || ns >= dayNanos {
+			return buf, TimeOutOfRange
+		}
+		buf = append(buf, byte(c.timeW))
+		return appendTime(buf, uint64(ns/100), c.timeW), ""
+	}
+	days := ns / dayNanos
+	rem := ns - days*dayNanos
+	if rem < 0 {
+		rem, days = rem+dayNanos, days-1
+	}
+	d := uint32(days + epochDays)
+	if c.kind == kOffset {
+		buf = append(buf, byte(c.timeW+5))
+		buf = appendTime(buf, uint64(rem/100), c.timeW)
+		return append(buf, byte(d), byte(d>>8), byte(d>>16), 0, 0), ""
+	}
+	buf = append(buf, byte(c.timeW+3))
+	buf = appendTime(buf, uint64(rem/100), c.timeW)
 	return append(buf, byte(d), byte(d>>8), byte(d>>16)), ""
 }
 

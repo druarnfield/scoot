@@ -1,6 +1,26 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
+  "dependentRequired": {
+    "csv": [
+      "files"
+    ],
+    "except": [
+      "files"
+    ],
+    "files": [
+      "format"
+    ],
+    "format": [
+      "files"
+    ],
+    "no_files": [
+      "files"
+    ],
+    "settled_for": [
+      "files"
+    ]
+  },
   "oneOf": [
     {
       "required": [
@@ -15,6 +35,11 @@
     {
       "required": [
         "query_file"
+      ]
+    },
+    {
+      "required": [
+        "files"
       ]
     }
   ],
@@ -91,17 +116,194 @@
     },
     "columns": {
       "additionalProperties": {
-        "additionalProperties": false,
-        "minProperties": 1,
-        "properties": {
-          "nullable": {
-            "type": "boolean"
-          },
-          "type": {
+        "oneOf": [
+          {
+            "minLength": 1,
             "type": "string"
+          },
+          {
+            "additionalProperties": false,
+            "dependentRequired": {
+              "no": [
+                "yes"
+              ],
+              "yes": [
+                "no"
+              ]
+            },
+            "properties": {
+              "column": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "decimal_mark": {
+                "type": "string"
+              },
+              "duration": {
+                "enum": [
+                  "hours",
+                  "minutes",
+                  "seconds",
+                  "days"
+                ],
+                "type": "string"
+              },
+              "format": {
+                "type": "string"
+              },
+              "formats": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "from": {
+                "enum": [
+                  "file_name",
+                  "sheet_name",
+                  "row_number"
+                ],
+                "type": "string"
+              },
+              "header": {
+                "oneOf": [
+                  {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "items": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "minItems": 1,
+                    "type": "array"
+                  }
+                ]
+              },
+              "negative": {
+                "items": {
+                  "enum": [
+                    "brackets",
+                    "trailing_minus"
+                  ],
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "no": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "nullable": {
+                "type": "boolean"
+              },
+              "optional": {
+                "default": false,
+                "type": "boolean"
+              },
+              "percent": {
+                "type": "boolean"
+              },
+              "symbols": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "thousands_mark": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              },
+              "yes": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "type": "object"
+          },
+          {
+            "type": "null"
           }
+        ]
+      },
+      "type": "object"
+    },
+    "csv": {
+      "additionalProperties": false,
+      "properties": {
+        "decimal_mark": {
+          "type": "string"
         },
-        "type": "object"
+        "delimiter": {
+          "default": ",",
+          "type": "string"
+        },
+        "encoding": {
+          "default": "utf-8",
+          "enum": [
+            "utf-8",
+            "utf-16",
+            "latin-1",
+            "windows-1252"
+          ],
+          "type": "string"
+        },
+        "escape": {
+          "type": "string"
+        },
+        "formats": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "header_rows": {
+          "default": 1,
+          "maximum": 1,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "negative": {
+          "items": {
+            "enum": [
+              "brackets",
+              "trailing_minus"
+            ],
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "null_words": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "quote": {
+          "default": "\"",
+          "type": "string"
+        },
+        "skip_rows": {
+          "default": 0,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "symbols": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "thousands_mark": {
+          "type": "string"
+        }
       },
       "type": "object"
     },
@@ -117,6 +319,23 @@
       "enum": [
         "fail",
         "newest"
+      ],
+      "type": "string"
+    },
+    "except": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "files": {
+      "type": "string"
+    },
+    "format": {
+      "enum": [
+        "csv",
+        "parquet",
+        "excel"
       ],
       "type": "string"
     },
@@ -136,6 +355,12 @@
       "enum": [
         "dax",
         "mdx"
+      ],
+      "type": "string"
+    },
+    "no_files": {
+      "enum": [
+        "ok"
       ],
       "type": "string"
     },
@@ -169,6 +394,10 @@
         "type": "string"
       },
       "type": "object"
+    },
+    "settled_for": {
+      "pattern": "^([1-9][0-9]{0,4}d([1-9][0-9]{0,4}h)?([1-9][0-9]{0,4}m)?([1-9][0-9]{0,4}s)?|[1-9][0-9]{0,4}h([1-9][0-9]{0,4}m)?([1-9][0-9]{0,4}s)?|[1-9][0-9]{0,4}m([1-9][0-9]{0,4}s)?|[1-9][0-9]{0,4}s)$",
+      "type": "string"
     },
     "source": {
       "maxLength": 64,
