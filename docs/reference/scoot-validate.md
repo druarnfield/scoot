@@ -9,7 +9,7 @@ For the person who writes a project's files: every flag of `scoot validate`, its
 | `--log-format text\|json` | `SCOOT_LOG_FORMAT`, then `text` | The form of the log lines on stderr. [What you may rely on](what-you-may-rely-on.md) names the fields of a JSON line |
 | `--log-level debug\|info\|warn\|error` | `info` | The lowest level logged. SQL statements are logged at `debug` |
 
-`scoot validate` checks the project's files and connects to nothing. [Previewing and checking](previewing-and-checking.md) says what it reads beside `plan` and `run`.
+`scoot validate` checks the project's files and connects to nothing. [Previewing and checking](validate-plan-and-run.md) says what it reads beside `plan` and `run`.
 
 - A value follows its flag after a space or after `=`: `--format json` and `--format=json` are the same.
 - A flag given a value it does not take, a flag the command does not have and a flag with its value missing are usage errors: one `ERROR` line on stderr that ends "see scoot --help for usage", nothing on stdout, and exit 2.

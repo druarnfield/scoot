@@ -10,7 +10,7 @@ For the operator: every flag of `scoot doctor`, its exit codes and its JSON docu
 | `--log-format text\|json` | `SCOOT_LOG_FORMAT`, then `text` | The form of the log lines on stderr. [What you may rely on](what-you-may-rely-on.md) names the fields of a JSON line |
 | `--log-level debug\|info\|warn\|error` | `info` | The lowest level logged. SQL statements are logged at `debug` |
 
-`scoot doctor` checks that this machine or container can run the project. [The checks before a first run](the-checks-before-a-first-run.md) says what it checks and what it does for each source kind.
+`scoot doctor` checks that this machine or container can run the project. [The checks before a first run](doctor-checks.md) says what it checks and what it does for each source kind.
 
 - A value follows its flag after a space or after `=`: `--format json` and `--format=json` are the same.
 - A flag given a value it does not take, a flag the command does not have and a flag with its value missing are usage errors: one `ERROR` line on stderr that ends "see scoot --help for usage", nothing on stdout, and exit 2.

@@ -1,4 +1,4 @@
-# Drafting a workbook's declaration
+# Drafting a pipeline for a workbook
 
 For the person who writes a pipeline that reads a workbook: what `scoot suggest` drafts, what it most often gets wrong, and the flags that say where the table is. Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
 

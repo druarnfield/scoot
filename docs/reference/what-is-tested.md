@@ -67,7 +67,7 @@ Of [Operating a SQL Server source](operating-a-sqlserver-source.md):
 
 ## The environment's connections
 
-Of [The environment's connections](the-environments-connections.md):
+Of [The environment's connections](environment-connections.md):
 
 - Tested: SQL Server 2019, in CI; a load table made and loaded through the driver, on SQL Server 2019 and 2017. Not tested: a lock held for an hour over a real network, and a server whose messages are not in English.
 

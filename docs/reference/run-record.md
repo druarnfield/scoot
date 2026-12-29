@@ -94,12 +94,12 @@ The JSON of plain `status` has the same fields for each pipeline's latest pipeli
 | `watermark: no value yet` | A merge has found no value to record, so the next run reads every row |
 | `written` | When the record was written, and by which run. That run may have been pruned from the run record |
 | `no watermark is recorded` | A merge with a key and no watermark recorded |
-| `damaged` | The record cannot be read, and why. See [Scoot's records](scoots-records.md) for what it stops and the way out. `status` still exits 0 and shows everything else |
+| `damaged` | The record cannot be read, and why. See [Scoot's records](state-schema.md) for what it stops and the way out. `status` still exits 0 and shows everything else |
 | `a run is writing it now` | A run holds the record and has not committed it. `status` does not wait for it: ask again |
 
 - **There is no block where nothing is recorded:** a target loaded by another strategy with no damaged record, or one no pipeline run has loaded yet.
 - **It is the target's,** as the target definition is: a renamed pipeline shows it, and a pipeline given another target shows that one's from its first pipeline run into it. Until then the view still names the old target.
-- **It is true only while scoot is the target's only writer.** Changing it by hand is tolerated, not supported: see [Scoot's records](scoots-records.md).
+- **It is true only while scoot is the target's only writer.** Changing it by hand is tolerated, not supported: see [Scoot's records](state-schema.md).
 - **Plain `status` does not show it,** and nor do `--runs` and `--run`.
 - **A target with loaded files** has no watermark, and none is said to be missing: the block is there for a merge key or a damaged record.
 

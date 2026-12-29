@@ -18,6 +18,7 @@ func TestTheDocumentsSayThatTheRecordsKeepNoValueARunFailedOver(t *testing.T) {
 		holds(t, doc.path+", "+doc.heading, section, doc.says)
 		says(t, doc.path+", "+doc.heading, section, "Not yet so for a merge's keys", "does record the values", "records its message whole, with the values")
 	}
+	noPageSays(t, "Not yet so for a merge's keys", "does record the values", "records its message whole, with the values")
 	holds(t, engine, readDoc(t, engine), "the first error's text, less the values of rows that scoot shows in it")
 }
 
@@ -45,5 +46,6 @@ func TestTheDocumentsSayWhatTheRecordsKeepOfAFileThatIsNotAsDeclared(t *testing.
 			"it keeps the places and not the header", "DuckDB's words, which can quote a value")
 		says(t, path+", "+heading, section, "**Not decided,**")
 	}
+	noPageSays(t, "**Not decided,**")
 	holds(t, fileSourcesSpec, docSection(t, fileSourcesSpec, "### 20. What a run logs, and `status`"), "the chunk value an SSAS extract failed on is recorded")
 }

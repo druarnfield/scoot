@@ -50,7 +50,7 @@ A **group** is the rows sharing one combination of values in `group_by`; a NULL 
 - A pipeline run fails and asks for `--full-refresh` when its strategy, grouping columns or key differ from its last successful pipeline run.
 - Grouping columns and keys are compared as sets, ignoring case and order.
 - The message for a changed key names both: the rows the target holds were matched by the old one.
-- An append, group replace or merge pipeline run also fails when scoot's record of how the target was loaded [cannot be read](scoots-records.md).
+- An append, group replace or merge pipeline run also fails when scoot's record of how the target was loaded [cannot be read](state-schema.md).
 - When the pipeline now derives a different **target definition**, `plan` shows each change.
 - Under `full` it is applied by replacing the table.
 - Under append, group replace and merge an added column is added as nullable at the end (existing rows hold NULL until they are loaded again, which a merge does at once for every row the source still has); a removed column, or a changed type, length, precision, nullability or `char`/`varchar` collation, fails and asks for `--full-refresh`.

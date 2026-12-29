@@ -204,19 +204,20 @@ func TestTheGuidesSayWhatOfFileSourcesIsNotTested(t *testing.T) {
 		"network file system",
 	)
 	// scoot.exe loads data files on Windows (cmd/scoot/exe_files_windows_test.go).
-	for _, doc := range []string{operations, whatIsTested, install, fileSourcesSpec, "docs/maintainers/testing.md"} {
-		says(t, doc, readDoc(t, doc), "Windows is proven by one SQL Server pipeline", "No pipeline that reads data files has been run through",
-			"no data file has been loaded into a target on Windows", "the `windows-amd64` binary reading any file source")
+	windows := []string{"Windows is proven by one SQL Server pipeline", "No pipeline that reads data files has been run through",
+		"no data file has been loaded into a target on Windows", "the `windows-amd64` binary reading any file source"}
+	noPageSays(t, windows...)
+	for _, doc := range []string{fileSourcesSpec, "docs/maintainers/testing.md"} {
+		says(t, doc, readDoc(t, doc), windows...)
 	}
 	sources := docSection(t, operations, "# Operating file sources")
 	holds(t, operations+", file sources", sources, "On Windows the folder has the permissions of the folder it is in")
-	says(t, operations, sources, "that only scoot's account can read, so", "`etag` is for what is not yet built")
+	noPageSays(t, "that only scoot's account can read, so", "`etag` is for what is not yet built")
 	// Beside the first example, which leaves endpoint out.
 	first, _, _ := strings.Cut(docSection(t, s3Source, "# An s3 source"), "# sources/store.yaml")
 	holds(t, s3Source+", the first s3 example", first, "has never read a file, and nor has Amazon's S3 itself", "Versity Gateway",
 		"](what-is-tested.md#what-is-tested-of-file-sources)")
-	says(t, parquet, readDoc(t, parquet), "scoot has not been run on Windows against Parquet files")
-	says(t, workbooks, readDoc(t, workbooks), "both as Excel shows them", "its rows can reach the disk")
+	noPageSays(t, "scoot has not been run on Windows against Parquet files", "both as Excel shows them", "its rows can reach the disk")
 	holds(t, workbooks, readDoc(t, workbooks),
 		"clears those filled down to its right",
 		"Its rows are not written to disk either", "swap is outside scoot", "declares no `password`",
@@ -424,7 +425,7 @@ func TestThePageOfFileSourcesHasWhatTheFixesOfFileSourcesChanged(t *testing.T) {
 	const operations, records = "docs/reference/operating-file-sources.md", "docs/maintainers/changing-the-records.md"
 	sources := docSection(t, operations, "# Operating file sources")
 	holds(t, operations, sources, "`loaded_files_without_target`", "`totals_row`")
-	says(t, operations, sources, "The run that reads the second fails at its apply", "its header still says that a plan reads no row")
+	noPageSays(t, "The run that reads the second fails at its apply", "its header still says that a plan reads no row")
 	says(t, records, readDoc(t, records), "It also takes out a loaded file of such a group that it left as still settling")
 	holds(t, "docs/maintainers/testing.md", docSection(t, "docs/maintainers/testing.md", "## Crash safety and the stage points"), "`files_fetched`")
 	glossary := readDoc(t, "GLOSSARY.md")
