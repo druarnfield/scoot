@@ -1572,7 +1572,8 @@ func (r *run) fileFinished(file extract.FileRead) {
 			byRule = map[string]int64{}
 		}
 		dropped += d.Rows
-		byRule[d.Rule] = d.Rows
+		// A text listed twice in drop_rows is one rule by its name.
+		byRule[d.Rule] += d.Rows
 		if d.Rows > 0 {
 			said = append(said, fmt.Sprintf("%d by %s", d.Rows, d.Rule))
 		}
