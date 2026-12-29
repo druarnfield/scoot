@@ -91,6 +91,8 @@ The image ships only public CAs. For a server whose certificate a private CA sig
 
    It fails when the path does not exist, is unreadable by the user scoot runs as, or the file holds no certificate.
 
+3. Give the other commands the same `-v` and `-e`. If you made `scoot` a [short name](install-scoot.md#give-the-image-the-other-pages-commands) for the `docker run` line, put them there.
+
 `SSL_CERT_FILE` names the CA file scoot reads in place of the system's bundle file. Scoot also reads the system's certificate directories, so in the image the public CAs stay trusted beside the CAs in your file. `SSL_CERT_DIR` names directories to read in place of the system's.
 
 If you'd sooner not set a variable, there are two other ways:
