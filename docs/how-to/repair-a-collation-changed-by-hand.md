@@ -1,15 +1,17 @@
 # Repair a collation changed by hand
 
-For the operator whose `plan` or `run` stopped with `collation_changed`: the statement that puts the column right. Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
+For the operator whose `plan` or `run` stopped with `collation_changed`: the statement that puts the column right.
 
 You'll need the message, and a login that may alter the table in the target's database. [A collation changed by hand](../reference/strategies.md#a-collation-changed-by-hand) says when scoot stops for one.
 
-The examples are of a target `stg.orders` that holds the sales orders of Adventure Works. The output is from runs into databases named `howto483_collation` and `howto483_other`.
+The examples are of a target `stg.orders` that holds the sales orders of Adventure Works.
+
+Not run for this page: a run that replaces the table for another change. [What is tested](../reference/what-is-tested.md#the-how-to-pages) has its row.
 
 1. Find the statement at the end of the message. It names the column, and gives the `ALTER COLUMN` that puts it right.
 
    ```
-   x orders   collation_changed: the extract cannot be switched into howto483_collation.stg.orders because of column ACCOUNT_NUMBER: ACCOUNT_NUMBER has Latin1_General_BIN2 there, and the extract is loaded with the default collation of the database, SQL_Latin1_General_CP1_CI_AS, and a switch takes one collation on both sides; give the table that collation again: alter it with ALTER COLUMN [ACCOUNT_NUMBER] nvarchar(15) COLLATE SQL_Latin1_General_CP1_CI_AS NULL
+   x orders   collation_changed: the extract cannot be switched into landing_zone.stg.orders because of column ACCOUNT_NUMBER: ACCOUNT_NUMBER has Latin1_General_BIN2 there, and the extract is loaded with the default collation of the database, SQL_Latin1_General_CP1_CI_AS, and a switch takes one collation on both sides; give the table that collation again: alter it with ALTER COLUMN [ACCOUNT_NUMBER] nvarchar(15) COLLATE SQL_Latin1_General_CP1_CI_AS NULL
    ```
 
 2. Run it in the target's database, after `ALTER TABLE` and the table's name.
@@ -37,10 +39,14 @@ SQL Server refuses to alter a column that an index holds, so the message tells y
 
 2. Run the `ALTER COLUMN` as above.
 
-3. For a `full` run or a full refresh, create the index again before you run, on the columns the message gives. Without it the table has another definition and is replaced.
+3. For a `full` run or a full refresh, create the index again before you run, on the columns the message gives. It must not be unique: with a unique index, or with none, the table has another definition and the run replaces it.
 
    ```
    … then create the clustered index again on ([SALES_ORDER_NUMBER]), or the run replaces the table and the grants made on it are lost
+   ```
+
+   ```
+   CREATE CLUSTERED INDEX scoot_clustered ON stg.orders ([SALES_ORDER_NUMBER]);
    ```
 
    An ordinary run of the others builds it again, and its closing line says `added the clustered index on PRODUCT_NUMBER`.
@@ -50,7 +56,7 @@ SQL Server refuses to alter a column that an index holds, so the message tells y
 Every text column made before the change then differs. The message names five, counts the rest and writes one statement:
 
 ```
-x orders   collation_changed: the extract cannot be switched into howto483_other.stg.orders because of columns SALES_ORDER_NUMBER, PURCHASE_ORDER_NUMBER, ACCOUNT_NUMBER, CREDIT_CARD_APPROVAL_CODE, ORDER_COMMENT and 1 more: all have SQL_Latin1_General_CP1_CI_AS there, and the extract is loaded with the default collation of the database, Latin1_General_CS_AS, and a switch takes one collation on both sides; …
+x orders   collation_changed: the extract cannot be switched into sales_mart.stg.orders because of columns SALES_ORDER_NUMBER, PURCHASE_ORDER_NUMBER, ACCOUNT_NUMBER, CREDIT_CARD_APPROVAL_CODE, ORDER_COMMENT and 1 more: all have SQL_Latin1_General_CP1_CI_AS there, and the extract is loaded with the default collation of the database, Latin1_General_CS_AS, and a switch takes one collation on both sides; …
 ```
 
 1. Run this query in the target's database, with your table's name. It writes one statement for each column.
@@ -75,4 +81,4 @@ x orders   collation_changed: the extract cannot be switched into howto483_other
 
 3. Run `scoot plan` again to see that the pipeline is no longer blocked.
 
-You meet this only for a target in another database than the environment's own. SQL Server refuses to change the default collation of the database that holds scoot's records, with its error 5075: seen on SQL Server 2022.
+On SQL Server 2022 with scoot 0.3.0 you meet this only for a target in another database than the environment's own, here `sales_mart`. There SQL Server refuses to change the default collation of the database that holds scoot's records, with its error 5075.

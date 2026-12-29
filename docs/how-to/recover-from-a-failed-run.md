@@ -1,12 +1,16 @@
 # Recover from a failed or interrupted run
 
-For the operator whose run failed or was interrupted: what the run left behind, and how to run it again. Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
+For the operator whose run failed or was interrupted: what the run left behind, and how to run it again.
+
+Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
 
 You'll need the project, and the variables of its environment. To run it again you'll need the variables of its sources too.
 
-Scoot retries nothing itself, apart from an SSAS source's chunks (see [SSAS sources](../reference/operating-an-ssas-source.md)). After a failed or interrupted run, find out what happened and run it again.
+Scoot never runs a failed pipeline run again by itself. Within a pipeline run it tries two things up to three times: a statement sent to an SSAS source ([SSAS sources](../reference/operating-an-ssas-source.md)), and the fetch of a data file from an SFTP, FTP or S3 source ([file sources](../reference/operating-file-sources.md)). After a failed or interrupted run, find out what happened and run it again.
 
-The examples are a project of four pipelines that load tables of Adventure Works: `customers` and `order_lines` from a SQL Server source, `orders` and `products` from an Oracle source. The output is from runs into a database named `howto483_dw`.
+The examples are a project of four pipelines that load tables of Adventure Works: `customers` and `order_lines` from a SQL Server source, `orders` and `products` from an Oracle source.
+
+Not run for this page: Windows, a lock that is held, `outcome_unknown` and a leftover load table. [What is tested](../reference/what-is-tested.md#the-how-to-pages) has its row.
 
 ## See what happened
 
@@ -21,9 +25,9 @@ The examples are a project of four pipelines that load tables of Adventure Works
    customers    succeeded  2026-12-29 10:34:56  936 ms    19,820   2026-12-29 10:34:57
    order_lines  succeeded  2026-12-29 10:34:57  753 ms    96       2026-12-29 10:34:58
    orders       failed     2026-12-29 10:34:58  1.5 s     -        2026-12-29 10:34:54
-       source_unreachable: the source aw_oracle could not be connected to: the Oracle server at oracle:1521 refused the login: ORA-01017: invalid credential or not authorized; logon denied; check its connection values and that it is up
+       source_unreachable: the source aw_oracle could not be connected to: the Oracle server at erp-ora.example.internal:1521 refused the login: ORA-01017: invalid credential or not authorized; logon denied; check its connection values and that it is up
    products     failed     2026-12-29 10:35:00  374 ms    -        2026-12-29 10:34:55
-       source_unreachable: the source aw_oracle could not be connected to: the Oracle server at oracle:1521 refused the login: ORA-01017: invalid credential or not authorized; logon denied; check its connection values and that it is up
+       source_unreachable: the source aw_oracle could not be connected to: the Oracle server at erp-ora.example.internal:1521 refused the login: ORA-01017: invalid credential or not authorized; logon denied; check its connection values and that it is up
    ```
 
    Here the Oracle login was refused, so the two pipelines that read it failed and the other two loaded.
@@ -48,7 +52,7 @@ The examples are a project of four pipelines that load tables of Adventure Works
 
 ## Run it again
 
-1. Put right what the error names. A failed pipeline run left its target as it was, so there is nothing to undo first.
+1. Put right what the error names. A failed pipeline run left its target as it was, so there is nothing to undo first, unless its code is `outcome_unknown`. That one may have changed its target: [check `status` before you run again](#if-it-fails-again-in-another-way).
 
 2. Run the same command again. With the **run key** the failed run had, the retry redoes only what did not succeed.
 
@@ -68,15 +72,15 @@ What to know of a run key:
 - Use one key per piece of work, the same across its attempts and different between schedules.
 - A constant key skips every pipeline after its first success.
 - Without a run key every selected pipeline runs every time.
-- Where the environment sets a retention period, a key is forgotten with the runs that carried it: a later retry loads an `append` pipeline again, and scoot cannot detect it (see [Pruning old runs](../reference/state-schema.md#pruning-old-runs)).
+- Where the environment sets a retention period, a key is forgotten with the runs that carried it: a later retry loads an `append` pipeline that reads a table or a query again, and scoot cannot detect it (see [How long runs are kept](../reference/project-file.md#how-long-runs-are-kept)).
 
 ## If the run was interrupted
 
-An interrupted run says so on its last lines, and names what it did not start:
+An interrupted run says so on its last lines, and counts what it did not start:
 
 ```
 2026-12-29T10:34:44Z WARN - received SIGINT: stopping
-2026-12-29T10:34:44Z WARN order_lines interrupted after 635 ms: howto483_dw.stg.order_lines is as it was
+2026-12-29T10:34:44Z WARN order_lines interrupted after 635 ms: landing_zone.stg.order_lines is as it was
 2026-12-29T10:34:44Z WARN - run 01a2c15d-d2c8-766d-9d00-014c26afe48b interrupted in 2.0 s: 1 succeeded, 1 interrupted, 2 not started
 ```
 
@@ -114,4 +118,7 @@ Run it again as you would a failed run. Under the same run key `customers` is sk
 
 - A pipeline run that finds its target's lock held fails at once (`target_lock_held`) and the run carries on. Run it again when the other run is done.
 - When a commit's outcome cannot be read back, the pipeline run fails as `outcome_unknown`: check `status` before running it again.
+- After `outcome_unknown`, `succeeded` in `status` means the change landed. Run again under the same run key, which skips that pipeline, or leave it out with `--exclude`: with neither, an `append` pipeline that reads a table or a query loads its rows a second time.
+- If `status` shows it as `running` once that run has ended, the commit did not land: the target and that record change in one transaction. The next run records it as `interrupted` and loads it.
+- If a pipeline fails on the same data file every time, [get past a broken or changed data file](get-past-a-broken-or-changed-data-file.md).
 - If the pipeline has failed since some earlier day and you don't know why, [find out why it began to fail](find-out-why-a-pipeline-began-to-fail.md).

@@ -1,6 +1,6 @@
 # Upgrade scoot
 
-For the operator who moves a project to a newer release: what to set, when to do it, and what the first run on the new engine does. Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
+For the operator who moves a project to a newer release: what to set, when to do it, and what the first run on the new engine does.
 
 You'll need:
 
@@ -10,11 +10,13 @@ You'll need:
 
 This page moves the project `adventure_works` from 0.1.0 to 0.3.0. An upgrade never asks for a full refresh, from any release since v0.1.0: the new engine loads on from what the older one recorded.
 
+Not run for this page: an upgrade while a run is going, the binary, a first run that a scheduler starts, and a first run on a large run record. [What is tested](../reference/what-is-tested.md#the-how-to-pages) has its row.
+
 ## Before you start
 
 - **There is no way back.** The first run on the new engine migrates the `_scoot` state schema, and an older engine refuses a newer state schema. Upgrade a development environment first.
 - **Do not upgrade while a run is in progress.** Let every run in the environment's database end first, those of other projects included. [Why it matters](#if-a-run-was-going-after-all) is below.
-- **The first run after an upgrade from v0.1.0 builds indexes on scoot's records, so pick a quiet time for it.** With a few thousand recorded runs that takes about a second. [How long it takes](#how-long-the-first-run-takes) has the figures for a larger record.
+- **The first run after an upgrade from v0.1.0 builds indexes on scoot's records, so pick a quiet time for it.** With a few thousand recorded runs that takes about a second. [How long it takes](#how-long-the-first-run-takes) has the figures for a larger run record.
 
 ## Upgrade
 
@@ -43,13 +45,11 @@ This page moves the project `adventure_works` from 0.1.0 to 0.3.0. An upgrade ne
    19 checks, 0 failed, 0 warnings.
    ```
 
-4. Run the project on the new engine, as you run it every night. That first `scoot run` migrates the state schema, whole or not at all, and then loads as any run does.
+4. Change the image tag, or the path of the binary, in whatever starts scoot: the DAG, the scheduled task, your own shell.
 
-   ```sh
-   docker run --rm --env-file /etc/scoot/prod.env -v /srv/adventure_works:/project:ro ghcr.io/druarnfield/scoot:0.3.0 run
-   ```
+5. Let the next scheduled run be the first on the new engine. That first `scoot run` migrates the state schema, whole or not at all, and then loads as any run does. Don't make it by hand: a run by hand has no run key of the night's, so beside the night's run it loads an `append` pipeline that reads a table or a query twice.
 
-5. Check it with `status`, which the new engine answers again once that run has migrated.
+6. Check it with `status`, which the new engine answers again once that run has migrated.
 
    ```
    $ docker run --rm --env-file /etc/scoot/prod.env -v /srv/adventure_works:/project:ro ghcr.io/druarnfield/scoot:0.3.0 status
@@ -61,8 +61,6 @@ This page moves the project `adventure_works` from 0.1.0 to 0.3.0. An upgrade ne
    sales_order_header  succeeded  2026-12-29 10:32:34  2.5 s     31,465   2026-12-29 10:32:37
    sales_territory     succeeded  2026-12-29 10:32:37  659 ms    10       2026-12-29 10:32:38
    ```
-
-6. Change the image tag, or the path of the binary, in whatever starts scoot: the DAG, the scheduled task, your own shell.
 
 ### The project file
 
@@ -83,17 +81,23 @@ environments:
 
 ## What you may meet on the way
 
-**The first run on a new engine may not be previewed.** Where the state schema is older than the engine, `plan` and `status` refuse with exit code 2 and say that the next run will migrate it. Go on to step 4:
+**The first run on a new engine may not be previewed.** Where the state schema is older than the engine, `plan`, `status` and every `scoot files` command refuse with exit code 2 and say that the next run will migrate it. Go on to step 5:
 
 ```
 $ docker run --rm --env-file /etc/scoot/prod.env -v /srv/adventure_works:/project:ro ghcr.io/druarnfield/scoot:0.3.0 plan
 2026-12-29T10:32:28Z ERROR - state_schema_older: the state schema is at version 1 and this engine (0.3.0) needs version 5: the next run will migrate it
 ```
 
-**The old engine no longer runs the project.** After the migration every command of the older engine but `validate` and `doctor` refuses with exit code 2 and names both versions. Whatever still starts the old engine needs step 6:
+**The old engine no longer runs the project.** Once step 2 is done, every command of the older engine but `validate` and `doctor` stops with `engine_version_mismatch` and exit code 2, before it connects to anything. Whatever still starts the old engine needs step 4:
 
 ```
 $ docker run --rm --env-file /etc/scoot/prod.env -v /srv/adventure_works:/project:ro ghcr.io/druarnfield/scoot:0.1.0 run
+2026-12-29T11:50:42Z ERROR - engine_version_mismatch: the project is written for engine 0.3.0 and this is engine 0.1.0; they must be equal exactly. Release 0.3.0, as an image and as binaries, is at https://github.com/druarnfield/scoot/releases/tag/v0.3.0
+```
+
+**Another project of the same database is refused too.** After the migration, a project whose `engine` is still the old version gets `state_schema_newer` from the old engine, with exit code 2. Upgrade it as well:
+
+```
 2026-12-29T10:32:44Z ERROR - state_schema_newer: the state schema is at version 5 and this engine (0.1.0) knows version 1: run a newer engine
 ```
 
@@ -102,7 +106,7 @@ $ docker run --rm --env-file /etc/scoot/prod.env -v /srv/adventure_works:/projec
 ## How long the first run takes
 
 - On a development machine the indexes took 8 seconds with 500,000 recorded pipeline runs and 32 seconds with 1,500,000, which puts one minute at about 2,700,000; a slower server takes longer.
-- `SELECT COUNT_BIG(*) FROM _scoot.pipeline_runs` says how large your record is.
+- `SELECT COUNT_BIG(*) FROM _scoot.pipeline_runs` says how large your run record is.
 - Other runs in the same database wait for it for at most one minute and then fail; run them again.
 - If that first run fails or is stopped meanwhile, nothing has changed and the next one starts again.
 

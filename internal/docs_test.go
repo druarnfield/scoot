@@ -113,7 +113,7 @@ func TestDocsSayWhatEachReaderNeeds(t *testing.T) {
 		{"docs/how-to/recover-from-a-failed-run.md", map[string][]string{
 			"on Windows": {"Ctrl+C", "143 is Linux only", "Task Manager"},
 			"recovery":   {"run it again"},
-			"pruning":    {"loads an `append` pipeline again"},
+			"pruning":    {"loads an `append` pipeline that reads a table or a query again"},
 		}},
 		{"docs/how-to/upgrade-scoot.md", map[string][]string{
 			"upgrading": {"Do not upgrade while a run is in progress", "checks the state schema's version only when a run starts", "no way back", "builds indexes on scoot's records", "pick a quiet time"},
@@ -142,7 +142,7 @@ func TestDocsSayWhatEachReaderNeeds(t *testing.T) {
 			"a forgotten run key":   {"`retention_days`", "its key is forgotten"},
 			"full refresh schedule": {"--full-refresh"},
 			"developer env file":    {"docker run", "--env-file"},
-			"developer's binary":    {"or runs the binary"},
+			"developer's binary":    {"or run the binary of the same version"},
 		}},
 		{"docs/maintainers/changing-the-records.md", map[string][]string{
 			"the promise":             {"with the project unchanged except its `engine` key", "never stops to ask for a full refresh because of the upgrade", "v0.1.0"},

@@ -16,7 +16,7 @@ Six optional keys, on an environment and on a SQL Server source alike. With none
 ```yaml
 # part of an environment
 # checked against a private CA, reached by an address
-host: 10.0.4.17
+host: 192.0.2.17
 certificate: /certs/corp-ca.pem
 host_name_in_certificate: sql01.example.internal
 ```

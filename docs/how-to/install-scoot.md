@@ -1,6 +1,10 @@
 # Install scoot
 
-For the operator who puts scoot on a server: how to install the image or the binary, carry the image to a server that can't reach the registry, and check that the server can run your project. Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
+For the operator who puts scoot on a server: how to install the image or the binary, carry the image to a server that can't reach the registry, and check that the server can run your project.
+
+Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
+
+This page installs scoot 0.3.0, which isn't released yet. Until it is, there is no image of that tag to pull and no archive to download.
 
 You'll need:
 
@@ -33,7 +37,7 @@ The **image** is a release as a container image, at `ghcr.io/druarnfield/scoot`.
    4 checks, 0 failed, 0 warnings.
    ```
 
-The image is `linux/amd64`, has no shell, and holds no project and no private CA. Your project arrives as a bind mount at `/project`, the image's working directory, as in [the last check](#check-that-the-server-can-run-your-project). You can bake it into an image of your own instead.
+The image is `linux/amd64`, has no shell, and holds no project and no private CA: [Supplying a CA bundle](connect-to-a-sql-server-whose-certificate-is-refused.md#supplying-a-ca-bundle) has how to give it one. Your project arrives as a bind mount at `/project`, the image's working directory, as in [the last check](#check-that-the-server-can-run-your-project). You can bake it into an image of your own instead.
 
 ## The image, on a server that can't reach the registry
 

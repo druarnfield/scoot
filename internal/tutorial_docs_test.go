@@ -200,3 +200,90 @@ func TestTutorialPageProjectAndImageAreOneVersion(t *testing.T) {
 		t.Errorf("%s: %s", tutorialPage, problem)
 	}
 }
+
+// howToOldVersion is the version the upgrade page moves its project from:
+// the one version on a how-to page that is not the release's.
+const howToOldVersion = "0.1.0"
+
+// howToVersionProblems are the image tags and the engine keys of a how-to
+// page that are another version than the one given. The upgrade page's old
+// version is the one exception.
+func howToVersionProblems(page, version string) []string {
+	var problems []string
+	found := append(tutorialImageTag.FindAllStringSubmatch(page, -1), tutorialEngineKey.FindAllStringSubmatch(page, -1)...)
+	for _, m := range found {
+		if m[1] != version && m[1] != howToOldVersion {
+			problems = append(problems, fmt.Sprintf("%q is not version %s", m[0], version))
+		}
+	}
+	return problems
+}
+
+func TestHowToVersionRuleFindsAVersionThatIsNotTheTutorials(t *testing.T) {
+	for _, c := range []struct {
+		name, page string
+		problems   int
+	}{
+		{"one version", "```sh\ndocker pull ghcr.io/druarnfield/scoot:1.2.3\n```\n\n```yaml\n# scoot_project.yaml\nname: a\nengine: 1.2.3\n```\n", 0},
+		{"an image tag left behind", "Run `ghcr.io/druarnfield/scoot:1.2.2`.\n", 1},
+		{"an engine key left behind", "```yaml\n# scoot_project.yaml\nengine: 1.2.2\n```\n", 1},
+		{"the version an upgrade starts from", "```\n$ docker run ghcr.io/druarnfield/scoot:0.1.0 status\n```\n", 0},
+		{"no version at all", "Run `scoot plan`.\n", 0},
+	} {
+		if got := howToVersionProblems(c.page, "1.2.3"); len(got) != c.problems {
+			t.Errorf("%s: %d problems, want %d: %v", c.name, len(got), c.problems, got)
+		}
+	}
+}
+
+// Every image tag and every engine key on a page of docs/how-to is the
+// tutorial's version, but the version the upgrade page moves from: a release
+// that sets the tutorial's version and leaves a how-to page behind fails.
+func TestHowToPagesAreAtTheTutorialsVersion(t *testing.T) {
+	m := tutorialEngineKey.FindStringSubmatch(readDoc(t, tutorialProject+"/scoot_project.yaml"))
+	if m == nil {
+		t.Fatalf("%s/scoot_project.yaml has no engine key", tutorialProject)
+	}
+	held := 0
+	for _, page := range pagesUnder(t, howToFolder) {
+		text := readDoc(t, page)
+		held += len(tutorialImageTag.FindAllString(text, -1)) + len(tutorialEngineKey.FindAllString(text, -1))
+		for _, problem := range howToVersionProblems(text, m[1]) {
+			t.Errorf("%s: %s", page, problem)
+		}
+	}
+	if held < 10 {
+		t.Errorf("%d image tags and engine keys found under %s: the test does not read the pages", held, howToFolder)
+	}
+}
+
+// The release page says, under "The version", that the how-to pages hold the
+// version too, which test holds them to the tutorial's, and which two acts of
+// the install page nobody has run with the published tag.
+func TestTheReleasePageNamesTheHowToPagesThatHoldTheVersion(t *testing.T) {
+	const page = "docs/maintainers/releasing.md"
+	section := docSection(t, page, "## The version")
+	for _, want := range []string{
+		"](../how-to/install-scoot.md)", "](../how-to/upgrade-scoot.md)", "](../how-to/call-scoot-from-airflow.md)",
+		"](../how-to/connect-to-a-sql-server-whose-certificate-is-refused.md)",
+		"`TestHowToPagesAreAtTheTutorialsVersion`", "`docker pull`", "`docker load`",
+	} {
+		if !strings.Contains(section, want) {
+			t.Errorf("%s, \"The version\", does not have %q", page, want)
+		}
+	}
+}
+
+// Until its version is released the install page says so before its first
+// step, as the tutorial does.
+func TestTheInstallPageSaysItsVersionIsNotReleasedBeforeItsFirstStep(t *testing.T) {
+	const page = "docs/how-to/install-scoot.md"
+	text := readDoc(t, page)
+	const line = "isn't released yet"
+	if !strings.Contains(readDoc(t, tutorialPage), line) {
+		t.Skipf("%s does not say its version is not released: a release took the line out", tutorialPage)
+	}
+	if top, _, _ := strings.Cut(text, "\n## "); !strings.Contains(top, line) {
+		t.Errorf("%s does not say %q before its first section", page, line)
+	}
+}

@@ -50,6 +50,7 @@ with DAG("adventure_works_full_refresh", schedule="0 3 * * 0", start_date=dateti
 
 # A weekly sweep, which finds the rows a merge past a watermark has missed. As
 # a DAG of its own it has a run id of its own, and so a run key of its own. The
-# tag is on merges only: an append pipeline would load its rows again.
+# tag is on merges only: an append pipeline that reads a table or a query
+# would load its rows again.
 with DAG("adventure_works_sweep", schedule="0 5 * * 6", start_date=datetime(2026, 12, 1), catchup=False):
     scoot("sweep", "--sweep", "--select", "tag:merged", "--run-key", "{{ run_id }}")

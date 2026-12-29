@@ -1,13 +1,11 @@
 package internal_test
 
 // The five how-to pages of loads and repairs (ticket #483; spec #458,
-// sections 4, 8 and 10): what a test can hold of the rules of a how-to page.
-// That every link lands, that every YAML example passes validate and that no
-// page is over 300 lines are held for every page by the tests that walk the
-// folders.
+// sections 4, 8 and 10): what is particular to these pages. The rules of a
+// how-to page, the links, the examples and the length are held for every
+// page by the tests that walk the folders.
 
 import (
-	"regexp"
 	"strings"
 	"testing"
 )
@@ -22,114 +20,13 @@ var loadsAndRepairsPages = []string{
 	"docs/how-to/repair-a-collation-changed-by-hand.md",
 }
 
-var (
-	loadsInlineCode  = regexp.MustCompile("`[^`]*`")
-	loadsLinkTarget  = regexp.MustCompile(`\]\([^)]*\)`)
-	loadsSentenceEnd = regexp.MustCompile(`[.?!]["')*]*(\s|$)`)
-	loadsListItem    = regexp.MustCompile(`^\s*(?:[-*]|\d+\.) `)
-)
+var loadsMadeUpNames = []string{"sales.orders", "changed_at", "erp.", "finance_dw"}
 
-// loadsSentences is how many sentences a paragraph or a step holds. Code in
-// the line, the target of a link and the number of a step are no part of a
-// sentence, so the full stop of `orders.yaml` ends none.
-func loadsSentences(text string) int {
-	text = loadsListItem.ReplaceAllString(text, "")
-	text = loadsLinkTarget.ReplaceAllString(loadsInlineCode.ReplaceAllString(text, "code"), "]")
-	return len(loadsSentenceEnd.FindAllString(strings.TrimSpace(text), -1))
-}
-
-// loadsProse are the paragraphs and the steps of a page, each as one line of
-// text: a step or a bullet is one of its own, and so is each paragraph under
-// it. Headings, tables and blocks of code are left out.
-func loadsProse(text string) []string {
-	var out []string
-	blocks, isCode := docParagraphs(text)
-	for n, block := range blocks {
-		first := strings.TrimSpace(block[0])
-		if isCode[n] || strings.HasPrefix(first, "#") || strings.HasPrefix(first, "|") {
-			continue
-		}
-		var item []string
-		flush := func() {
-			if len(item) > 0 {
-				out = append(out, strings.Join(item, " "))
-			}
-			item = nil
-		}
-		for _, line := range block {
-			if loadsListItem.MatchString(line) {
-				flush()
-			}
-			item = append(item, strings.TrimSpace(line))
-		}
-		flush()
-	}
-	return out
-}
-
-func TestTheSentenceRuleCountsSentences(t *testing.T) {
-	for text, want := range map[string]int{
-		"Open `pipelines/orders.yaml`. Add the key.":                                 2,
-		"See [the page](../reference/merge.md#merge-by-key) first.":                  1,
-		"1. Run it again. Nothing loads, and that's the point: scoot remembers. Go.": 3,
-		"Does it stop? It does not.":                                                 2,
-		"It ends with the id (`run 01a2`).":                                          1,
-	} {
-		if got := loadsSentences(text); got != want {
-			t.Errorf("%q has %d sentences, want %d", text, got, want)
-		}
-	}
-	prose := loadsProse("# Title\n\nOne. Two.\n\n1. A step.\n2. Another.\n   Still it.\n\n   ```sh\n   scoot run\n   ```\n\n| a | b |\n|---|---|\n")
-	if want := []string{"One. Two.", "1. A step.", "2. Another. Still it."}; strings.Join(prose, "|") != strings.Join(want, "|") {
-		t.Errorf("the prose is %q, want %q", prose, want)
-	}
-}
-
-// A page opens with one sentence that says who it is for and what it gets
-// them, and no paragraph and no step of it is over three sentences.
-func TestTheLoadsAndRepairsPagesKeepTheRulesOfAHowToPage(t *testing.T) {
+// The examples read the tables of Adventure Works and not the made-up ones of
+// the guides the pages were moved from.
+func TestTheLoadsAndRepairsPagesNameNoMadeUpTable(t *testing.T) {
 	for _, page := range loadsAndRepairsPages {
 		text := readDoc(t, page)
-		prose := loadsProse(text)
-		if len(prose) == 0 {
-			t.Errorf("%s has no prose", page)
-			continue
-		}
-		// The sentence that sends the reader to the glossary follows it on
-		// every page that marks the glossary's words.
-		opening := strings.TrimSuffix(prose[0], " Words in **bold** are defined in the [glossary](../../GLOSSARY.md).")
-		if !strings.HasPrefix(opening, "For ") || loadsSentences(opening) != 1 {
-			t.Errorf("%s opens with %q, and not with one sentence that says who it is for", page, opening)
-		}
-		for _, p := range prose {
-			if n := loadsSentences(p); n > 3 {
-				t.Errorf("%s: %d sentences in one paragraph or step: %q", page, n, p)
-			}
-		}
-		if len(prose) < 2 || !strings.HasPrefix(prose[1], "You'll need ") {
-			t.Errorf("%s does not say what the reader needs straight after its opening", page)
-		}
-	}
-}
-
-var (
-	loadsConnectionValue = regexp.MustCompile(`^\s*(host|user|password|service_name): *(.*)$`)
-	loadsMadeUpNames     = []string{"sales.orders", "changed_at", "erp.", "finance_dw"}
-)
-
-// Every host, login and secret is a reference to a variable, and the examples
-// read the tables of Adventure Works and not the made-up ones of the guides
-// the pages were moved from.
-func TestTheLoadsAndRepairsPagesNameNoServerAndNoMadeUpTable(t *testing.T) {
-	for _, page := range loadsAndRepairsPages {
-		text := readDoc(t, page)
-		for _, block := range docBlocks(text) {
-			for _, line := range block.lines {
-				if m := loadsConnectionValue.FindStringSubmatch(line); m != nil && !strings.HasPrefix(m[2], "{env: ") {
-					t.Errorf("%s:%d: %s is %q, and not a reference to a variable", page, block.line, m[1], m[2])
-				}
-			}
-		}
 		says(t, page, text, loadsMadeUpNames...)
 		if !strings.Contains(text, "Adventure Works") {
 			t.Errorf("%s does not say that its examples are of Adventure Works", page)
