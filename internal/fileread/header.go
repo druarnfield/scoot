@@ -64,14 +64,18 @@ func match(columns []Column, header []field) ([]int, error) {
 			places[i] = found[0]
 		case c.Position == 0 && len(found) > 1:
 			one, other := found[0], found[1]
-			return nil, fmt.Errorf("has two columns for %s: %q, the %s, and %q, the %s; "+
-				"a column is found by its header, whatever its case, and with a space, a line break, - and / read as _: give the entry column: to say which of them it is",
-				c.shown(), header[one].text, ordinal(one+1), header[other].text, ordinal(other+1))
+			const rule = "a column is found by its header, whatever its case, and with a space, a line break, - and / read as _: give the entry column: to say which of them it is"
+			return nil, &shapeError{
+				said: fmt.Sprintf("has two columns for %s: %q, the %s, and %q, the %s; %s",
+					c.shown(), header[one].text, ordinal(one+1), header[other].text, ordinal(other+1), rule),
+				recorded: fmt.Sprintf("has two columns for %s, the %s and the %s; %s", c.shown(), ordinal(one+1), ordinal(other+1), rule),
+			}
 		case c.Position > 0 && slices.Contains(found, at):
 			places[i] = at
 		case c.Position > 0 && len(found) > 0:
-			return nil, fmt.Errorf("has %s as its %s column, %q, and the entry says column: %d: both must hold",
-				c.shown(), ordinal(found[0]+1), header[found[0]].text, c.Position)
+			has := fmt.Sprintf("has %s as its %s column", c.shown(), ordinal(found[0]+1))
+			says := fmt.Sprintf(", and the entry says column: %d: both must hold", c.Position)
+			return nil, &shapeError{said: fmt.Sprintf("%s, %q%s", has, header[found[0]].text, says), recorded: has + says}
 		case c.Position > 0 && len(c.Header) == 0 && at < len(keys) && keys[at] == "":
 			// A column with no header is found by its position alone.
 			places[i] = at

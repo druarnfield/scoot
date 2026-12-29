@@ -268,3 +268,29 @@ func BenchmarkMatch(b *testing.B) {
 		}
 	}
 }
+
+func TestTheLiteralPatternOfANameFitsItAndNoOther(t *testing.T) {
+	for name, want := range map[string]string{
+		"2026/sales.xlsx":  "2026/sales.xlsx",
+		"sales {a}.xlsx":   "sales ~{a~}.xlsx",
+		"a*b?.csv":         "a~*b~?.csv",
+		"~**.csv":          "~~~*~*.csv",
+		"[1] ~$draft.xlsx": "[1] ~~$draft.xlsx",
+	} {
+		got := filepattern.Literal(name)
+		if got != want {
+			t.Errorf("the literal pattern of %q is %q, want %q", name, got, want)
+		}
+		p, err := filepattern.Parse(got)
+		if err != nil {
+			t.Errorf("the literal pattern of %q: %v", name, err)
+			continue
+		}
+		if fit := p.Match(name).Fit; fit != filepattern.Fits {
+			t.Errorf("%q does not fit its literal pattern %q: %v", name, got, fit)
+		}
+		if fit := p.Match("x" + name).Fit; fit != filepattern.No {
+			t.Errorf("x%s fits the literal pattern %q: %v", name, got, fit)
+		}
+	}
+}

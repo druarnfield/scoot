@@ -14,6 +14,7 @@ func TestTheTextOfADamagedCellIsNotInTheTextForScootsRecords(t *testing.T) {
 		"a number":        {`<v>12.5</v>`, `<v>KX-7001</v>`, `a number cell holding "KX-7001"`, "a number cell that holds no number"},
 		"a yes or no":     {`t="b"><v>1</v>`, `t="b"><v>KX-7001</v>`, `a boolean cell holding "KX-7001"`, "a boolean cell that holds neither yes nor no"},
 		"a shared string": {`<v>2</v>`, `<v>KX-7001</v>`, `a shared string numbered "KX-7001"`, "a shared string with no number"},
+		"an & in a text":  {`<t>Qty</t>`, `<t>&KX-7001;</t>`, "the entity &KX-7001; is not one of XML's five", "an entity that is not one of XML's five"},
 	} {
 		parts := base()
 		if parts[sheet1] = strings.Replace(parts[sheet1], c.was, c.is, 1); !strings.Contains(parts[sheet1], "KX-7001") {

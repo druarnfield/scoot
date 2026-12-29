@@ -6,7 +6,10 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
+
+	"github.com/druarnfield/scoot/internal/filepattern"
 )
 
 // Draft is a guessed declaration of one sheet table.
@@ -35,11 +38,20 @@ type Written struct {
 	Source, Target, Strategy string
 }
 
+// FilesOf is the files key of a draft of one workbook given by its path: the
+// pattern that fits its name and no other.
+func FilesOf(name string) string { return filepattern.Literal(name) }
+
 // Text is the draft as a pipeline file. Its source, target and strategy
 // are blank unless given, so validate refuses it as it stands.
 func (d Draft) Text(w Written) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "# A draft by scoot suggest from %s, sheet %s.\n", d.File, strconv.Quote(d.Sheet))
+	file := d.File
+	if strings.ContainsFunc(file, func(r rune) bool { return !unicode.IsPrint(r) }) {
+		// A line break in it would end the comment.
+		file = strconv.Quote(file)
+	}
+	fmt.Fprintf(&b, "# A draft by scoot suggest from %s, sheet %s.\n", file, strconv.Quote(d.Sheet))
 	b.WriteString("# Every line is a guess, made once: check it against the preview below.\n")
 	for _, note := range d.Notes {
 		fmt.Fprintf(&b, "# %s\n", note)

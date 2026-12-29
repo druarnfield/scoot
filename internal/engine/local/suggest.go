@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/druarnfield/scoot/internal/engine"
 	"github.com/druarnfield/scoot/internal/extract"
@@ -83,7 +84,9 @@ func suggestRefused(format string, args ...any) error {
 }
 
 // isWorkbookPath says what was named is a file's path and not a pipeline's
-// name: it ends as a file does, or holds a path separator.
+// name: it ends as a file does, or holds a path separator. No pipeline is
+// taken for a file by it: a pipeline's name holds lower-case letters, digits
+// and underscores only (project.Load).
 func isWorkbookPath(of string) bool {
 	return filepath.Ext(of) != "" || strings.ContainsAny(of, `/\`)
 }
@@ -105,7 +108,10 @@ func ofWorkbook(of, passwordVar string) (drafting, error) {
 		return drafting{}, suggestRefused("%s is no path of a file: %v", of, err)
 	}
 	if ext := strings.ToLower(filepath.Ext(path)); ext != ".xlsx" && ext != ".xlsm" {
-		return drafting{}, suggestRefused("%s is not a workbook: suggest drafts the declaration of a workbook, an .xlsx or .xlsm file, or of a pipeline that reads them", of)
+		return drafting{}, suggestRefused("%s is not a workbook: suggest drafts the declaration of a workbook, an .xlsx or .xlsm file, or of a pipeline that reads them, and a pipeline's name holds no dot and no slash", of)
+	}
+	if !utf8.ValidString(path) {
+		return drafting{}, suggestRefused("%q is not UTF-8, and a pipeline file is, so no files: of one can name it: rename the file, or the folder it is in, or draft from a copy with another name", of)
 	}
 	if info, err := os.Stat(path); err != nil || info.IsDir() {
 		return drafting{}, suggestRefused("there is no file %s", of)
@@ -116,7 +122,7 @@ func ofWorkbook(of, passwordVar string) (drafting, error) {
 			project.SourcesDir + "/" + draftSource + ".yaml": "type: local\nroot: " + strconv.Quote(filepath.Dir(path)) + "\n",
 		},
 		path: project.PipelinesDir + "/" + draftPipeline + ".yaml", name: draftPipeline,
-		written: suggest.Written{Files: filepath.Base(path), PasswordVar: passwordVar, Source: draftSource, Target: "dbo." + draftPipeline, Strategy: draftStrategy},
+		written: suggest.Written{Files: suggest.FilesOf(filepath.Base(path)), PasswordVar: passwordVar, Source: draftSource, Target: "dbo." + draftPipeline, Strategy: draftStrategy},
 	}, nil
 }
 

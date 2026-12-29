@@ -57,6 +57,19 @@ const signs = "*?~{}"
 // folderSign is what stands for any number of folders.
 const folderSign = "**"
 
+// Literal is the pattern that fits one name and no other: the name with ~
+// before each character that is a sign in a pattern.
+func Literal(name string) string {
+	var b strings.Builder
+	for i := 0; i < len(name); i++ {
+		if strings.IndexByte(signs, name[i]) >= 0 {
+			b.WriteByte('~')
+		}
+		b.WriteByte(name[i])
+	}
+	return b.String()
+}
+
 // Parse reads a file pattern. The error says what is wrong with it, and is
 // worded to follow the key the pattern was written under.
 func Parse(text string) (*Pattern, error) {

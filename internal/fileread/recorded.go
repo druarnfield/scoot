@@ -17,3 +17,18 @@ func (e *shapeError) Error() string { return e.said }
 func (e *shapeError) Recorded() string {
 	return e.recorded + "; the names are in the run's log, and are not kept in scoot's records"
 }
+
+// rowsError is a failure of DuckDB's while it read the rows of a Parquet
+// file. Its words may quote a value, such as a text that is not UTF-8, and
+// they are quoted whole or left out, never read (ADR 0018).
+type rowsError struct {
+	// what is the failure, and said the same with DuckDB's words.
+	what, said string
+}
+
+func (e *rowsError) Error() string { return e.said }
+
+// Recorded is the failure as scoot's records keep it.
+func (e *rowsError) Recorded() string {
+	return e.what + "; DuckDB's words are in the run's log, and are not kept in scoot's records"
+}

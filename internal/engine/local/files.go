@@ -13,6 +13,7 @@ import (
 	"github.com/druarnfield/scoot/internal/mssql"
 	"github.com/druarnfield/scoot/internal/numtext"
 	"github.com/druarnfield/scoot/internal/pipelinerun"
+	"github.com/druarnfield/scoot/internal/plan"
 	"github.com/druarnfield/scoot/internal/project"
 	"github.com/druarnfield/scoot/internal/state"
 )
@@ -199,6 +200,15 @@ func (on *filesOf) hash(ctx context.Context, asked []string) ([]extract.HashedFi
 	if len(unmatched) > 0 {
 		return nil, nil, filesRefused("nothing was accepted: %s picks none of the %s that %s finds on the source %s now, by its files and except",
 			strings.Join(unmatched, ", "), numtext.Count(len(names), "matching file"), on.pipeline.Name, name)
+	}
+	// Neither a run nor this can keep such a name in the list: it is refused
+	// before any file is read.
+	if count, said := plan.Unlistable(picked); count > 0 {
+		names, rename := "the name of 1 file", "rename the file"
+		if count > 1 {
+			names, rename = "the names of "+numtext.Count(count, "file"), "rename the files"
+		}
+		return nil, nil, filesRefused("nothing was accepted: the list of loaded files cannot hold %s picked: %s; %s, or pick other files", names, said, rename)
 	}
 	var hashed []extract.HashedFile
 	for _, name := range picked {

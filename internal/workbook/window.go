@@ -407,6 +407,13 @@ func appendAttr(dst, raw []byte) ([]byte, error) {
 	return dst, nil
 }
 
+// badEntity is the fault of an entity that XML does not have. It is a part of
+// a cell's text where an & in that text was not escaped.
+func badEntity(e []byte, what string) error {
+	return &cellError{fmt.Sprintf("the entity &%s; is not %s", e, what), "an entity that is not " + what}
+}
+
+// appendEntity appends the character an entity stands for.
 func appendEntity(dst, e []byte) ([]byte, error) {
 	switch string(e) {
 	case "lt":
@@ -426,7 +433,7 @@ func appendEntity(dst, e []byte) ([]byte, error) {
 		if d[0] == 'x' {
 			d = d[1:]
 			if len(d) == 0 {
-				return dst, fmt.Errorf("the entity &%s; is not a character", e)
+				return dst, badEntity(e, "a character")
 			}
 			for _, c := range d {
 				var h byte
@@ -438,28 +445,28 @@ func appendEntity(dst, e []byte) ([]byte, error) {
 				case c >= 'A' && c <= 'F':
 					h = c - 'A' + 10
 				default:
-					return dst, fmt.Errorf("the entity &%s; is not a character", e)
+					return dst, badEntity(e, "a character")
 				}
 				if n = n<<4 | uint32(h); n > utf8.MaxRune {
-					return dst, fmt.Errorf("the entity &%s; is not a character", e)
+					return dst, badEntity(e, "a character")
 				}
 			}
 		} else {
 			for _, c := range d {
 				if c < '0' || c > '9' {
-					return dst, fmt.Errorf("the entity &%s; is not a character", e)
+					return dst, badEntity(e, "a character")
 				}
 				if n = n*10 + uint32(c-'0'); n > utf8.MaxRune {
-					return dst, fmt.Errorf("the entity &%s; is not a character", e)
+					return dst, badEntity(e, "a character")
 				}
 			}
 		}
 		if !isXMLChar(n) {
-			return dst, fmt.Errorf("the entity &%s; is not a character", e)
+			return dst, badEntity(e, "a character")
 		}
 		return utf8.AppendRune(dst, rune(n)), nil
 	}
-	return dst, fmt.Errorf("the entity &%s; is not one of XML's five", e)
+	return dst, badEntity(e, "one of XML's five")
 }
 
 // hasEscape reports whether text may hold an _xHHHH_ escape.

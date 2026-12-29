@@ -448,7 +448,7 @@ A pipeline reads one **sheet table** from each sheet it picks. `excel:` says whi
 | `every_row_has` | Compulsory. The columns every row of data holds |
 | `drop_rows` | A list of texts. A row with a cell that reads like one is dropped |
 | `ends_at` | A text. The row that holds it, and all below, are not read. Not found: the run fails |
-| `ends_at_blank_row` | `true`: the first blank row ends the table |
+| `ends_at_blank_row` | `true`: the table ends at the first blank row below a row of data, a row where every listed column is blank: a note in another column does not keep the table going |
 | `null_words` | A list. It takes Excel's errors too: `"#N/A"` |
 | `decimal_mark`, `thousands_mark`, `negative`, `symbols`, `formats`, `short_date` | Section 7, once for the pipeline |
 
@@ -471,7 +471,7 @@ A pipeline reads one **sheet table** from each sheet it picks. `excel:` says whi
 |---|---|
 | `fill_down: true` | A blank cell takes the value above it. A new value in a column clears those filled down to its right |
 | `heading_in: <column>`, with `like:` | The section heading above a block of rows: a row whose only text sits in that column and reads like the pattern. Its text is the column's value for every row under it. With no `like`, every row with text in that one cell alone is a heading, a row of data that lost its other cells too: it is counted as one, and `every_row_has` is never asked of it |
-| `right_of: "<label>"` | The value in the cell beside a label above the table |
+| `right_of: "<label>"` | The value of the first filled cell to the right of a label above the table, in the label's row |
 
 **Cells**
 
@@ -632,7 +632,7 @@ It keeps one level: every finding is a problem with a file and a line, and it co
 - **One line for the fetch,** under the event `files_fetched`: `fetched 12 files, 340 MB in 41 s`. Its time is counted inside the extract stage.
 - **Every warning of a file pipeline that is about its data files carries a `code`** in the JSON log. Warnings that a pipeline of any source can give have none: a fetch tried again, whose event is `attempt_retried`; a commit that landed though its answer was an error; the keys of an extract that replace rows unlike them; a load table that was not dropped (two); and a definition history that could not be read.
 - **The closing line** counts new files, changed files and files read again with their group apart; under `duplicate_keys: newest` the rows left out because the target's row is newer; and says so when the file set was empty or files were left as still settling.
-- **Only logged, never recorded:** the count for each rule and each file. A rule's name can hold the author's `drop_rows` text, and scoot's records are to hold no value of a row (the owner's decision, 28 December 2026). So the record's `error_message` keeps, of the values that did not fit, each column's count and the places of its first values; the values themselves are in the run's result and its log. The same holds for a pipeline of any source. Of a merge that fails over its keys, such as one key on more than one row, it keeps how many keys, which columns are the key, and for up to five keys the number of rows and the data files they are in. Of rows that fail the check before writing it keeps each column, its type and the number of rows. A message of SQL Server's own is recorded as it was sent, and some of them quote a value or part of one: 245, 2628, 2627 and 2601 (ADR 0018). **Of a file that is not as declared** (the owner's decision, 29 December 2026): where a column is not found, the record keeps the missing columns and how many columns the row taken for a header names, or in a workbook the number of the nearest row, and none of the names, which are values where a file came without its header. It names the cell of a damaged workbook and leaves out its text. The chunk value an SSAS extract failed on is recorded: it says which statement failed.
+- **Only logged, never recorded:** the count for each rule and each file. A rule's name can hold the author's `drop_rows` text, and scoot's records are to hold no value of a row (the owner's decision, 28 December 2026). So the record's `error_message` keeps, of the values that did not fit, each column's count and the places of its first values; the values themselves are in the run's result and its log. The same holds for a pipeline of any source. Of a merge that fails over its keys, such as one key on more than one row, it keeps how many keys, which columns are the key, and for up to five keys the number of rows and the data files they are in. Of rows that fail the check before writing it keeps each column, its type and the number of rows. A message of SQL Server's own is recorded as it was sent, and some of them quote a value or part of one: 245, 2628, 2627 and 2601 (ADR 0018). **Of a file that is not as declared** (the owner's decision, 29 December 2026): where a column is not found, the record keeps the missing columns and how many columns the row taken for a header names, or in a workbook the number of the nearest row, and none of the names, which are values where a file came without its header. Where two columns fit one entry, a column stands at another place than its entry says or a header is a file column's name, it keeps the places and not the headers. Of a Parquet file whose rows DuckDB cannot read it leaves out DuckDB's words, which can quote a value. It names the cell of a damaged workbook and leaves out its text. The chunk value an SSAS extract failed on is recorded: it says which statement failed.
 - **Plain `status` is unchanged.** It compares no figure of a run with the usual, so an unusual count of dropped rows is seen in `status --run` alone.
 - **`status --run`** shows `source: drop (sftp), files 2026/sales-{month}.csv` and a line such as `files: 36 matched, 2 read (1 new, 1 changed), 34 left out; 14 rows dropped`. Files still settling, or waiting for one that is, follow the files left out in brackets, `33 left out (2 still settling)`, and the loaded files a reread read are counted apart from new and changed ones.
 - **`status --history`** shows how many loaded files the target has, how many of them are accepted, and the newest one loaded. It shows no watermark value: none is recorded.
@@ -645,7 +645,7 @@ The first subcommands, and the first commands besides `run` to write scoot's rec
 |---|---|
 | `scoot files list <pipeline> -e ENV` | Lists the loaded files, with `--file` (exact names or a file pattern) and `--format json`. Reads scoot's records only |
 | `scoot files forget <pipeline> --file …` | Removes the rows. A forgotten file is new to the next run. Reads the records only |
-| `scoot files accept <pipeline> --file …` | Records a file as loaded without loading it, with who did it and when. It connects to the source, fetches and hashes each file so a later change is still noticed, and refuses a name that does not match now |
+| `scoot files accept <pipeline> --file …` | Records a file as loaded without loading it, with who did it and when. It connects to the source, fetches and hashes each file so a later change is still noticed, and refuses a name that does not match now, or one the list cannot hold (`invalid_file_name`, for a run), before anything is read |
 
 - `forget` and `accept` write under the target's lock, print each file they touched, take `--dry-run` and never prompt. `--file` is compulsory on both.
 - `scoot files` keeps its own pattern argument; the pipeline's `except:` and hidden-name rule hold for `run`, `plan` and `preview`.
@@ -723,7 +723,7 @@ Reused: `refused_type`, `load_state_damaged`, `source_unreachable`, `source_meta
 |---|---|
 | `preview_refused` | Added by #412. `scoot preview` has nothing to show: the pipeline reads no data file, no file matches, the source cannot be reached or listed, or `--all-files` is given for a format whose files are not compared |
 | `suggest_refused` | Added by #420. `scoot suggest` has nothing to draft from: the pipeline reads no workbooks, no file matches, the source cannot be reached or listed, the path is of no `.xlsx` or `.xlsm` file, the workbook cannot be opened, or no row looks like a header |
-| `files_refused` | Added by #409. `scoot files` is asked for what it cannot do, with nothing written: the pipeline reads no data files, no file is named, a name or a pattern picks none, a file cannot be read to hash it, or the target's load state is damaged |
+| `files_refused` | Added by #409. `scoot files` is asked for what it cannot do, with nothing written: the pipeline reads no data files, no file is named, a name or a pattern picks none, a file cannot be read to hash it, the list cannot hold a file's name, or the target's load state is damaged |
 | `target_lock_held` | Added by #409. `scoot files forget` or `accept` while a run holds the target's lock |
 | `source_unreachable` | Added by #409. `scoot files accept` cannot reach the source or list its files |
 

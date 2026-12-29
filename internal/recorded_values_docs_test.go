@@ -41,7 +41,8 @@ func TestTheDocumentsSayWhatTheRecordsKeepOfAFileThatIsNotAsDeclared(t *testing.
 		"docs/operations.md": "## File sources",
 	} {
 		section := docSection(t, path, heading)
-		holds(t, path+", "+heading, section, "how many columns the row taken for a header names", "the cell of a damaged workbook")
+		holds(t, path+", "+heading, section, "how many columns the row taken for a header names", "the cell of a damaged workbook",
+			"it keeps the places and not the header", "DuckDB's words, which can quote a value")
 		says(t, path+", "+heading, section, "**Not decided,**")
 	}
 	holds(t, fileSourcesSpec, docSection(t, fileSourcesSpec, "### 20. What a run logs, and `status`"), "the chunk value an SSAS extract failed on is recorded")
