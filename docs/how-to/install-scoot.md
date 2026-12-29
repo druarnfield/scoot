@@ -149,7 +149,7 @@ environments:
    scoot doctor --project-dir /srv/adventure_works
    ```
 
-2. Read the last line. `doctor` checks the versions, every variable the project refers to, the environment's connection and every source, and writes nothing to a database: [the checks](../reference/doctor-checks.md) has each of them.
+2. Read the last line: the number of checks is your project's own, and none should have failed. `doctor` checks the versions, every variable the project refers to, the environment's connection and every source, and writes nothing to a database: [the checks](../reference/doctor-checks.md) has each of them.
 
    ```
    19 checks, 0 failed, 0 warnings.
@@ -165,7 +165,11 @@ The commands of the binary are the image's: `scoot run` where the image takes `r
 scoot() { docker run --rm --env-file /etc/scoot/prod.env -v /srv/adventure_works:/project:ro ghcr.io/druarnfield/scoot:0.3.0 "$@"; }
 ```
 
-The image sees only what you mount. A folder that a [`local` source](../reference/local-source.md) reads needs a `-v` of its own, and the source's `root` is the path inside the container. Mount it at the path it has on the server, as `-v /srv/sales_share:/srv/sales_share:ro`, and one path serves both.
+The image sees only what you mount. A folder that a [`local` source](../reference/local-source.md) reads needs a `-v` of its own, and the source's `root` is the path inside the container. Mount it at the path it has on the server, and one path serves both:
+
+```sh
+scoot() { docker run --rm --env-file /etc/scoot/prod.env -v /srv/adventure_works:/project:ro -v /srv/sales_share:/srv/sales_share:ro ghcr.io/druarnfield/scoot:0.3.0 "$@"; }
+```
 
 If `engine` and the engine differ, every command but `validate` and `doctor` stops with exit code 2, and the refusal says where that version's release is. Install that release, or follow [Upgrade scoot](upgrade-scoot.md) to move the project to this one:
 

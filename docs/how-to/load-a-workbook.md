@@ -22,7 +22,7 @@ root: {env: SALES_SHARE_ROOT}
 
 ## Have scoot draft the pipeline
 
-Give `scoot suggest` the path of one workbook. It needs no project and writes no file: it prints a draft, and under it what a run would read through that draft.
+Give `scoot suggest` the path of one workbook. It needs no project and writes no file: it prints a draft, and under it what a run would read through that draft. Your shell fills in `SALES_SHARE_ROOT` here, so set it there as well as where the project reads it.
 
 ```sh
 scoot suggest "$SALES_SHARE_ROOT/workbooks/sales-by-territory-2024.xlsx" --table
@@ -116,7 +116,7 @@ Ten subtotals and one grand total are 11. Under the rows of data, `Rows not read
 scoot run --select sales_by_territory
 ```
 
-The run logs a line for each workbook with the rows it read and the rows it dropped, and its closing line says how many rows the target has. To check it against the sheet, add up `orders` for 2024 in the target. It comes to 14,244, the workbook's own grand total:
+The run logs a line for each workbook with the rows it read and the rows it dropped, and the pipeline's closing line says how many rows the target has. To check it against the sheet, add up `orders` for 2024 in the target. It comes to 14,244, the workbook's own grand total:
 
 ```sql
 SELECT SUM(orders) FROM staging.sales_by_territory WHERE year = 2024;

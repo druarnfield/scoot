@@ -65,7 +65,7 @@ strategy: full
    |---|---|
    | `certificate signed by unknown authority` | [Supply the CA](#supply-a-ca-bundle) |
    | `certificate is valid for <names>, not <host>` | [Name the host the certificate was issued for](#name-the-host-the-certificate-was-issued-for) |
-   | `doesn't contain any IP SANs` | The server was reached by an address and the certificate names none. If it names a host, [name that host](#name-the-host-the-certificate-was-issued-for); if it names none, it is the next row |
+   | `doesn't contain any IP SANs` | The server was reached by an address and the certificate names none. If it names a host, [name that host](#name-the-host-the-certificate-was-issued-for); if it names none, it is the next row. The server's administrator knows which: the certificate SQL Server makes for itself, when none was installed, names none |
    | `not valid for any names` or `relies on legacy Common Name field` | [Pin the certificate](#pin-a-certificate-that-has-no-names), or [trust it unchecked](#trust-a-certificate-without-checking-it) |
    | No `x509:` reason at all | [A refusal with no `x509:` reason](#a-refusal-with-no-x509-reason) |
 

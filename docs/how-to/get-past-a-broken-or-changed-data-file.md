@@ -30,11 +30,14 @@ scoot files accept sales_orders --file sales-orders/sales-orders-2022-06-03.csv
 scoot run --select sales_orders
 ```
 
-`accept` reads the file once, to record its bytes, and loads none of it. It prints a line for each file, and then how many it recorded. The run then succeeds, and loads the files that waited behind the broken one:
+`accept` reads the file once, to record its bytes, and loads none of it. It prints a line for each file, and then how many it recorded:
 
 ```text
 accepted sales-orders/sales-orders-2022-06-03.csv (962 bytes)
+1 file recorded as loaded into landing_zone.staging.sales_orders, and no row of any was loaded.
 ```
+
+The run then succeeds, and loads the files that waited behind the broken one.
 
 **The accepted file is left out as a loaded file is, and a later change to it is noticed.** When its supplier sends it again under the same name it is a changed file, and stops an `append` pipeline with `changed_file`. Then forget it, and the next run loads it: it gave the target no rows, so none is there twice.
 
@@ -97,14 +100,14 @@ Under `group_replace`, and for a file the pipeline no longer matches, see [what 
 
 Under `append`, `loaded_files_missing` stops a target that has rows and no list. It is what a target last loaded from a database leaves, and the message says that the target `has 63 rows and no list of loaded files`.
 
-If you know which files its rows came from, accept them, all in one command or in several before the next run. Put a pattern in quotes, so that the shell leaves it alone:
+If you know which files its rows came from, accept those and no others, all in one command or in several before the next run. A file you accept is never loaded, so add `--dry-run` first to see which files a pattern takes. Put a pattern in quotes, so that the shell leaves it alone:
 
 ```sh
 scoot files accept sales_orders --file 'sales-orders/sales-orders-2022-05-*.csv' 'sales-orders/sales-orders-2022-06-0?.csv'
 scoot plan --select sales_orders
 ```
 
-The first acceptance makes the list, and the pipeline is no longer stopped: **every matching file you left out is new to the next run.** `plan` counts them, as `1 new`, and `scoot plan --select sales_orders --format json` names each under `file_set`.
+The first acceptance makes the list, and the pipeline is no longer stopped: **every matching file you left out is new to the next run.** `plan` counts them, as `1 new`, and `scoot plan --select sales_orders --format json` names each under `file_set`. Then run the pipeline as usual, and it loads them.
 
 A file accepted this way has `0` under `ROWS` in the list, because scoot loaded none of its rows itself.
 
