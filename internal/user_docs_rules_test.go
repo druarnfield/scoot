@@ -4,6 +4,7 @@ package internal_test
 // audits of the stage found that a test can hold.
 
 import (
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -228,5 +229,52 @@ func TestDocsReferencePagesOfKeysHaveTheirTableFirst(t *testing.T) {
 	}
 	if held < 25 {
 		t.Errorf("%d reference pages have a table of keys, flags or codes: the rule no longer knows one", held)
+	}
+}
+
+var quotedBack = regexp.MustCompile(`^- "(.+)", on \[([^\]]+)\]\(([^)#]+)(#[^)]*)?\)\.$`)
+
+// The page of what is tested lists the statements of what was not tested that
+// stand inside a sentence of another page (the owner's ruling 25): each is
+// quoted as it stands there and links back, so the list cannot outlive a
+// sentence that changes.
+func TestWhatIsTestedListsTheStatementsThatStandInASentenceElsewhere(t *testing.T) {
+	const page = "docs/reference/what-is-tested.md"
+	listed := map[string]bool{}
+	for _, line := range strings.Split(docSection(t, page, "## Stated inside a sentence of another page"), "\n") {
+		if !strings.HasPrefix(line, "- ") {
+			continue
+		}
+		m := quotedBack.FindStringSubmatch(line)
+		if m == nil {
+			t.Errorf("%s: the line %q is not a statement in quotes and a link to its page", page, line)
+			continue
+		}
+		target := filepath.ToSlash(filepath.Join(filepath.Dir(page), m[3]))
+		listed[target+": "+m[1]] = true
+		text := readDoc(t, target)
+		if !strings.Contains(text, m[1]) {
+			t.Errorf("%s quotes %q, and %s does not say it", page, m[1], target)
+		}
+		if title := docHeading.FindStringSubmatch(text); title == nil || title[1] != m[2] {
+			t.Errorf("%s: the link to %s reads %q, and not the page's title", page, target, m[2])
+		}
+	}
+	for _, want := range []string{
+		"docs/reference/variables.md: whether a job object's limit counts was not tested",
+		"docs/reference/environment-connections.md: A run that holds its lock for hours, over a real network, has not been tested.",
+		"docs/reference/environment-connections.md: Seen with CU32 on Linux; not tried on Windows or on another version.",
+		"docs/reference/operating-a-sqlserver-source.md: a locked or expired login (18486, 18487, 18488, not tested)",
+		"docs/reference/ssas-source.md: With a read-only account the server itself refused every lasting change tried",
+		"docs/reference/ssas-statements.md: One refusal was met there, on the Adventure Works sample",
+		"docs/reference/drafting-a-workbook.md: On the generated workbooks scoot is tested with, about half the drafts of a table read it wrongly.",
+		"docs/explanation/choosing-a-strategy.md: **What was not measured:** scoot on the target's own server or beside it, which spares `full` one of its two crossings, a table larger than these, a target whose index starts with another column, and a watermark column on Oracle that can be NULL.",
+	} {
+		if !listed[want] {
+			t.Errorf("%s does not list %q", page, want)
+		}
+	}
+	if len(listed) != 8 {
+		t.Errorf("%s lists %d statements, and the owner's ruling names 8", page, len(listed))
 	}
 }

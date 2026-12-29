@@ -81,6 +81,19 @@ Of [Call scoot from Airflow](../how-to/call-scoot-from-airflow.md):
 - **Tried:** a DAG of this shape ran under Airflow 3.1.7 with provider 4.5.2 on 27 December 2026 (`infra/airflow/`): the image through the `DockerOperator`, the project as a bind mount, every connection value from a Connection, and `{{ run_id }}` as the run key, loading from an Oracle and a SQL Server source.
 - **Not verified:** a retry skipping what had succeeded, a task stopped by Airflow, and how the Airflow UI renders a container line that is itself JSON.
 
+## Stated inside a sentence of another page
+
+A statement that stands inside a sentence about something else stays in its sentence, on its page. Each is quoted here as it stands there:
+
+- "whether a job object's limit counts was not tested", on [The variables scoot reads](variables.md#working-data).
+- "A run that holds its lock for hours, over a real network, has not been tested.", on [The environment's connections](environment-connections.md#verifying-tcp-keep-alive).
+- "Seen with CU32 on Linux; not tried on Windows or on another version.", on [The environment's connections](environment-connections.md).
+- "a locked or expired login (18486, 18487, 18488, not tested)", on [Operating a SQL Server source](operating-a-sqlserver-source.md).
+- "With a read-only account the server itself refused every lasting change tried", on [An SSAS source](ssas-source.md#the-account).
+- "One refusal was met there, on the Adventure Works sample", on [The statement of an SSAS pipeline](ssas-statements.md#what-an-mdx-author-meets).
+- "On the generated workbooks scoot is tested with, about half the drafts of a table read it wrongly.", on [Drafting a pipeline for a workbook](drafting-a-workbook.md).
+- "**What was not measured:** scoot on the target's own server or beside it, which spares `full` one of its two crossings, a table larger than these, a target whose index starts with another column, and a watermark column on Oracle that can be NULL.", on [Choosing a strategy](../explanation/choosing-a-strategy.md#when-a-sweep-is-worth-it-and-which-index-serves-it).
+
 ## The how-to pages
 
 | Page | Run |
