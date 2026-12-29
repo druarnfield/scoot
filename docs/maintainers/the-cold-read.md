@@ -44,6 +44,7 @@ Three pages are read with the dev servers standing in for the reader's own (`doc
 - **Oracle over TCPS** is read against the dev machine's container Oracle, whose listener has a TCPS address and whose CA and wallet are in `internal/testdb/testdata/oracle-tcps/`. The dev server `oracle` has none.
 - **Airflow** is the dev machine's (`docs/agents/airflow.md`), started with a DAGs folder of the reader's own in place of `infra/airflow/dags`, which holds the page's DAG file already.
 - Make a database on `target` for each reader, and drop it when the reader is done.
+- **Tell the Airflow reader to clear, trigger and mark only its own runs.** The Airflow holds the runs of earlier work under the same DAG names. In December 2026 a reader cleared the failed tasks of a DAG with no run named, and a failed task of an older run ran again and now reads `success`.
 
 ## What to do with what comes back
 
