@@ -81,7 +81,7 @@ type PipelinePlan struct {
 	Key []string `json:"key"`
 	// ClusteredIndex is the declared key columns in key order; nil for a
 	// heap.
-	ClusteredIndex []string    `json:"clustered_index"`
+	ClusteredIndex []string    `json:"clustered_index" list:"null_when_none"`
 	Outcome        PlanOutcome `json:"outcome"`
 	// Action is nil when the pipeline is skipped or blocked.
 	Action *Action `json:"action"`
@@ -97,7 +97,7 @@ type PipelinePlan struct {
 	TargetRows *int64 `json:"target_rows"`
 	// Definition is the whole target definition on a first run, one entry
 	// per column in the extract's order; nil otherwise.
-	Definition []DefinitionColumn `json:"definition"`
+	Definition []DefinitionColumn `json:"definition" list:"null_when_none"`
 	// DefinitionChanges is empty on a first run.
 	DefinitionChanges []DefinitionChange `json:"definition_changes"`
 	Warnings          []Warning          `json:"warnings"`
@@ -209,7 +209,7 @@ type DefinitionChange struct {
 type DefinitionSide struct {
 	Type           *string  `json:"type"`
 	Nullable       *bool    `json:"nullable"`
-	ClusteredIndex []string `json:"clustered_index"`
+	ClusteredIndex []string `json:"clustered_index" list:"null_when_none"`
 }
 
 // DefinitionChangeCode is a code from the closed set of the differences

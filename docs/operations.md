@@ -131,7 +131,7 @@ With `tcps: true` the server's certificate is checked against the CAs scoot trus
 
 ## Working data
 
-DuckDB runs in memory with no database file; it spills to disk under pressure.
+DuckDB runs in memory with no database file; it spills to disk under pressure. What it spills is the rows of the pipeline being run, unencrypted, so `SCOOT_TEMP_DIR` wants the care the data does.
 
 | Variable | Default | Sets |
 |---|---|---|
@@ -315,7 +315,7 @@ The warning changes neither the run's outcome nor its exit code, and nothing act
 
 The header gives the run's outcome, start and finish, its run key and selectors, the engine version that made it, whether it was a full refresh, a [reread](#reading-every-row-again) or a [sweep](#finding-what-a-merge-missed), and who invoked it: the SQL Server login and the host scoot ran on, as `login@host` (in a container, the container's host name).
 
-Each pipeline run has its row and, when it failed or was interrupted, its error. Beneath are the values it recorded, each only where it applies:
+Each pipeline run has its row and, when it failed or was interrupted, its error. For a failed check before writing and for a merge that failed over its keys, the error here is shorter than the run's own: it keeps the columns and the counts and none of the values it shows, and says that they are in the run's log. Beneath are the values it recorded, each only where it applies:
 
 | Line | JSON field | Shown for |
 |---|---|---|
@@ -479,7 +479,7 @@ What to expect:
 
 - **Errors.** A failed connect, extract or metadata read carries the server's own code and message (`ORA-…`), the host and the port. Scoot adds no statement, password or cell value to it. An unconstrained `NUMBER` that does not fit `decimal(38,10)` fails the read with an error that names the column and not the value.
 - **A refused login** is `ORA-01017`, `ORA-28000`, `ORA-28001` or `ORA-01045`. It is remembered for the run: scoot does not try that source's login again for another pipeline. Every other failure to connect says "could not connect". Nothing is retried.
-- **Cancel.** A cancelled run returns promptly, whether Oracle was still working on the statement or sending rows.
+- **Cancel.** A cancelled run returns promptly, whether Oracle was still working on the statement, sending rows, or no longer answering.
 - **Native network encryption does not work on an unpatched Oracle 19c.** Whichever side turns it on, over TCP or TCPS, the driver fails while connecting; scoot reports it as could not connect, and says so. TCPS to such a server that *requires* native encryption fails under every setting, with "the server closed the connection during the handshake". `data_integrity` on its own works.
 - **Speed.** An extract is one statement on one connection, read in one stream. The build is held to 1.25 times the time the `oracle_scanner` extension took on the same table, measured on a CI runner. That is what the build is held to, not a promise for your tables.
 
@@ -502,10 +502,10 @@ What scoot sets on every connection to a SQL Server source, none of it a setting
 
 What to expect:
 
-- **Errors.** A failed connect, extract or metadata read carries the server's message, followed by `(SQL Server error N, state S)`, with the procedure and line when the error came from one; a reply with several errors gives every message in the order sent. A failure to connect names the host and the port. Scoot adds no statement, password or cell value. The words the extension put in front (`MSSQL connection validation failed:`, `Authentication failed for user`, `Invalid Error:`) are gone from a source's errors: match on the error code, never on the text. SQL Server's message is passed on as sent, and two of its messages quote part of a cell value: error 245 (a failed conversion) and error 2628 (a value too long for its column). An error text, a log line or the run's row in the state schema can therefore hold part of a value.
+- **Errors.** A failed connect, extract or metadata read carries the server's message, followed by `(SQL Server error N, state S)`, with the procedure and line when the error came from one; a reply with several errors gives every message in the order sent. A failure to connect names the host and the port. Scoot adds no statement, password or cell value. The words the extension put in front (`MSSQL connection validation failed:`, `Authentication failed for user`, `Invalid Error:`) are gone from a source's errors: match on the error code, never on the text. SQL Server's message is passed on as sent, and two of its messages quote part of a cell value: error 245 (a failed conversion) and error 2628 (a value too long for its column). Two more quote a key's values, where somebody has put a unique constraint (2627) or a unique index (2601) on a target. An error text, a log line or the run's row in the state schema can therefore hold part of a value.
 - **A refused login** is SQL Server's error 18456. It is remembered for the run: scoot does not try that source's login again for another pipeline, so a wrong password is one bad login. Every other failure to connect says "could not connect", a database that cannot be opened and a locked or expired login (18486, 18487, 18488, not tested) included, and is tried again for each pipeline. Nothing is retried within a pipeline run.
 - **A column scoot cannot read** (a `sql_variant`, a CLR type such as `geography`, or a `char`, `varchar` or `text` column of a query in a collation that is not `_UTF8`) is refused by `plan` and `run` by its name before a row is read, as before.
-- **Cancel.** A cancelled run returns promptly, whether SQL Server was still working on the statement or sending rows: the driver tells the server to stop.
+- **Cancel.** A cancelled run returns promptly, whether SQL Server was still working on the statement, sending rows, or no longer answering: the driver tells the server to stop, and scoot closes the connection when the server does not confirm it within 2 seconds.
 - **A lost connection** fails the extract, saying how many rows had arrived. A connection to the environment that is lost fails the load or the apply. The message does not say why the connection went: run with `--log-level debug`, and the log has the driver's own reason, for Oracle too.
 - **Speed.** An extract is one statement on one connection, read in one stream. The build is held to 1.25 times the time the `mssql` extension took on the same table, measured on a CI runner. That is what the build is held to, not a promise for your tables.
 
@@ -564,11 +564,11 @@ A pipeline's error carries SQL Server's number in `sql_error_number` when SQL Se
 
 Output streams: stdout carries only a command's result; stderr carries the log and errors. `run` has no result document: everything it prints is a log line on stderr, ending with a closing line that names the run id and outcome. With `--format json`, exit 0 or 1 means the document is complete and exit 2 means stdout is empty.
 
-Passwords: before any line is written, on both streams, every occurrence of the value of a variable referenced by a `password` key is replaced with `***`, but only for values of 6 characters or more. `doctor` warns (`short_password`, naming the variable) when one is shorter.
+Secrets: before any line is written, on both streams, every occurrence of the value of a variable referenced by a secret key is replaced with `***`, but only for values of 6 characters or more. Today `password` is the only secret key. A value of many lines is replaced as its whole text and as each of its lines of 6 characters or more. `doctor` warns (`short_password`, naming the variable) when one is shorter.
 
 ## The checks before a first run
 
-`scoot doctor` is read-only and runs every check it can, even after one fails: the engine and DuckDB versions, the CA bundle, the temp directory, the memory limit, every referenced variable, the environment's connection, the state schema, each database, the right to create schemas, and every source. A warning (an orphan load table or key table, a target whose pipeline is gone) never changes its exit code. When `doctor` cannot list a database's load tables it says so in a warning of its own (`load_tables_unread`): no orphan load table is reported for that database then, and there may be one. `plan` needs read-only credentials for the environment, including the `_scoot` schema, and for each source.
+`scoot doctor` is read-only and runs every check it can, even after one fails: the engine and DuckDB versions, the CA bundle, the temp directory, the memory limit, every referenced variable, the environment's connection, the state schema, each database, the right to create schemas, and every source. A warning (an orphan load table or key table, a target whose pipeline is gone) never changes its exit code. When `doctor` cannot list a database's load tables it says so in a warning of its own (`load_tables_unread`): no orphan load table is reported for that database then, and there may be one. In the same way, when it cannot read the managed targets from `_scoot` it says so (`targets_unread`): no `target_without_pipeline` is reported then, and there may be a target without a pipeline. `plan` needs read-only credentials for the environment, including the `_scoot` schema, and for each source.
 
 Every driver is compiled into scoot, so `doctor` always tries the environment and every source whose variables are set.
 

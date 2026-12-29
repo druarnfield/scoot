@@ -211,15 +211,15 @@ func (e *Environment) Resolve(lookup Lookup) (ResolvedEnvironment, []engine.Prob
 // EnvVars are the variables the source refers to, sorted.
 func (s *Source) EnvVars() []string {
 	var r refs
-	switch {
-	case s.SQLServer != nil:
+	switch s.Type {
+	case SourceSQLServer:
 		ref(&r, s.SQLServer.Host)
 		ref(&r, s.SQLServer.Port)
 		ref(&r, s.SQLServer.Database)
 		ref(&r, s.SQLServer.User)
 		ref(&r, s.SQLServer.Password)
 		s.SQLServer.encryption().refs(&r)
-	case s.Oracle != nil:
+	case SourceOracle:
 		ref(&r, s.Oracle.Host)
 		ref(&r, s.Oracle.Port)
 		ref(&r, s.Oracle.ServiceName)
@@ -230,13 +230,17 @@ func (s *Source) EnvVars() []string {
 		ref(&r, s.Oracle.Wallet)
 		ref(&r, s.Oracle.NativeEncryption)
 		ref(&r, s.Oracle.DataIntegrity)
-	case s.SSAS != nil:
+	case SourceSSAS:
 		ref(&r, s.SSAS.Host)
 		ref(&r, s.SSAS.Port)
 		ref(&r, s.SSAS.Instance)
 		ref(&r, s.SSAS.Database)
 		ref(&r, s.SSAS.User)
 		ref(&r, s.SSAS.Password)
+	case "":
+		// It could not be read, which is reported.
+	default:
+		panic(&UnnamedKindError{Switch: "the variables a source needs", Kind: s.Type})
 	}
 	return r.sorted()
 }
@@ -246,13 +250,17 @@ func (s *Source) EnvVars() []string {
 // have no effect beside the others.
 func (s *Source) ResolveProblems(lookup Lookup) []engine.Problem {
 	var problems []engine.Problem
-	switch {
-	case s.SQLServer != nil:
+	switch s.Type {
+	case SourceSQLServer:
 		_, problems = s.SQLServer.ResolveAt(s.Path, lookup)
-	case s.Oracle != nil:
+	case SourceOracle:
 		_, problems = s.Oracle.ResolveAt(s.Path, lookup)
-	case s.SSAS != nil:
+	case SourceSSAS:
 		_, problems = s.SSAS.ResolveAt(s.Path, lookup)
+	case "":
+		// It could not be read, which is reported.
+	default:
+		panic(&UnnamedKindError{Switch: "the problems of a source's values", Kind: s.Type})
 	}
 	return problems
 }
@@ -392,25 +400,4 @@ func (p *Pipeline) OwnTimeLimit() time.Duration {
 // statement no pipeline sends, and of a pipeline that sets none.
 func (s ResolvedSSASSource) TimeLimit() time.Duration {
 	return time.Duration(s.TimeLimitMinutes) * time.Minute
-}
-
-// PasswordEnvVars are the variables any password key of the project refers
-// to, in every environment and every source, sorted. Their values are what
-// the engine redacts.
-func (p *Project) PasswordEnvVars() []string {
-	var r refs
-	for _, e := range p.File.Environments {
-		ref(&r, e.Password)
-	}
-	for _, s := range p.Sources {
-		switch {
-		case s.SQLServer != nil:
-			ref(&r, s.SQLServer.Password)
-		case s.Oracle != nil:
-			ref(&r, s.Oracle.Password)
-		case s.SSAS != nil:
-			ref(&r, s.SSAS.Password)
-		}
-	}
-	return r.sorted()
 }

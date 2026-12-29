@@ -147,6 +147,9 @@ type failure struct {
 	msg  string
 	// number is the SQL Server error number, or zero.
 	number int
+	// recorded is the message as scoot's records keep it, where msg holds
+	// values of rows; empty where msg is what is kept.
+	recorded string
 }
 
 func fail(code engine.PipelineErrorCode, format string, args ...any) *failure {
@@ -157,11 +160,32 @@ func fail(code engine.PipelineErrorCode, format string, args ...any) *failure {
 // message ends with its text and carries its SQL Server number.
 func failWith(code engine.PipelineErrorCode, err error, format string, args ...any) *failure {
 	f := &failure{code: code, msg: fmt.Sprintf(format, args...) + ": " + err.Error()}
+	var kept interface {
+		error
+		Recorded() string
+	}
+	if errors.As(err, &kept) {
+		// The words around it, such as the data file's name and the cell, are
+		// kept. Where they do not hold its text as it stands, they may hold
+		// the values in another form, and it is recorded alone.
+		recorded := strings.Replace(err.Error(), kept.Error(), kept.Recorded(), 1)
+		if recorded == err.Error() {
+			recorded = kept.Recorded()
+		}
+		f.recorded = fmt.Sprintf(format, args...) + ": " + recorded
+	}
 	var sqlErr *mssql.Error
 	if errors.As(err, &sqlErr) {
 		f.number = sqlErr.Number
 	}
 	return f
+}
+
+// failOver is the failure of a check that rows of the extract, or of the
+// source, do not pass: its message shows values of them, and scoot's records
+// get the report's other text.
+func failOver(rows definition.Report) *failure {
+	return &failure{code: engine.FailCheckFailed, msg: rows.Message, recorded: rows.Recorded}
 }
 
 // Run runs the four stages of one pipeline run: extract, check, load, apply.
@@ -208,7 +232,7 @@ func Run(ctx context.Context, req Request) (engine.PipelineResult, Applied) {
 			// not refused.
 			outcome = engine.OutcomeInterrupted
 		} else {
-			r.result.Error = &engine.PipelineError{Code: f.code, Message: f.msg}
+			r.result.Error = &engine.PipelineError{Code: f.code, Message: f.msg, Recorded: f.recorded}
 			if f.number != 0 {
 				r.result.Error.SQLErrorNumber = &f.number
 			}
@@ -426,7 +450,7 @@ func (r *run) stages(ctx context.Context) *failure {
 	// Each column with a declared type is converted to it on the way. A
 	// violation fails the pipeline run here, before anything is sent.
 	started = time.Now()
-	doesNotFit := func(violations []definition.Violation) string {
+	doesNotFit := func(violations []definition.Violation) definition.Report {
 		return definition.CheckFailed(r.Target.String(), violations)
 	}
 	if f := r.check(ctx, stage, def, key, newest, facts.Input.Target, doesNotFit); f != nil {
@@ -882,7 +906,7 @@ func (r *run) apply(ctx context.Context, control *mssql.Tx, decision plan.Decisi
 // is to be tested against it.
 //
 // says words what the rows offend.
-func (r *run) check(ctx context.Context, stage string, def definition.Definition, key []string, newest *newestRow, target plan.Target, says func([]definition.Violation) string) *failure {
+func (r *run) check(ctx context.Context, stage string, def definition.Definition, key []string, newest *newestRow, target plan.Target, says func([]definition.Violation) definition.Report) *failure {
 	var page *definition.CodePage
 	if def.NeedsCodePage() {
 		holds, err := r.Environment.CodePage(ctx, target.Collation)
@@ -898,7 +922,7 @@ func (r *run) check(ctx context.Context, stage string, def definition.Definition
 		return fail(engine.FailCheckFailed, "the check before writing could not be made: %v", err)
 	}
 	if len(violations) > 0 {
-		return fail(engine.FailCheckFailed, "%s", says(violations))
+		return failOver(says(violations))
 	}
 	return nil
 }
@@ -953,13 +977,13 @@ func (r *run) gone(table definition.Table) {
 
 // repeated words the failure of a table that has one key on more than one
 // row: keys are some of the total such keys.
-type repeated func(def definition.Definition, key []string, total int64, keys []definition.RepeatedKey) string
+type repeated func(def definition.Definition, key []string, total int64, keys []definition.RepeatedKey) definition.Report
 
 // repeatedInExtract is that for the load table, whose rows are the extract's.
 // newestBy is the watermark column when only the newest row of each key is
 // left, and empty otherwise: what is left of one key is then a tie.
 func (r *run) repeatedInExtract(newestBy string) repeated {
-	return func(def definition.Definition, key []string, total int64, keys []definition.RepeatedKey) string {
+	return func(def definition.Definition, key []string, total int64, keys []definition.RepeatedKey) definition.Report {
 		if newestBy != "" {
 			return definition.KeysTied(r.Target.String(), def, key, newestBy, total, keys)
 		}
@@ -986,7 +1010,7 @@ func (r *run) oneRowForEachKey(ctx context.Context, in filling, key []string, sa
 			found[i].Values = append(found[i].Values, mssql.String(value))
 		}
 	}
-	return fail(engine.FailCheckFailed, "%s", says(in.def, key, mssql.Int(rows[0][0]), found))
+	return failOver(says(in.def, key, mssql.Int(rows[0][0]), found))
 }
 
 // noUnlikeKey fails a merge that would replace a row of the target whose key
@@ -1007,15 +1031,15 @@ func (r *run) noUnlikeKey(ctx context.Context, control *mssql.Tx, load definitio
 		r.warn("%s", definition.KeysReplaced(r.Target.String(), def, key, total, unlike))
 		return nil
 	}
-	return fail(engine.FailCheckFailed, "%s", definition.KeysUnlike(r.Target.String(), def, key, total, unlike))
+	return failOver(definition.KeysUnlike(r.Target.String(), def, key, total, unlike))
 }
 
 // twoWays words the failure of a table that holds one key in two ways: keys
 // are some of the total such keys.
-type twoWays func(def definition.Definition, key []string, total int64, keys []definition.TwoWays) string
+type twoWays func(def definition.Definition, key []string, total int64, keys []definition.TwoWays) definition.Report
 
 // twoWaysInExtract is that for the load table, whose rows are the extract's.
-func (r *run) twoWaysInExtract(def definition.Definition, key []string, total int64, keys []definition.TwoWays) string {
+func (r *run) twoWaysInExtract(def definition.Definition, key []string, total int64, keys []definition.TwoWays) definition.Report {
 	return definition.KeysWrittenInTwoWays(r.Target.String(), def, key, total, keys)
 }
 
@@ -1040,7 +1064,7 @@ func (r *run) oneWayForEachKey(ctx context.Context, in filling, key []string, sa
 		values := texts(row[1:])
 		keys[i] = definition.TwoWays{One: values[:len(key)], Other: values[len(key):]}
 	}
-	return fail(engine.FailCheckFailed, "%s", says(in.def, key, mssql.Int(rows[0][0]), keys))
+	return failOver(says(in.def, key, mssql.Int(rows[0][0]), keys))
 }
 
 // unlikeKeys runs a query of keys that only compare as equal, and returns how

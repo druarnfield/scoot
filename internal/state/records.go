@@ -279,13 +279,18 @@ func sweepSets(s *engine.RunSweep) string {
 }
 
 // Fail marks a pipeline run failed with its error: the error's code, the
-// SQL Server number when there is one, and the first error's text. It is a
+// SQL Server number when there is one, and the first error's text, or what
+// the error gives to be recorded in its place: no value from a data file is
+// written to scoot's records. It is a
 // statement of its own, sent after the control transaction rolled back, and
 // it leaves a row that has recorded an outcome as it is.
 func Fail(ctx context.Context, r mssql.Executor, runID, pipeline string, stages Stages, failure engine.PipelineError) error {
 	number := "NULL"
 	if failure.SQLErrorNumber != nil {
 		number = fmt.Sprint(*failure.SQLErrorNumber)
+	}
+	if failure.Recorded != "" {
+		failure.Message = failure.Recorded
 	}
 	_, err := r.Exec(ctx, fmt.Sprintf(`UPDATE _scoot.pipeline_runs SET outcome = %s, finished_at = SYSUTCDATETIME(), %s,
 	error_code = %s, error_number = %s, error_message = %s

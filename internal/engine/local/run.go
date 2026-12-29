@@ -609,7 +609,7 @@ const (
 // selection, and the variables of the chosen environment and, when the
 // operation reads sources, of the sources the selected pipelines use, and
 // no others. From the moment the project is read, c redacts the values of
-// its password variables.
+// its secrets.
 func (e *Engine) prepare(c *call, projectDir, environment string, selectors, excludes []string, sources bool) (*prepared, error) {
 	return e.prepareWith(c, projectDir, environment, func(p *project.Project) ([]*project.Pipeline, error) { return p.Select(selectors, excludes) }, sources)
 }
@@ -774,10 +774,14 @@ func declarationOf(p *project.Project, pipeline *project.Pipeline) state.Declara
 	d := state.Declaration{
 		Fingerprint: pipeline.DeclarationFingerprint(),
 		Source:      pipeline.File.Source, SourceKind: p.Source(pipeline.File.Source).Type,
-		SourceObject: pipeline.File.Table,
 	}
-	if d.SourceObject == "" {
+	switch {
+	case pipeline.ReadsQuery():
 		d.SourceObject = state.SourceObjectQuery
+	case pipeline.File.Table != "":
+		d.SourceObject = pipeline.File.Table
+	default:
+		panic(fmt.Sprintf("local: the pipeline %s gives neither a table nor a query", pipeline.Name))
 	}
 	return d
 }

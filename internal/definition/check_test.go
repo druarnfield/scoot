@@ -212,7 +212,7 @@ func TestOneFailureReportsEveryOffendingColumn(t *testing.T) {
 		return definition.Check{}
 	}
 	long := strings.Repeat("x", 100)
-	got := definition.CheckFailed("warehouse.dbo.people", []definition.Violation{
+	report := definition.CheckFailed("warehouse.dbo.people", []definition.Violation{
 		{Check: find("id", definition.CheckNull), Rows: 3},
 		{Check: find("name", definition.CheckLength), Rows: 7, Values: []string{"abcdef", "it's long", long, "d", "e"}, More: true},
 		{Check: find("seen", definition.CheckRange), Rows: 1, Values: []string{"1066-10-14 00:00:00"}},
@@ -228,8 +228,21 @@ func TestOneFailureReportsEveryOffendingColumn(t *testing.T) {
 		"column hash is binary(2), which holds at most 2 bytes, and 1 row holds a longer value: 0x010203; " +
 		"column seen is declared datetime by a column override, and 1 row holds a value that cannot be converted to it: yesterday; " +
 		"handle the values in the query"
-	if got != want {
+	if got := report.Message; got != want {
 		t.Errorf("the message:\n got %s\nwant %s", got, want)
+	}
+
+	// Scoot's records keep the same with no value in it.
+	want = "the extract does not fit warehouse.dbo.people, and nothing was written: " +
+		"column id is int NOT NULL, and 3 rows hold NULL; " +
+		"column name is nvarchar(5), which holds at most 5 UTF-16 code units, and 7 rows hold a longer value; " +
+		"column seen is datetime, which holds 1753-01-01 to 9999-12-31, and 1 row holds a value outside it; " +
+		"column city is varchar(20), which holds only the characters of code page 1252, the default of the database warehouse (Latin1_General_CI_AS), and 2 rows hold another character; " +
+		"column hash is binary(2), which holds at most 2 bytes, and 1 row holds a longer value; " +
+		"column seen is declared datetime by a column override, and 1 row holds a value that cannot be converted to it; " +
+		"handle the values in the query; the values are in the run's log, and are not kept in scoot's records"
+	if got := report.Recorded; got != want {
+		t.Errorf("the message as it is recorded:\n got %s\nwant %s", got, want)
 	}
 }
 
@@ -243,8 +256,8 @@ func TestANULLInAKeyColumnIsReportedAsOne(t *testing.T) {
 	}
 	want := "the extract does not fit warehouse.dbo.people, and nothing was written: " +
 		"column id is part of the key, and 2 rows hold NULL; column line is part of the key, and 1 row holds NULL; handle the values in the query"
-	if got := definition.CheckFailed("warehouse.dbo.people", []definition.Violation{{Check: nulls[0], Rows: 2}, {Check: nulls[1], Rows: 1}}); got != want {
-		t.Errorf("the message:\n got %s\nwant %s", got, want)
+	if got := definition.CheckFailed("warehouse.dbo.people", []definition.Violation{{Check: nulls[0], Rows: 2}, {Check: nulls[1], Rows: 1}}); got != (definition.Report{Message: want}) {
+		t.Errorf("the message:\n got %+v\nwant %s, which shows no value and so is what is recorded", got, want)
 	}
 }
 
@@ -274,7 +287,7 @@ func TestAnOracleDateWithNoGregorianLabelIsReportedAsOraclePrintsIt(t *testing.T
 	if seen := dates[1]; seen.Type != "TIMESTAMP" || seen.Using == "" {
 		t.Errorf("SEEN, staged as printed: %+v", seen)
 	}
-	got := definition.CheckFailed("warehouse.dbo.people", []definition.Violation{
+	report := definition.CheckFailed("warehouse.dbo.people", []definition.Violation{
 		{Check: dates[0].Check, Rows: 2, Values: []string{"-0044-03-15 00:00:00", "0100-02-29 00:00:00"}},
 		{Check: dates[1].Check, Rows: 1, Values: []string{"1500-02-29 12:00:00.123456700"}},
 	})
@@ -282,7 +295,7 @@ func TestAnOracleDateWithNoGregorianLabelIsReportedAsOraclePrintsIt(t *testing.T
 		"column BORN is datetime2(0), and 2 rows hold an Oracle date the calendar SQL Server uses does not have (a year before 1, or a 29 February of the Julian calendar alone): -0044-03-15 00:00:00, 0100-02-29 00:00:00; " +
 		"column SEEN is datetime2(6), and 1 row holds an Oracle date the calendar SQL Server uses does not have (a year before 1, or a 29 February of the Julian calendar alone): 1500-02-29 12:00:00.123456700; " +
 		"handle the values in the query"
-	if got != want {
+	if got := report.Message; got != want {
 		t.Errorf("the message:\n got %s\nwant %s", got, want)
 	}
 }

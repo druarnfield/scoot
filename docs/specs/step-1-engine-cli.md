@@ -400,7 +400,7 @@ After the extract is staged in DuckDB and before anything is sent to SQL Server,
 
 - Loss of precision is not a violation: a value rounded to fit `datetime`, `smalldatetime` or a narrower numeric scale loads silently.
 - **The code-page test.** Scoot reads the target database's default collation with `DATABASEPROPERTYEX`, asks the server once which code points U+0000–U+FFFF that code page holds (cast `NCHAR(i)` to `varchar` and back, keep those unchanged under a binary comparison), builds a character class from the answer, and tests each such column with one regular expression. A table built into scoot is the wrong source. **Not run:** U+0000 through the write path, the statement path (1,000 rows or fewer), characters above U+FFFF beyond one example, columns longer than about 40 characters.
-- **The failure reports**, for every offending column in one failure: the column, the target type and its bound or range, the number of offending rows, and up to five distinct offending values written as the source prints them. The message tells the author to handle the values in the query.
+- **The failure reports**, for every offending column in one failure: the column, the target type and its bound or range, the number of offending rows, and up to five distinct offending values written as the source prints them. The message tells the author to handle the values in the query. The run's result and its log have all of it; scoot's records keep the columns, the types and the counts, and none of the values (decided with the owner in December 2026, #394). The same holds for the keys a merge fails over (section 4).
 - The check is scoot's own because the extension's bulk path truncates an over-length value silently and SQL Server replaces a character outside a code page silently. It is kept even if a later extension rejects such values. *(Superseded: the check is kept; under scoot's bulk encoder the server refuses an over-length string or binary, errors 4815 and 2628, and the check stays because it fails before anything is sent and names the column, bound, row count and values, ADR 0014.)*
 
 ### 9. A pipeline run
@@ -497,7 +497,7 @@ A `_scoot` schema in the environment's default database. Every run and every man
 | `extract_ms`, `check_ms`, `load_ms`, `apply_ms` | One per stage |
 | `rows_extracted`, `rows_inserted`, `rows_deleted`, `groups_replaced` | The change summary |
 | `definition_change` | A short text of what was applied; NULL when nothing changed |
-| `error_code`, `error_number`, `error_message` | The pipeline error's code from the closed set, the SQL Server number when there is one, and the first error's text. All NULL unless the pipeline run failed or was interrupted |
+| `error_code`, `error_number`, `error_message` | The pipeline error's code from the closed set, the SQL Server number when there is one, and the first error's text, less the values of rows that scoot shows in it: a failed check and a merge that fails over its keys record the columns and the counts. All NULL unless the pipeline run failed or was interrupted |
 | `declaration_fingerprint` | The fingerprint of the declaration: a SHA-256 of the text of the pipeline file and of the query files it names, by a [method that never changes](../maintainers/changing-the-records.md#the-fingerprint-of-the-declaration) |
 | `source`, `source_kind`, `source_object` | The source's name; `oracle`, `sqlserver` or `ssas`; and the source object as declared, or `a query` |
 | `total_rows` | How many rows the target held after the pipeline run; NULL unless it succeeded |
@@ -727,7 +727,7 @@ A pipeline blocked by `source_unreachable` or `source_metadata_failed` shows its
 - Plain data with JSON tags. The context and the event sink are the only non-data things crossing the interface.
 - A command's `--format json` document is exactly its result, marshalled. Text forms are rendered from the same value and add no fact.
 - Field names are snake case and use glossary words. A target is one three-part string. Times are UTC RFC 3339 strings; durations are integer `_ms` fields; counts are raw integers.
-- Every field is always present, `null` when it does not apply. Lists are `[]`, never `null`.
+- Every field is always present, `null` when it does not apply. Lists are `[]`, never `null`, but for four of the plan document: `clustered_index`, `definition` and the `clustered_index` of either side of a definition change (ADR 0007, its amendment of 28 December 2026).
 - Every code comes from a closed set listed here. Values may be added; none is renamed.
 - The engine redacts password values from everything that leaves it.
 
@@ -856,6 +856,7 @@ A **check** is something this container needs in order to run and that can be te
 | `orphan_load_table` | The table | A `scoot_load_*` table no current pipeline owns: a load table or, since #322, the key table of a sweep, which the message says | Its `DROP TABLE` statement | No |
 | `load_tables_unread` | The database | Its load tables could not be listed, so an `orphan_load_table` warning may be missing; the message says why. Added by #361: `doctor` said nothing before. The list is read up to four times where it was a deadlock victim, which a run changing any table of the database can make it | `null` | No |
 | `target_without_pipeline` | The target | A managed target whose pipeline is gone | `null` | No |
+| `targets_unread` | The environment | The managed targets could not be read from `_scoot`, so a `target_without_pipeline` warning may be missing; the message says why. Added by #392: `doctor` said nothing before. It is not given where `state_schema` says there are no records for this engine to read: the schema is missing, newer, or its version cannot be read | `null` | No |
 | `short_password` | The variable's name | A password variable's value is shorter than 6 characters, so it is not redacted. The name only, never the value | `null` | No |
 | `dev_build` | The engine | The build has no stamped version, so `engine_version` compared nothing | `null` | Yes |
 

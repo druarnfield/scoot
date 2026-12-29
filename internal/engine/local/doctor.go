@@ -238,12 +238,15 @@ func (d *doctor) memoryLimit() {
 	d.check(engine.CheckMemoryLimit, engine.SubjectEngine, true, "the DuckDB memory limit is %s (%s)", limit, source)
 }
 
-// envVars checks every variable the chosen environment and the project's
-// sources refer to, used by a pipeline or not. It gives names, never values.
+// envVars checks every variable the chosen environment, the project's
+// sources, used by a pipeline or not, and its pipelines refer to. It gives names, never values.
 func (d *doctor) envVars() {
 	names := d.env.EnvVars()
 	for _, src := range d.project.Sources {
 		names = append(names, src.EnvVars()...)
+	}
+	for _, pipeline := range d.project.Pipelines {
+		names = append(names, pipeline.EnvVars()...)
 	}
 	slices.Sort(names)
 	for _, name := range slices.Compact(names) {
@@ -441,7 +444,7 @@ func loadTables(ctx context.Context, metadata mssql.Executor, database string) (
 }
 
 // targetsWithoutPipeline lists the managed targets of the project that no
-// pipeline writes to any more.
+// pipeline writes to any more, and says when they could not be read.
 func (d *doctor) targetsWithoutPipeline(records mssql.Executor, settings project.ResolvedEnvironment) {
 	written := map[string]bool{}
 	for _, target := range d.targets(settings) {
@@ -449,6 +452,10 @@ func (d *doctor) targetsWithoutPipeline(records mssql.Executor, settings project
 	}
 	managed, err := state.Targets(d.ctx, records, d.project.File.Name)
 	if err != nil {
+		// As with the load tables: nothing a run needs, but records that
+		// were not read are not records of nothing.
+		d.warn(engine.DoctorTargetsUnread, d.envName, nil,
+			"the project's managed targets could not be read, so doctor does not know whether one is left that no pipeline writes to, and reports no target_without_pipeline: %v", err)
 		return
 	}
 	for _, t := range managed {
@@ -484,10 +491,10 @@ func noted(message, note string) string {
 	return message + "; " + note
 }
 
-// shortPasswords warns of every password variable whose value is too short
+// shortPasswords warns of every secret's variable whose value is too short
 // to redact. It gives the name, never the value.
 func (d *doctor) shortPasswords() {
-	for _, name := range d.project.PasswordEnvVars() {
+	for _, name := range d.project.SecretEnvVars() {
 		if v, ok := d.lookup(name); ok && v != "" && len(v) < engine.MinRedactedLength {
 			d.warn(engine.DoctorShortPassword, name, nil,
 				"its value is shorter than %d characters, so it is not redacted from what scoot prints", engine.MinRedactedLength)

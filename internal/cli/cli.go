@@ -241,10 +241,13 @@ func (a App) Run(ctx context.Context, args []string) (code int) {
 		// An invalid project's problems come first, as validate prints
 		// them, then the one ERROR line.
 		var engErr *engine.Error
-		if errors.As(err, &engErr) {
+		if errors.As(err, &engErr) && len(engErr.Problems) > 0 {
 			for _, p := range engErr.Problems {
 				a.log.problem(fmt.Sprintf("%s:%d: %s", p.Path, p.Line, p.Message))
 			}
+			// Each is said above, and not again in the line that closes.
+			a.logError(engErr.Summary())
+			return ExitFailed
 		}
 		a.logError(err.Error())
 		return ExitFailed

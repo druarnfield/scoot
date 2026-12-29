@@ -3,6 +3,7 @@ package pipelinerun
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"path"
 	"slices"
@@ -113,11 +114,12 @@ func read(p *project.Pipeline) string {
 	switch file := p.File; {
 	case file.QueryFile != "":
 		return "the query file " + path.Join(project.QueriesDir, file.QueryFile)
-	case file.Table == "":
+	case p.ReadsQuery():
 		return "the query"
-	default:
+	case file.Table != "":
 		return file.Table
 	}
+	panic(fmt.Sprintf("pipelinerun: the pipeline %s gives neither a table nor a query", p.Name))
 }
 
 // Inspect reads everything a decision about one pipeline is made from, and
@@ -136,7 +138,7 @@ func Inspect(ctx context.Context, s Subject) (Facts, error) {
 		Protected: file.Protected, FullRefresh: s.FullRefresh, Reread: s.Reread, RereadFrom: s.RereadFrom,
 		Sweep: s.Sweep, Newest: file.Strategy == project.StrategyMerge && file.DuplicateKeys == project.DuplicatesNewest,
 		Source: plan.Source{
-			Name: s.Source.Name, Type: s.Source.Type, Object: read(s.Pipeline), Query: file.Table == "", Chunked: file.Chunks != nil,
+			Name: s.Source.Name, Type: s.Source.Type, Object: read(s.Pipeline), Query: s.Pipeline.ReadsQuery(), Chunked: file.Chunks != nil,
 			Unreachable: s.Unreachable,
 		},
 	}}
@@ -327,7 +329,7 @@ func queryOf(p *project.Pipeline) extract.Query {
 		Object: p.File.Table, Statement: p.SQL, Language: p.Language,
 		// On every run, the first included: a query that cannot be told where to
 		// start is refused at once and not on the second run.
-		Startable: p.File.Table == "" && p.File.Watermark != "",
+		Startable: p.ReadsQuery() && p.File.Watermark != "",
 		Rename:    p.File.Rename, Overrides: overrides(p.File),
 	}
 	if chunks := p.File.Chunks; chunks != nil {

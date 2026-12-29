@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -52,7 +51,7 @@ func (a App) doctorCommand(ctx context.Context, args []string) (int, error) {
 
 	var out string
 	if format == formatJSON {
-		doc, err := json.Marshal(result)
+		doc, err := engine.Document(result)
 		if err != nil {
 			return 0, err
 		}

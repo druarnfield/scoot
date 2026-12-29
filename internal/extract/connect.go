@@ -35,15 +35,17 @@ func Connect(ctx context.Context, db *duck.DB, src *project.Source, lookup proje
 		to  connected
 		err error
 	)
-	switch {
-	case src.Oracle != nil:
+	switch src.Type {
+	case project.SourceOracle:
 		to, err = connectOracle(ctx, db, src, lookup)
-	case src.SQLServer != nil:
+	case project.SourceSQLServer:
 		to, err = connectSQLServer(ctx, db, src, lookup)
-	case src.SSAS != nil:
+	case project.SourceSSAS:
 		to, err = connectSSAS(ctx, db, src, lookup, o)
-	default:
+	case "":
 		err = fmt.Errorf("the source %s has no type", src.Name)
+	default:
+		err = &project.UnnamedKindError{Switch: "the connection", Kind: src.Type}
 	}
 	switch {
 	case err == nil:
