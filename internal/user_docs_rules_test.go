@@ -4,6 +4,8 @@ package internal_test
 // audits of the stage found that a test can hold.
 
 import (
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -117,4 +119,114 @@ func TestTheTwoSSASStatementsThatNameNoGapStandOnTheirPage(t *testing.T) {
 	says(t, statements, readDoc(t, statements), "Tested in part")
 	says(t, tested, readDoc(t, tested), "## A date at `<<chunk>>`", "## An MDX statement with no row", "Both date forms were tried", "Tried in both server modes")
 	noPageSays(t, "what-is-tested.md#a-date-at-chunk", "what-is-tested.md#an-mdx-statement-with-no-row")
+}
+
+// describesKeys is the head of a table of keys, flags or codes: its first
+// cell is "Key", "Flag" or "Code", or starts with one of them and a space, as
+// "Key of an entry".
+var describesKeys = regexp.MustCompile(`^\| *(Key|Flag|Code)( [^|]*)?\|`)
+
+// docParagraphs are the blocks of a page that blank lines part: a heading, a
+// paragraph, a list, a table, a block of code. The second value says which
+// are code.
+func docParagraphs(text string) (blocks [][]string, isCode []bool) {
+	var block []string
+	code := false
+	flush := func() {
+		if len(block) > 0 {
+			blocks = append(blocks, block)
+			isCode = append(isCode, strings.HasPrefix(strings.TrimSpace(block[0]), "```"))
+		}
+		block = nil
+	}
+	for _, line := range strings.Split(text, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "```") {
+			code = !code
+		}
+		if strings.TrimSpace(line) == "" && !code {
+			flush()
+			continue
+		}
+		block = append(block, line)
+	}
+	flush()
+	return blocks, isCode
+}
+
+// docDescribesKeys says whether a page has a table of keys, flags or codes.
+func docDescribesKeys(text string) bool {
+	blocks, isCode := docParagraphs(text)
+	for n, block := range blocks {
+		if !isCode[n] && describesKeys.MatchString(block[0]) {
+			return true
+		}
+	}
+	return false
+}
+
+// docTableFirstProblem says so when a reference page that describes keys,
+// flags or codes does not have its table before any prose (spec #458, section
+// 8, as the owner amended it). A page describes them when it has a table of
+// them at all: a table whose head's first cell is "Key", "Flag" or "Code". On
+// such a page the first thing after the title and the one paragraph of the
+// opening is a table. A page with no such table describes none, and opens as
+// its text needs.
+func docTableFirstProblem(page, text string) string {
+	if !strings.HasPrefix(page, "docs/reference/") || !docDescribesKeys(text) {
+		return ""
+	}
+	blocks, _ := docParagraphs(text)
+	if len(blocks) > 2 && strings.HasPrefix(blocks[2][0], "|") {
+		return ""
+	}
+	first := ""
+	if len(blocks) > 2 {
+		first = blocks[2][0]
+	}
+	return page + " describes keys, flags or codes, and its table does not come before any prose: after the opening comes " + strconv.Quote(first)
+}
+
+func TestDocsTableFirstRuleFindsAPageOfKeysThatOpensWithProse(t *testing.T) {
+	const opening = "# A page\n\nFor a reader: what it has.\n\n"
+	keys := "| Key | Rule |\n|---|---|\n| `port` | Optional. |\n"
+	for _, c := range []struct {
+		name, page, text string
+		problem          bool
+	}{
+		{"the table of keys first", "docs/reference/a.md", opening + keys + "\nProse.\n", false},
+		{"prose before the table of keys", "docs/reference/a.md", opening + "Prose.\n\n" + keys, true},
+		{"a heading before the table of keys", "docs/reference/a.md", opening + "## The keys\n\n" + keys, true},
+		{"an example before the table of keys", "docs/reference/a.md", opening + fenced("yaml", "port: 1") + "\n" + keys, true},
+		{"a table of flags after prose", "docs/reference/a.md", opening + "Prose.\n\n| Flag | Default | Meaning |\n|---|---|---|\n", true},
+		{"a table of codes after prose", "docs/reference/a.md", opening + "Prose.\n\n| Code | When |\n|---|---|\n", true},
+		{"a table of the keys of a block after prose", "docs/reference/a.md", opening + "Prose.\n\n| Key of `excel` | Meaning |\n|---|---|\n", true},
+		{"another table first, and the keys below", "docs/reference/a.md", opening + "| Flag | Described |\n|---|---|\n\nProse.\n\n" + keys, false},
+		{"no table at all", "docs/reference/a.md", opening + "Prose.\n\n- A rule.\n", false},
+		{"a table of something else after prose", "docs/reference/a.md", opening + "Prose.\n\n| The file states | The target column is |\n|---|---|\n", false},
+		{"a table of keyboards", "docs/reference/a.md", opening + "Prose.\n\n| Keyboard | Layout |\n|---|---|\n", false},
+		{"a table of keys in a block of code", "docs/reference/a.md", opening + "Prose.\n\n" + fenced("", "| Key | Rule |"), false},
+		{"a how-to page", "docs/how-to/a.md", opening + "Prose.\n\n" + keys, false},
+	} {
+		if got := docTableFirstProblem(c.page, c.text); (got != "") != c.problem {
+			t.Errorf("%s: %q", c.name, got)
+		}
+	}
+}
+
+// A reference page that describes keys, flags or codes has its table before
+// any prose.
+func TestDocsReferencePagesOfKeysHaveTheirTableFirst(t *testing.T) {
+	held := 0
+	for _, page := range modePages(t) {
+		text := readDoc(t, page)
+		if strings.HasPrefix(page, "docs/reference/") && docDescribesKeys(text) {
+			held++
+		}
+		if problem := docTableFirstProblem(page, text); problem != "" {
+			t.Error(problem)
+		}
+	}
+	if held < 25 {
+		t.Errorf("%d reference pages have a table of keys, flags or codes: the rule no longer knows one", held)
+	}
 }

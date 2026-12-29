@@ -2,6 +2,10 @@
 
 For the person who writes a pipeline that reads a workbook: what `scoot suggest` drafts, what it most often gets wrong, and the flags that say where the table is. Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
 
+| Flag | Described |
+|---|---|
+| `--sheet`, `--range`, `--header` | Below, under "Where the table is", and on [`scoot suggest`](scoot-suggest.md) |
+
 `scoot suggest` reads a workbook and prints a draft of its pipeline file, and under it the preview of what a pipeline run would read through that draft. It writes no file: copy the draft from the terminal, or send it to a file yourself.
 
 ```
