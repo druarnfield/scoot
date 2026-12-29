@@ -50,6 +50,17 @@ A release sets the version in the tutorial too, in the commit that is tagged. [T
 
 `TestTutorialPageProjectAndImageAreOneVersion` holds the three to each other, and nothing holds them to the release: a tutorial left at an older version passes every test. The same commit removes the line near the top of the page that says its version isn't released yet.
 
+The how-to pages hold the version too, and the same commit sets it there:
+
+- [Install scoot](../how-to/install-scoot.md): the image tag, the names of the archive and of the saved image, `engine:` in its project file, and what it shows `doctor` and `scoot --version` printing. The line near its top that says the version isn't released yet goes;
+- [Upgrade scoot](../how-to/upgrade-scoot.md): the version it moves to, in its text, its image tags, its project file and the messages it shows. The version it moves from, 0.1.0, stays;
+- [Call scoot from Airflow](../how-to/call-scoot-from-airflow.md): `engine:` in its project file and `IMAGE` in its DAG, and the same two in `infra/airflow/`, which a test holds to the page;
+- [Connect to a SQL Server whose certificate is refused](../how-to/connect-to-a-sql-server-whose-certificate-is-refused.md): its image tags.
+
+`TestHowToPagesAreAtTheTutorialsVersion` holds every image tag and every `engine:` of those pages to the tutorial's version, but for 0.1.0. It does not read the archive names or the shown output: search `docs/how-to/` for the old version.
+
+Two acts of the install page have never been run with the tag the page names, because that tag was not published when the page was written: `docker pull`, and `docker load` answering `Loaded image:` with that name. Run both once the image is published, and correct the page's row of [what is tested](../reference/what-is-tested.md#the-how-to-pages).
+
 ## Cutting a release
 
 1. Pick the version, by the rules above, and [set it in the tutorial](#the-version).

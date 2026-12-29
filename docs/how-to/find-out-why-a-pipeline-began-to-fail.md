@@ -1,10 +1,10 @@
 # Find out why a pipeline began to fail
 
-For the operator whose pipeline has begun to fail: where `scoot status --history` says to look first. Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
+For the operator whose pipeline has begun to fail: where `scoot status --history` says to look first.
 
 You'll need the project and the variables of its environment. No source is read, so a source's variables are not needed.
 
-The examples are of a pipeline `orders`, a merge that reads `ADVENTUREWORKS.SALES_ORDER_HEADER` of Adventure Works from an Oracle source. The output is from runs into a database named `howto483_dw`.
+The examples are of a pipeline `orders`, a merge that reads `ADVENTUREWORKS.SALES_ORDER_HEADER` of Adventure Works from an Oracle source.
 
 1. Ask for the pipeline's history. It shows that pipeline's pipeline runs, newest first.
 
@@ -15,7 +15,7 @@ The examples are of a pipeline `orders`, a merge that reads `ADVENTUREWORKS.SALE
 2. Read the lines above the list. When the pipeline has failed since it last succeeded, they name its last success and the first failure after it, and say whether the declaration changed between the two.
 
    ```
-   Pipeline orders   target howto483_dw.stg.orders
+   Pipeline orders   target landing_zone.stg.orders
 
    Last success             2026-12-29 10:35:40   run 01a2c15e-b720-7ce7-9171-3e8433bbcfc9
    First failure after it   2026-12-29 10:35:45   run 01a2c15e-c917-7f13-b964-54476a7a6f2a
@@ -38,7 +38,7 @@ The examples are of a pipeline `orders`, a merge that reads `ADVENTUREWORKS.SALE
    ```
    STARTED (UTC)        OUTCOME    DURATION  ROWS IN  RUN
    2026-12-29 10:35:45  failed     932 ms    -        01a2c15e-c917-7f13-b964-54476a7a6f2a
-       key_changed: the key of orders is SALES_ORDER_NUMBER, and the rows of howto483_dw.stg.orders were matched by SALES_ORDER_ID; run with --full-refresh to replace the table, which discards the 31,465 rows it holds and loads the current extract
+       key_changed: the key of orders is SALES_ORDER_NUMBER, and the rows of landing_zone.stg.orders were matched by SALES_ORDER_ID; run with --full-refresh to replace the table, which discards the 31,465 rows it holds and loads the current extract
    ```
 
    Here someone had edited the pipeline's `key`. [The codes](../reference/codes.md) has the way out for each code.

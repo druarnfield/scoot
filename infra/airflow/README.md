@@ -15,7 +15,7 @@ Agents: read `docs/agents/airflow.md` first.
 | `dags/scoot_dev_servers.py` | The DAG: `validate`, then `run --run-key {{ run_id }}`, nightly at 02:00 UTC, paused until someone unpauses it |
 | `project/` | A small scoot project: one `full` pipeline from each source's own catalogue into `scoot_dev.landing` on the target |
 | `dags/adventure_works.py` | The DAG file of `docs/how-to/call-scoot-from-airflow.md`: a nightly load, a full refresh and a sweep, each a DAG and each paused |
-| `adventure-works/` | That page's project: a table of Adventure Works from each source into `howto484_airflow.landing` on the target |
+| `adventure-works/` | That page's project: a table of Adventure Works from each source into `landing_zone.landing` on the target |
 
 Nothing secret is in this directory. Airflow's keys, its admin password and the
 servers' connections live in `~/airflow/` on the dev machine.
@@ -79,7 +79,7 @@ lists. Change the page and these together.
   and `./up.sh`.
 - **The sources** hold Adventure Works, which
   `scripts/adventure-works-dataset.sh` loads (`docs/maintainers/the-dataset.md`).
-- **The target's database** is `howto484_airflow`: create it as
+- **The target's database** is `landing_zone`: create it as
   `./create-target-database.sh` creates `scoot_dev`, with
   `scripts/dev-servers-sql.sh target`.
 

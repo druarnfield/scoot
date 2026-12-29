@@ -1,8 +1,8 @@
 # Find and load the rows a merge missed
 
-For the operator whose merge past a watermark has missed rows: a wider overlap for one run, a sweep that finds and loads them, and a reread of every row or from a value. Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
+For the operator whose merge past a watermark has missed rows: a wider overlap for one run, a sweep that finds and loads them, and a reread of every row or from a value.
 
-You'll need a merge that declares a `watermark` and has run at least once, and the variables of its project's environment and source. The examples use this pipeline, which reads the sales orders of Adventure Works from an Oracle source. The dates shown are that source's, and the output is from runs into a database named `howto483_missed`.
+You'll need a merge that declares a `watermark` and has run at least once, and the variables of its project's environment and source. The examples use this pipeline, which reads the sales orders of Adventure Works from an Oracle source. They are the same orders as on [Load only changed rows](load-only-changed-rows.md), which reads them from SQL Server, where they are dated eleven years earlier.
 
 ```yaml
 # pipelines/orders.yaml
@@ -14,6 +14,8 @@ key: [SALES_ORDER_ID]
 watermark: MODIFIED_DATE
 overlap: 1 day
 ```
+
+Not run for this page: a reread for a record that cannot be read, or for a key the source writes in another way. [What is tested](../reference/what-is-tested.md#the-how-to-pages) has its row.
 
 Pick by what you know:
 
@@ -36,13 +38,13 @@ Pick by what you know:
    ```
 
    ```
-     orders    merge     howto483_missed.stg.orders  merge   unchanged   one row for each SALES_ORDER_ID; reads MODIFIED_DATE from 2025-06-06 00:00 on (the watermark 2025-07-06 00:00 less 30 days)
+     orders    merge     landing_zone.stg.orders  merge   unchanged   one row for each SALES_ORDER_ID; reads MODIFIED_DATE from 2025-06-06 00:00 on (the watermark 2025-07-06 00:00 less 30 days)
    ```
 
 3. Read the closing line. It counts the rows that were late, and here the one row was 370 hours below the watermark.
 
    ```
-   2026-12-29T10:33:41Z INFO orders succeeded: merged 977 rows into howto483_missed.stg.orders: replaced 977 rows, added 0 in 1.2 s; the watermark on MODIFIED_DATE is 2025-07-06 00:00; 1 row arrived below the watermark, the furthest by 370h0m
+   2026-12-29T10:33:41Z INFO orders succeeded: merged 977 rows into landing_zone.stg.orders: replaced 977 rows, added 0 in 1.2 s; the watermark on MODIFIED_DATE is 2025-07-06 00:00; 1 row arrived below the watermark, the furthest by 370h0m
    ```
 
 4. Put the overlap back, or keep a wider one if rows are often that late.
@@ -58,7 +60,7 @@ Pick by what you know:
    ```
 
    ```
-     orders    merge     howto483_missed.stg.orders  merge   unchanged   one row for each SALES_ORDER_ID; reads MODIFIED_DATE from 2025-07-05 00:00 on (the watermark 2025-07-06 00:00 less 1 day); sweeps: compares the key and MODIFIED_DATE of every row, and reads those below that are missing or differ
+     orders    merge     landing_zone.stg.orders  merge   unchanged   one row for each SALES_ORDER_ID; reads MODIFIED_DATE from 2025-07-05 00:00 on (the watermark 2025-07-06 00:00 less 1 day); sweeps: compares the key and MODIFIED_DATE of every row, and reads those below that are missing or differ
    ```
 
 2. Run the sweep.
@@ -70,13 +72,13 @@ Pick by what you know:
 3. Read what it found, on the closing line of the pipeline run. Here one order had changed at the source with a date four months below the watermark.
 
    ```
-   2026-12-29T10:33:59Z INFO orders succeeded: merged 64 rows into howto483_missed.stg.orders: replaced 64 rows, added 0 in 2.6 s; the sweep compared 31,463 rows in 954 ms: 0 missing, 1 different, read again in 1 range; the watermark on MODIFIED_DATE is 2025-07-06 00:00; 1 row arrived below the watermark, the furthest by 2797h45m
+   2026-12-29T10:33:59Z INFO orders succeeded: merged 64 rows into landing_zone.stg.orders: replaced 64 rows, added 0 in 2.6 s; the sweep compared 31,463 rows in 954 ms: 0 missing, 1 different, read again in 1 range; the watermark on MODIFIED_DATE is 2025-07-06 00:00; 1 row arrived below the watermark, the furthest by 2797h45m
    ```
 
 If the target holds rows whose key the source no longer has, the run says so in a warning, and the rows stay:
 
 ```
-2026-12-29T10:33:58Z WARN orders howto483_missed.stg.orders holds 2 rows whose key the source no longer has: they were deleted or purged there, or their key was changed; they stay
+2026-12-29T10:33:58Z WARN orders landing_zone.stg.orders holds 2 rows whose key the source no longer has: they were deleted or purged there, or their key was changed; they stay
 ```
 
 [What that warning proves, and what it does not](../reference/sweep.md#rows-the-source-no-longer-has).
@@ -108,7 +110,7 @@ When to run one:
    ```
 
    ```
-     orders    merge     howto483_missed.stg.orders  merge   unchanged   one row for each SALES_ORDER_ID; reads every row, then keeps a watermark on MODIFIED_DATE
+     orders    merge     landing_zone.stg.orders  merge   unchanged   one row for each SALES_ORDER_ID; reads every row, then keeps a watermark on MODIFIED_DATE
    ```
 
 2. Run it. Every row is read and replaces itself by its key, and nothing is discarded.
@@ -118,7 +120,7 @@ When to run one:
    ```
 
    ```
-   2026-12-29T10:34:13Z INFO orders succeeded: merged 31,463 rows into howto483_missed.stg.orders: replaced 31,463 rows, added 0 in 2.5 s; the watermark on MODIFIED_DATE is 2025-07-06 00:00
+   2026-12-29T10:34:13Z INFO orders succeeded: merged 31,463 rows into landing_zone.stg.orders: replaced 31,463 rows, added 0 in 2.5 s; the watermark on MODIFIED_DATE is 2025-07-06 00:00
    ```
 
 **When to use it:**
@@ -139,7 +141,7 @@ When you know how far back the damage goes, give the value to read from, and the
    ```
 
    ```
-     orders    merge     howto483_missed.stg.orders  merge   unchanged   one row for each SALES_ORDER_ID; reads MODIFIED_DATE from 2025-06-01 00:00 on (a reread; the watermark is 2025-07-06 00:00)
+     orders    merge     landing_zone.stg.orders  merge   unchanged   one row for each SALES_ORDER_ID; reads MODIFIED_DATE from 2025-06-01 00:00 on (a reread; the watermark is 2025-07-06 00:00)
    ```
 
 2. Run it.
@@ -149,7 +151,7 @@ When you know how far back the damage goes, give the value to read from, and the
    ```
 
    ```
-   2026-12-29T10:34:16Z INFO orders succeeded: merged 1,337 rows into howto483_missed.stg.orders: replaced 1,337 rows, added 0 in 1.3 s; the watermark on MODIFIED_DATE is 2025-07-06 00:00
+   2026-12-29T10:34:16Z INFO orders succeeded: merged 1,337 rows into landing_zone.stg.orders: replaced 1,337 rows, added 0 in 1.3 s; the watermark on MODIFIED_DATE is 2025-07-06 00:00
    ```
 
 [A reread](../reference/reread.md) has every rule of `--reread` and `--reread-from`.

@@ -1,29 +1,31 @@
 # Load only changed rows
 
-For the person whose table is too large to read whole on every run: a merge that reads on from a watermark, so that each run loads only the rows that are new or changed. Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
+For the person whose table is too large to read whole on every run: a merge that reads on from a watermark, so that each run loads only the rows that are new or changed.
+
+Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
 
 You'll need a project whose environment scoot can reach, and a SQL Server or Oracle source with a login that can read the table. The table needs a key, and a column that rises whenever a row changes. The examples read `Sales.SalesOrderHeader` of Adventure Works from a SQL Server source: its key is `SalesOrderID`, and its `ModifiedDate` is that column.
 
-The output on this page is from runs into a database named `howto483_changed`, and its dates are that source's. Yours names your own.
+The dates in the output on this page are that source's.
 
 ## Write the pipeline
 
 1. Declare the source, if the project doesn't have it yet. Every connection value is a variable, so the file is the same on your machine and in your scheduler.
 
 ```yaml
-# sources/aw_mssql.yaml
+# sources/aw_sqlserver.yaml
 type: sqlserver
-host: {env: AW_MSSQL_HOST}
+host: {env: AW_SQLSERVER_HOST}
 database: AdventureWorks2022
-user: {env: AW_MSSQL_USER}
-password: {env: AW_MSSQL_PASSWORD}
+user: {env: AW_SQLSERVER_USER}
+password: {env: AW_SQLSERVER_PASSWORD}
 ```
 
 2. Write the pipeline. `key` names the columns that identify one row, and `watermark` the column that rises.
 
 ```yaml
 # pipelines/orders.yaml
-source: aw_mssql
+source: aw_sqlserver
 table: Sales.SalesOrderHeader
 target: stg.orders
 strategy: merge
@@ -40,8 +42,8 @@ If the source is Oracle, write the names in upper case, as `ADVENTUREWORKS.SALES
    ```
 
    ```
-     PIPELINE  STRATEGY  TARGET                       ACTION        DEFINITION  NOTES
-   ! orders    merge     howto483_changed.stg.orders  CREATE TABLE  new         one row for each SalesOrderID; reads every row, then keeps a watermark on ModifiedDate; creates schema
+     PIPELINE  STRATEGY  TARGET                   ACTION        DEFINITION  NOTES
+   ! orders    merge     landing_zone.stg.orders  CREATE TABLE  new         one row for each SalesOrderID; reads every row, then keeps a watermark on ModifiedDate; creates schema
    ```
 
    If `plan` refuses the watermark column, it is of a type no watermark can have: [the types a watermark takes](../reference/watermark.md#read-on-from-a-watermark).
@@ -55,19 +57,19 @@ If the source is Oracle, write the names in upper case, as `ADVENTUREWORKS.SALES
    ```
 
    ```
-   2026-12-29T10:32:40Z INFO orders succeeded: created howto483_changed.stg.orders with 31,465 rows in 1.6 s; the watermark on ModifiedDate is 2014-07-07 00:00
+   2026-12-29T10:32:40Z INFO orders succeeded: created landing_zone.stg.orders with 31,465 rows in 1.6 s; the watermark on ModifiedDate is 2014-07-07 00:00
    ```
 
 2. Run it again whenever you like, with the same command. Each later run reads the rows from the watermark on, and `plan` says from where.
 
    ```
-     orders    merge     howto483_changed.stg.orders  merge   unchanged   one row for each SalesOrderID; reads ModifiedDate from 2014-07-07 00:00 on
+     orders    merge     landing_zone.stg.orders  merge   unchanged   one row for each SalesOrderID; reads ModifiedDate from 2014-07-07 00:00 on
    ```
 
 3. Check the closing line of a later run. Here one order had changed at the source, and the run read it and the 40 rows that have the watermark's own value.
 
    ```
-   2026-12-29T10:33:03Z INFO orders succeeded: merged 41 rows into howto483_changed.stg.orders: replaced 41 rows, added 0 in 3.5 s; the watermark on ModifiedDate is 2014-07-08 09:30
+   2026-12-29T10:33:03Z INFO orders succeeded: merged 41 rows into landing_zone.stg.orders: replaced 41 rows, added 0 in 3.5 s; the watermark on ModifiedDate is 2014-07-08 09:30
    ```
 
    The rows at the watermark are read on every run and load nothing twice, because each replaces itself by its key.
@@ -86,13 +88,13 @@ overlap: 1 day
 2. Check the start of the read with `scoot plan --select orders`.
 
    ```
-     orders    merge     howto483_changed.stg.orders  merge   unchanged   one row for each SalesOrderID; reads ModifiedDate from 2014-07-07 09:30 on (the watermark 2014-07-08 09:30 less 1 day)
+     orders    merge     landing_zone.stg.orders  merge   unchanged   one row for each SalesOrderID; reads ModifiedDate from 2014-07-07 09:30 on (the watermark 2014-07-08 09:30 less 1 day)
    ```
 
 3. Watch the closing lines of the runs that follow. Each says how late its rows were, when there were any, and you set the overlap from that.
 
    ```
-   2026-12-29T10:33:10Z INFO orders succeeded: merged 2 rows into howto483_changed.stg.orders: replaced 2 rows, added 0 in 1.2 s; the watermark on ModifiedDate is 2014-07-08 09:30; 1 row arrived below the watermark, the furthest by 7h30m
+   2026-12-29T10:33:10Z INFO orders succeeded: merged 2 rows into landing_zone.stg.orders: replaced 2 rows, added 0 in 1.2 s; the watermark on ModifiedDate is 2014-07-08 09:30; 1 row arrived below the watermark, the furthest by 7h30m
    ```
 
    `scoot status --history orders` shows the same for each past run, as `late rows: 1, the furthest by 7h30m`.

@@ -5,7 +5,7 @@ default_environment: prod
 environments:
   prod:
     host: {env: WAREHOUSE_HOST}
-    database: howto484_airflow
+    database: landing_zone
     trust_server_certificate: true
     user: {env: WAREHOUSE_USER}
     password: {env: WAREHOUSE_PASSWORD}

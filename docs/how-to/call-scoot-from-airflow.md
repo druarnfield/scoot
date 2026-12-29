@@ -1,6 +1,6 @@
 # Call scoot from Airflow
 
-For whoever writes the DAG: one thin DAG file that runs scoot's image for a nightly load, a full refresh and a sweep, and what to set in it. Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
+For whoever writes the DAG: one thin DAG file that runs scoot's image for a nightly load, a full refresh and a sweep, and what to set in it.
 
 You'll need:
 
@@ -120,7 +120,8 @@ with DAG("adventure_works_full_refresh", schedule="0 3 * * 0", start_date=dateti
 
 # A weekly sweep, which finds the rows a merge past a watermark has missed. As
 # a DAG of its own it has a run id of its own, and so a run key of its own. The
-# tag is on merges only: an append pipeline would load its rows again.
+# tag is on merges only: an append pipeline that reads a table or a query
+# would load its rows again.
 with DAG("adventure_works_sweep", schedule="0 5 * * 6", start_date=datetime(2026, 12, 1), catchup=False):
     scoot("sweep", "--sweep", "--select", "tag:merged", "--run-key", "{{ run_id }}")
 ```
@@ -144,9 +145,9 @@ with DAG("adventure_works_sweep", schedule="0 5 * * 6", start_date=datetime(2026
 
    ```
    $ airflow tasks states-for-dag-run adventure_works scheduled__2026-12-29T02:00:00+00:00
-   dag_id          | logical_date              | task_id      | state
-   ================+===========================+==============+========
-   adventure_works | 2026-12-29T02:00:00+00:00 | load_nightly | success
+   dag_id          | logical_date              | task_id      | state   | start_date                       | end_date
+   ================+===========================+==============+=========+==================================+=================================
+   adventure_works | 2026-12-29T02:00:00+00:00 | load_nightly | success | 2026-12-29T10:35:25.481159+00:00 | 2026-12-29T10:35:38.203721+00:00
    ```
 
 4. Read the task's log. It holds each line scoot printed, and the last of them counts the pipelines.
@@ -177,7 +178,7 @@ with DAG("adventure_works_sweep", schedule="0 5 * * 6", start_date=datetime(2026
 - **Retries with `--run-key` set to the Airflow run id.** `retries` reruns the task; the run key makes the rerun skip every pipeline that already succeeded. The key must be the same across one task's attempts and differ between schedules.
 - A retry's log names what it skipped, the run that loaded it and the key: `sales_territory skipped: already succeeded in run 01a2c160-123c-781f-a5fb-3c0a269ea38a at 2026-12-29T10:38:11Z under the run key "manual__2026-12-29T10:37:06.118871+00:00"`.
 - A constant key skips every pipeline after its first success.
-- Where the environment sets [`retention_days`](../reference/project-file.md#how-long-runs-are-kept), do not retry or clear a task older than that: its key is forgotten, and an `append` pipeline loads again.
+- Where the environment sets [`retention_days`](../reference/project-file.md#how-long-runs-are-kept), do not retry or clear a task older than that: its key is forgotten, and an `append` pipeline that reads a table or a query loads again.
 - **Staged ordering** is two tasks with different `--select`s, in the order you set.
 
 ### A full refresh
@@ -189,7 +190,7 @@ with DAG("adventure_works_sweep", schedule="0 5 * * 6", start_date=datetime(2026
 
 - **A sweep as a task of its own.** [`--sweep`](find-and-load-the-rows-a-merge-missed.md#finding-what-a-merge-missed) finds the rows that arrived later than a merge's overlap reaches. Schedule it weekly, or trigger it after an outage at the source.
 - **Give it a run key of its own:** under the key of a run that already succeeded, every pipeline is skipped and nothing is swept. In a DAG of its own `{{ run_id }}` is such a key. As a second task of the nightly DAG it shares the run id, so add to it: `"--run-key", "{{ run_id }}/sweep"`.
-- **Select only merges for it:** every other selected pipeline runs as on any run, and under another key an `append` pipeline loads its rows a second time.
+- **Select only merges for it:** every other selected pipeline runs as on any run, and under another key an `append` pipeline that reads a table or a query loads its rows a second time.
 - A sweep also does all that an ordinary run does, so with the usual selection it can take the place of that night's load instead of following it.
 - It is refused with exit code 2, which fails the task, beside `--full-refresh`, `--reread` or `--reread-from`.
 
@@ -204,14 +205,14 @@ with DAG("adventure_works_sweep", schedule="0 5 * * 6", start_date=datetime(2026
 - A task marked failed while it runs is stopped that way, and its log ends with scoot's own account, which names the target and says it is as it was: `sales_order_header interrupted after 43.5 s`.
 - **The task log.** With `--log-format json` each log line is itself JSON, which the Airflow UI may show as one long string. The default text form is for people; parse neither text nor the UI, use the exit code.
 
-## A developer on the server
+## By hand on the server
 
-A developer runs the same image by hand, with the variables in an env file instead of Connections, or runs the binary of the same version with the variables in the shell ([The binary](install-scoot.md#the-binary)):
+You can run the same image by hand, with the variables in an env file instead of Connections, or run the binary of the same version with the variables in the shell ([The binary](install-scoot.md#the-binary)):
 
 ```sh
 docker run --rm --env-file dev.env -v "$PWD":/project:ro ghcr.io/druarnfield/scoot:0.3.0 plan
 ```
 
-`dev.env` holds `NAME=value` lines (no quotes), is readable only by that developer, and stays out of the project's repository.
+`dev.env` holds `NAME=value` lines (no quotes). Keep it readable only by you, and out of the project's repository.
 
 See [Supplying a CA bundle](connect-to-a-sql-server-whose-certificate-is-refused.md#supplying-a-ca-bundle), [Working data](../reference/variables.md#working-data) and [Recover from a failed or interrupted run](recover-from-a-failed-run.md) for the CA bundle, working data and recovery.
