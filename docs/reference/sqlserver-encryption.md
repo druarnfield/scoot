@@ -30,4 +30,4 @@ host_name_in_certificate: sql01.example.internal
 - The ending of such a path, and whether a file is there at all, are found when scoot connects.
 - `scoot doctor` connects without a run.
 
-[Connecting with TLS](../operations.md#connecting-with-tls) says what each refusal at connect means and what was tested.
+[Connecting with TLS](../how-to/connect-to-a-sql-server-whose-certificate-is-refused.md) says what each refusal at connect means and what was tested.

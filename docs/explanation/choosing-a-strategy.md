@@ -63,7 +63,7 @@ The first column is from three rounds and the others from one each. Oracle's wer
 Each range is from the least to the most of all rounds. Take both tables as a guide and time your own.
 
 - **Sweep where rows can come later than the overlap** and the target must keep what the source no longer has, or the source should not be read in full. A sweep reads two or three columns of every row and the whole of only the rows it needs.
-- **Weekly is a good start, and once after an outage.** It took up to twenty times as long as an ordinary run, so give it to every nightly run only where a minute or two more does not matter. Put it at a quiet hour: for some statements it takes as much of the target server's memory as [SQL Server gives one](../operations.md#what-a-sweep-costs-the-targets-server).
+- **Weekly is a good start, and once after an outage.** It took up to twenty times as long as an ordinary run, so give it to every nightly run only where a minute or two more does not matter. Put it at a quiet hour: for some statements it takes as much of the target server's memory as [SQL Server gives one](#what-a-sweep-costs-the-targets-server).
 - **Rows missing all over the table are the case to avoid.** A full refresh was quicker every time it was measured. On one server 0.1% missing cost as much as 1%, because either way the 200 ranges take in nearly the whole source, and the rows the target already holds are deleted again before the merge:
 
   | 1% missing all over the table | The sweep | `full` | The delete alone | Log the sweep wrote, under `SIMPLE` |
@@ -74,9 +74,9 @@ Each range is from the least to the most of all rounds. Take both tables as a gu
   | From Oracle, 10 million of 170 | 9 minutes | 4.3 minutes | 62 seconds | 3.4 GB |
   | From Oracle, 5 million of 1,100 | 12.7 minutes | 5.5 minutes | 4.8 minutes | 11 GB |
 
-  A sweep whose ranges hold more than half of the rows it compared [says so before it reads them](../operations.md#finding-what-a-merge-missed), and names the full refresh. It goes on all the same.
+  A sweep whose ranges hold more than half of the rows it compared [says so before it reads them](../how-to/find-and-load-the-rows-a-merge-missed.md#finding-what-a-merge-missed), and names the full refresh. It goes on all the same.
 - **Use a [full refresh](../reference/strategies.md#full-refresh) where the source still has every row you need,** and rows are missing all over the table, or rows deleted at the source must go. It was one and a half to four times as quick as a sweep of scattered rows, and it hardly locks the target. It reads everything, so wide rows across a network speak for the sweep: there it took four to five times as long as a sweep of rows missing together or of none, from SQL Server, and up to twice as long from Oracle.
-- **Use a [`--reread`](../operations.md#reading-every-row-again) where a change did not move the watermark column** and a full refresh would lose rows. No sweep finds such a change. A reread replaces every row it reads, so it locks the target for far longer than a sweep does: half to four minutes for half the table, against 0.5 to 1.5 seconds. Where you know when the trouble began, `--reread-from` reads only from there on.
+- **Use a [`--reread`](../reference/reread.md) where a change did not move the watermark column** and a full refresh would lose rows. No sweep finds such a change. A reread replaces every row it reads, so it locks the target for far longer than a sweep does: half to four minutes for half the table, against 0.5 to 1.5 seconds. Where you know when the trouble began, `--reread-from` reads only from there on.
 - **After an outage, sweep and do not reread.** The rows missing are together. The sweep was also the quicker run as a whole, but for narrow rows from Oracle.
 - **An Oracle far from scoot gains least.** These runs had its rows come 1,000 to a round trip, whatever their width, so the key read of ten million rows took 2.7 minutes, of which Oracle worked 2 seconds. Scoot now has 25,000 come at a time, which made [a key read twelve times as fast](../maintainers/oracle-rows-a-fetch.md). Whole sweeps were not measured again.
 
@@ -92,3 +92,18 @@ Each range is from the least to the most of all rounds. Take both tables as a gu
 - **On Oracle, many ranges cost time before the read begins.** With 200 ranges most of it went into making the plan.
 
 **What was not measured:** scoot on the target's own server or beside it, which spares `full` one of its two crossings, a table larger than these, a target whose index starts with another column, and a watermark column on Oracle that can be NULL.
+
+## What a sweep costs the target's server
+
+Measured on targets of ten million rows, 1.5 GB each, on a SQL Server 2019 with 16 GB. [The figures](../maintainers/merge-on-a-large-target.md#the-key-table-and-the-log).
+
+| | A key of whole numbers | A key of text, 20 characters at most |
+|---|---|---|
+| The key table, in the target's database until the pipeline run ends | 309 MB | 425 MB |
+| Log written to fill it, under the `SIMPLE` recovery model | 4 MB | 5 MB |
+| Log written to fill it, under `FULL` | 331 MB | 455 MB |
+
+- **Reckon with 31 to 43 MB of data for each million source rows,** and more for a longer key. Under `FULL` recovery reckon with a little more than that in the log too, on every sweep, whatever it finds.
+- **Rows missing all over the table cost far more:** nearly the whole source is loaded beside the target, and the rows the target already holds are deleted there again. That needs space for nearly a second copy of the rows, and wrote 2.5 to 3.4 GB of log under `SIMPLE`. With rows of 1,100 bytes, five million of them, it wrote [6 to 11 GB](../maintainers/merge-on-a-large-target.md#where-the-time-goes-across-servers). Under `FULL` it was not measured: allow for more. Every other sweep wrote at most 58 MB under `SIMPLE`.
+- **That delete alone took 27 seconds to 4.8 minutes,** and on one server 0.1% missing cost as much as 1%. **A full refresh was quicker every time it was measured,** at 0.8 to 5.5 minutes against 2 to 12.7 for the sweep, and `full` across servers wrote at most 0.16 GB of log. Prefer it for such a table, unless the target must keep rows the source has purged. The run [says when a sweep reads most of its source](../how-to/find-and-load-the-rows-a-merge-missed.md#finding-what-a-merge-missed), before it does. [Time and log, case by case](#when-a-sweep-is-worth-it-and-which-index-serves-it).
+- **It takes memory from whatever else runs there.** The comparison took all that SQL Server gives one statement, 2.6 GB of the 16, and wrote up to 656 MB to tempdb. On a SQL Server with 28 GB it took 4.7 for the same rows, and wrote as much. Two of its other statements took about 2 GB each. So run one large sweep at a time, at a quiet hour.

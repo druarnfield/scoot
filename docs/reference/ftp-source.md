@@ -32,6 +32,6 @@ root: /outgoing/orders
 - **Only files are listed.** A link is passed over, to a file or to a folder, because a listing does not say what it leads to: write the pattern for the file itself.
 - A line of a listing that scoot cannot read fails the pipeline run and is shown in the message, since a data file may be behind it.
 - **A name that starts with `.` may not be listed at all.** Many servers leave such names out unless they are set up to give them.
-- **Each data file is fetched whole before any is read,** as from an `sftp` source: [File sources](../operations.md#file-sources) says where and how much room it takes.
+- **Each data file is fetched whole before any is read,** as from an `sftp` source: [File sources](operating-file-sources.md) says where and how much room it takes.
 
 `scoot doctor` connects, logs in and lists the root without a run.

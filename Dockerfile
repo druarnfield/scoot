@@ -61,7 +61,7 @@ COPY --from=build /out/THIRD_PARTY_LICENCES.txt /opt/scoot/THIRD_PARTY_LICENCES.
 # Scoot's own licence and notice (#235).
 COPY LICENSE NOTICE /opt/scoot/
 # The public CAs the base ships. A site supplies its own by mounting a bundle
-# and setting SSL_CERT_FILE to it (docs/operations.md).
+# and setting SSL_CERT_FILE to it (docs/how-to/connect-to-a-sql-server-whose-certificate-is-refused.md).
 ENV SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
 WORKDIR /project
 ENTRYPOINT ["/usr/local/bin/scoot"]

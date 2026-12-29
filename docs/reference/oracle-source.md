@@ -47,4 +47,4 @@ wallet: /certs/oracle-wallet
 - `validate` does not look for the wallet: a directory that is not there, a certificate that is not trusted and a level the server refuses are all found when scoot connects.
 - `scoot doctor` connects without a run.
 
-[Connecting to Oracle with TLS](../operations.md#connecting-to-oracle-with-tls) says how to supply a CA and what was tested.
+[Connecting to Oracle with TLS](../how-to/connect-to-oracle-over-tcps.md) says how to supply a CA and what was tested.

@@ -29,7 +29,7 @@ host_key: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMadeUpForTheGuideAndNoServersKeyA
 - **One check of the host key.** `validate` refuses a source with none of `host_key`, `known_hosts` and `trust_host_key: true`, and one with more than one of them. `trust_host_key: false` says nothing, and is refused where it stands alone.
 - **The variable holds the key itself,** every line of it. A key that reached the variable on one line, as some secret stores and `.env` files leave it, is refused at login with a message that says so, and so is an encrypted key with no `private_key_passphrase`.
 - **Scoot asks the server for a key of the types you gave,** so a server with an RSA key and an Ed25519 key presents the one `host_key` or `known_hosts` holds. When the key it presents is not one of them, the message shows the key it presented and its type; compare it with what the server's owner gives you before you write it into the source.
-- **Each data file is fetched whole before any is read,** to a copy on scoot's machine that is deleted when the extract ends: [File sources](../operations.md#file-sources) says where and how much room it takes.
+- **Each data file is fetched whole before any is read,** to a copy on scoot's machine that is deleted when the extract ends: [File sources](operating-file-sources.md) says where and how much room it takes.
 - **A link on the server** to a file is listed as that file.
 - A link to a folder is not followed.
 

@@ -190,10 +190,10 @@ func TestTheSourceInterfacesADRHasWhatADataFileIsAskedFor(t *testing.T) {
 // What the guides promise of file sources, and what no run has shown (the
 // audit of 28 December 2026).
 func TestTheGuidesSayWhatOfFileSourcesIsNotTested(t *testing.T) {
-	const operations = "docs/operations.md"
+	const operations, whatIsTested, install = "docs/reference/operating-file-sources.md", "docs/reference/what-is-tested.md", "docs/how-to/install-scoot.md"
 	const s3Source, workbooks, parquet = "docs/reference/s3-source.md", "docs/reference/workbooks.md", "docs/reference/parquet-files.md"
-	tested := docSection(t, operations, "### What is tested of file sources")
-	holds(t, operations+", what is tested", tested,
+	tested := docSection(t, whatIsTested, "## What is tested of file sources")
+	holds(t, whatIsTested+", what is tested", tested,
 		"Versity Gateway", "`endpoint` set and `path_style: true`", "the bucket in the URL's path",
 		"The bucket in the host name", "has never read a file, and nor has Amazon's S3 itself",
 		"CSV files and a workbook from a `local` root", "under `append`",
@@ -204,17 +204,17 @@ func TestTheGuidesSayWhatOfFileSourcesIsNotTested(t *testing.T) {
 		"network file system",
 	)
 	// scoot.exe loads data files on Windows (cmd/scoot/exe_files_windows_test.go).
-	for _, doc := range []string{operations, fileSourcesSpec, "docs/maintainers/testing.md"} {
+	for _, doc := range []string{operations, whatIsTested, install, fileSourcesSpec, "docs/maintainers/testing.md"} {
 		says(t, doc, readDoc(t, doc), "Windows is proven by one SQL Server pipeline", "No pipeline that reads data files has been run through",
 			"no data file has been loaded into a target on Windows", "the `windows-amd64` binary reading any file source")
 	}
-	sources := docSection(t, operations, "## File sources")
+	sources := docSection(t, operations, "# Operating file sources")
 	holds(t, operations+", file sources", sources, "On Windows the folder has the permissions of the folder it is in")
 	says(t, operations, sources, "that only scoot's account can read, so", "`etag` is for what is not yet built")
 	// Beside the first example, which leaves endpoint out.
 	first, _, _ := strings.Cut(docSection(t, s3Source, "# An s3 source"), "# sources/store.yaml")
 	holds(t, s3Source+", the first s3 example", first, "has never read a file, and nor has Amazon's S3 itself", "Versity Gateway",
-		"](../operations.md#what-is-tested-of-file-sources)")
+		"](what-is-tested.md#what-is-tested-of-file-sources)")
 	says(t, parquet, readDoc(t, parquet), "scoot has not been run on Windows against Parquet files")
 	says(t, workbooks, readDoc(t, workbooks), "both as Excel shows them", "its rows can reach the disk")
 	holds(t, workbooks, readDoc(t, workbooks),
@@ -236,7 +236,7 @@ func TestTheGlossaryHasTheWordsOfAPreviewAndAListing(t *testing.T) {
 // The owner's rulings of 28 December 2026 on calls the build made: what each
 // guide says of one that stays as built.
 func TestTheGuidesSayTheCallsTheOwnerRuledToKeep(t *testing.T) {
-	const operations = "docs/operations.md"
+	const operations = "docs/reference/operating-file-sources.md"
 	const patterns, loaded, workbooks, ftpSource = "docs/reference/file-patterns.md", "docs/reference/loaded-files.md", "docs/reference/workbooks.md", "docs/reference/ftp-source.md"
 	holds(t, patterns+", picking files", docSection(t, patterns, "## Picking files by a pattern"),
 		"a loaded file that `except` now leaves out leaves its group", "its rows go")
@@ -248,7 +248,7 @@ func TestTheGuidesSayTheCallsTheOwnerRuledToKeep(t *testing.T) {
 	holds(t, workbooks+", an encrypted workbook", docSection(t, workbooks, "## An encrypted workbook"), "used to the byte", "line break")
 	ftp := docSection(t, ftpSource, "# An ftp source")
 	holds(t, ftpSource+", an ftp source", ftp, "as if it were UTC")
-	holds(t, operations, docSection(t, operations, "## File sources"),
+	holds(t, operations, docSection(t, operations, "# Operating file sources"),
 		"as if it were UTC",
 		"In a CSV file or a workbook the code is `extract_failed`, and in a Parquet file `check_failed`",
 	)
@@ -419,10 +419,10 @@ func TestEveryTestTheADRsNameIsThere(t *testing.T) {
 	}
 }
 
-// The guides have what the fixes of file sources left untrue in them.
-func TestTheOperationsGuideHasWhatTheFixesOfFileSourcesChanged(t *testing.T) {
-	const operations, records = "docs/operations.md", "docs/maintainers/changing-the-records.md"
-	sources := docSection(t, operations, "## File sources")
+// The page of file sources has what the fixes of file sources left untrue in the guide.
+func TestThePageOfFileSourcesHasWhatTheFixesOfFileSourcesChanged(t *testing.T) {
+	const operations, records = "docs/reference/operating-file-sources.md", "docs/maintainers/changing-the-records.md"
+	sources := docSection(t, operations, "# Operating file sources")
 	holds(t, operations, sources, "`loaded_files_without_target`", "`totals_row`")
 	says(t, operations, sources, "The run that reads the second fails at its apply", "its header still says that a plan reads no row")
 	says(t, records, readDoc(t, records), "It also takes out a loaded file of such a group that it left as still settling")
