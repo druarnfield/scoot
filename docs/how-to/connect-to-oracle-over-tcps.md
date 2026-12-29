@@ -47,14 +47,10 @@ strategy: full
    ok       source_connects adventure_works: connected and answered a query
    ```
 
-5. Run the pipeline, and look for the line that says it succeeded:
+5. Run the pipeline. Its last line says that the run succeeded:
 
    ```
    scoot run
-   ```
-
-   ```
-   2026-12-29T10:18:47Z INFO sales_territory succeeded: created howto482.staging.oracle_sales_territory with 10 rows in 1.1 s
    ```
 
 With `tcps: true` the server's certificate is checked against the CAs scoot trusts and against the source's `host`. When the check fails, `doctor` and a run give the same reason: find it under [When the connection is refused](#when-the-connection-is-refused).

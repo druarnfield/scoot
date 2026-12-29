@@ -27,10 +27,12 @@ source: adventure_works_model
 query_file: sales/internet_sales.dax
 chunks:
   type: integer
-  values: [2011, 2012, 2013, 2014]
+  values: [2010, 2011, 2012, 2013, 2014]
 target: sales.internet_sales
 strategy: group_replace
 group_by: [Order Year]
+columns:
+  Sales Order Number: {type: nvarchar(20)}
 ```
 
 ```dax
@@ -47,6 +49,8 @@ SELECTCOLUMNS(
   "Order Date", 'Internet Sales'[Order Date]
 )
 ```
+
+The `columns` entry gives `Sales Order Number` a length. An SSAS result doesn't give a string's, and without the entry the column lands as `nvarchar(4000)`, with a warning in the plan.
 
 ## Split the statement
 
@@ -68,10 +72,15 @@ SELECTCOLUMNS(
    scoot run
    ```
 
-   Each chunk logs a line as it finishes, and the pipeline's last line has the rows of all of them:
+   Each chunk logs a line as it finishes, in the order they finish, and the pipeline's last line has the rows of all of them:
 
    ```
-   PLACEHOLDER
+   2026-12-29T10:41:08Z INFO internet_sales chunk 2010 finished: 14 rows in 0.2 s
+   2026-12-29T10:41:09Z INFO internet_sales chunk 2014 finished: 1,970 rows in 0.3 s
+   2026-12-29T10:41:09Z INFO internet_sales chunk 2011 finished: 2,216 rows in 0.4 s
+   2026-12-29T10:41:09Z INFO internet_sales chunk 2012 finished: 3,397 rows in 0.6 s
+   2026-12-29T10:41:16Z INFO internet_sales chunk 2013 finished: 52,801 rows in 7.0 s
+   2026-12-29T10:41:16Z INFO internet_sales succeeded: created howto482_staging.sales.internet_sales with 60,398 rows in 8.4 s
    ```
 
 ## Load only the periods you name
@@ -85,7 +94,11 @@ chunks:
   values: [2014]
 ```
 
-With `group_replace` the run replaces the rows of 2014 and the other years stay as they were.
+With `group_replace` the run replaces the rows of 2014 and the other years stay as they were:
+
+```
+2026-12-29T10:41:30Z INFO internet_sales succeeded: replaced 1 group in howto482_staging.sales.internet_sales: deleted 1,970 rows, inserted 1,970 rows in 1.2 s
+```
 
 ## Take the values from the model
 
@@ -110,7 +123,7 @@ chunk_connections: 2
 
 ## What to expect
 
-- **A chunk with no row is an empty chunk,** such as a month with no sales, and the other chunks load.
+- **A chunk with no row is an empty chunk,** such as a month with no sales, and the other chunks load. Its line says `0 rows`.
 - **A failed chunk fails the pipeline run.** Scoot tries a chunk up to three times after a lost connection, and then the extract fails naming the chunk value. The target stays as it was.
 - **A retry reads every chunk again.** There is no resume by chunk.
 - **Each chunk has its own time limit,** `time_limit_minutes`, 30 minutes unless you set it.
