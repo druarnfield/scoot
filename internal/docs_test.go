@@ -285,7 +285,7 @@ func TestDocsCoverTheSSASSource(t *testing.T) {
 			"undeclared overrides":       {"as the server printed it", "Date cells only"},
 			"where an override converts": {"extract_failed", "check_failed", "in the check stage"},
 		}},
-		{"docs/reference/what-is-tested.md", map[string][]string{
+		{"docs/reference/ssas-statements.md", map[string][]string{
 			"date forms tried": {"each selected its one date"},
 		}},
 		{"docs/reference/validate-plan-and-run.md", map[string][]string{

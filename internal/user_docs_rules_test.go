@@ -46,3 +46,75 @@ func TestTheIndexIsInFileNameOrder(t *testing.T) {
 		t.Errorf("%s: %d lines link a page: the index was not read", docsIndex, lines)
 	}
 }
+
+// A sentence that sent its reader to "what was tested" now links the page
+// that says it, a link's text is its target's title, and a word that pointed
+// at text which went to another page names that page.
+func TestTheLinksAndWordsThatOutlivedTheirPageAreCorrected(t *testing.T) {
+	const reference = "docs/reference/"
+	for _, c := range []struct {
+		page  string
+		holds []string
+		says  []string
+	}{
+		{"oracle-source.md",
+			[]string{"[Connect to Oracle over TCPS](../how-to/connect-to-oracle-over-tcps.md) says how to supply a CA",
+				"Tested in part: [what is tested](what-is-tested.md#operating-an-oracle-source)."},
+			[]string{"[Connecting to Oracle with TLS]", "says how to supply a CA and what was tested."}},
+		{"operating-an-oracle-source.md",
+			[]string{"[Connect to Oracle over TCPS](../how-to/connect-to-oracle-over-tcps.md)"},
+			[]string{"[Connecting to Oracle with TLS]"}},
+		{"sqlserver-encryption.md",
+			[]string{"[Connect to a SQL Server whose certificate is refused](../how-to/connect-to-a-sql-server-whose-certificate-is-refused.md) says what each refusal at connect means",
+				"[What is tested](what-is-tested.md#a-connection-to-sql-server-over-tls) says what was tested."},
+			[]string{"[Connecting with TLS]"}},
+		{"strategies.md",
+			[]string{"[What to know](reread.md); [when to use it](../how-to/find-and-load-the-rows-a-merge-missed.md#reading-every-row-again)."},
+			[]string{"[When to use it, and what to know](reread.md)"}},
+		{"merge.md",
+			[]string{"the same limit as [a watermark's](watermark.md#read-on-from-a-watermark)."},
+			[]string{"the same limit as above"}},
+		{"environment-connections.md",
+			[]string{"through the Go driver a [SQL Server source](operating-a-sqlserver-source.md) is read through, for everything"},
+			[]string{"through the same Go driver"}},
+	} {
+		text := readDoc(t, reference+c.page)
+		for _, w := range c.holds {
+			// holds ignores case, and a link's text is held to its target's title.
+			if !strings.Contains(text, w) {
+				t.Errorf("%s: does not contain %q", c.page, w)
+			}
+		}
+		says(t, c.page, text, c.says...)
+	}
+}
+
+// The sentence that opened the guide for an author stands on the page of
+// what validate, plan and run read, the same bytes.
+func TestTheAdviceToValidateAsYouGoIsOnAPage(t *testing.T) {
+	const page = "docs/reference/validate-plan-and-run.md"
+	const sentence = "Run `scoot validate` as you go: it needs no connection, reports every problem in a file at once with its line, and lists the variables the project refers to."
+	if !strings.Contains(readDoc(t, page), sentence) {
+		t.Errorf("%s: does not contain %q", page, sentence)
+	}
+}
+
+// The two statements of what was tried of an SSAS statement name no gap, so
+// they stand in their sentences on the page of the statement, with no warning
+// and no section on the page of what is tested (the owner's ruling 15).
+func TestTheTwoSSASStatementsThatNameNoGapStandOnTheirPage(t *testing.T) {
+	const statements, tested = "docs/reference/ssas-statements.md", "docs/reference/what-is-tested.md"
+	chunks := docSection(t, statements, "## Chunks")
+	for _, w := range []string{"Both date forms were tried against SSAS 2022, in both server modes, and each selected its one date. Write `<<chunk:raw>>` only inside a member key"} {
+		if !strings.Contains(chunks, w) {
+			t.Errorf("%s, Chunks: does not contain %q", statements, w)
+		}
+	}
+	noRow := docSection(t, statements, "## An MDX statement with no row")
+	if w := "by where the statement has `NON EMPTY`. Tried in both server modes.\n"; !strings.Contains(noRow, w) {
+		t.Errorf("%s, An MDX statement with no row: does not contain %q", statements, w)
+	}
+	says(t, statements, readDoc(t, statements), "Tested in part")
+	says(t, tested, readDoc(t, tested), "## A date at `<<chunk>>`", "## An MDX statement with no row", "Both date forms were tried", "Tried in both server modes")
+	noPageSays(t, "what-is-tested.md#a-date-at-chunk", "what-is-tested.md#an-mdx-statement-with-no-row")
+}

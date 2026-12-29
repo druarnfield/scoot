@@ -10,7 +10,7 @@ What scoot sets on every Oracle connection, none of it a setting of yours but th
 - `FAST LOGIN` is off. The driver hangs connecting to a release 23 server with it on.
 - `PREFETCH_ROWS` is 25,000, so Oracle sends that many rows for each round trip, and LOBs are read inline.
 
-Encryption is yours to set: see [Connecting to Oracle with TLS](../how-to/connect-to-oracle-over-tcps.md).
+Encryption is yours to set: see [Connect to Oracle over TCPS](../how-to/connect-to-oracle-over-tcps.md).
 
 What to expect:
 

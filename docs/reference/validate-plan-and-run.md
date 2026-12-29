@@ -3,6 +3,7 @@
 For the person who writes a project's files or runs scoot: what `validate`, `plan` and `run` each read, and what a plan shows.
 
 - `scoot validate`: files only.
+- Run `scoot validate` as you go: it needs no connection, reports every problem in a file at once with its line, and lists the variables the project refers to.
 - `scoot plan`: connects to the environment and each selected source, reads metadata only (no source row), and never writes.
 - For an SSAS source the metadata is the schema block at the head of the statement's response, so `plan` sends the pipeline's statement, reads that block and closes the connection; it waits as long as the server takes to start answering.
 - A clean plan of an SSAS pipeline does not prove the account may read the rows: a permission error can arrive after the schema block and is met only by a run, and the header of such a plan says so.

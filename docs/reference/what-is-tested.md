@@ -14,18 +14,6 @@ Of [An SSAS source](ssas-source.md):
 
 - It was tested against SSAS 2022 only.
 
-## A date at `<<chunk>>`
-
-Of [Chunks](ssas-statements.md#chunks):
-
-- Both date forms were tried against SSAS 2022, in both server modes, and each selected its one date.
-
-## An MDX statement with no row
-
-Of [An MDX statement with no row](ssas-statements.md#an-mdx-statement-with-no-row):
-
-- Tried in both server modes.
-
 ## The number as shown
 
 Of [The number as shown](workbooks.md#the-number-as-shown):

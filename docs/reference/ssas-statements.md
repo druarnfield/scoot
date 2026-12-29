@@ -15,7 +15,7 @@ There is one statement per chunk value and no chunk size. Scoot substitutes at t
 | `<<chunk>>` | date | `DATE(y,m,d)` | `CDate("yyyy-mm-dd")` |
 | `<<chunk:raw>>` | any | the value's text, `]` doubled, for use inside a member key `&[...]` | the same |
 
-Tested in part: [what is tested](what-is-tested.md#a-date-at-chunk). Write `<<chunk:raw>>` only inside a member key `&[...]`: the one character it doubles is `]`, so anywhere else a value can end the literal around it, and with a values statement the values are whatever the server returns.
+Both date forms were tried against SSAS 2022, in both server modes, and each selected its one date. Write `<<chunk:raw>>` only inside a member key `&[...]`: the one character it doubles is `]`, so anywhere else a value can end the literal around it, and with a values statement the values are whatever the server returns.
 
 The first chunk value's schema block fixes the extract table's columns, and `plan` reads the same chunk's. A later chunk may declare another type for a column only if it holds no value in it (SSAS types an all-blank column `xsd:long`); any other disagreement fails the extract, naming the column and both types. A first chunk that is blank in a column types it `bigint`, and a later chunk with values in it fails: override the column, or start with a chunk value that has data. A retry of the pipeline run reads every chunk again.
 
@@ -31,7 +31,7 @@ Member columns and member properties are always `xsd:string`, whatever the key's
 
 ## An MDX statement with no row
 
-Analysis Services names the columns of an axis only when it has a member. An MDX result with no row therefore lacks the columns of its row axis, those of its column axis, or both, by where the statement has `NON EMPTY`. Tested in part: [what is tested](what-is-tested.md#an-mdx-statement-with-no-row).
+Analysis Services names the columns of an axis only when it has a member. An MDX result with no row therefore lacks the columns of its row axis, those of its column axis, or both, by where the statement has `NON EMPTY`. Tried in both server modes.
 
 - An MDX statement with no row, or every chunk of which has none, is an empty extract, and each strategy treats it as in the table under [Strategies](strategies.md). The columns it lacks are taken from the target, which keeps its definition: `full` with `allow_empty: true` empties the target and keeps every column of it.
 - A column taken out of the statement goes with the next extract that has a row.
