@@ -97,7 +97,22 @@ case "$*" in
       *RESTORE*)
         [ -e "$T/restore-fails" ] && { echo "Msg 3201, Level 16: Cannot open the backup device of 192.0.2.12."; exit 1; }
         echo "RESTORE DATABASE successfully processed 3 pages."; echo "orders 3" >"$T/mssql" ;;
-      *) cat "$T/mssql" ;;
+      *)
+        # A database of the name that cannot be counted, as SQL Server 2019
+        # answers a count that does not look first: the batch fails.
+        case $(cat "$T/mssql") in
+          restoring)
+            case $sent in *state_desc*) echo unreadable ;; *)
+              echo "Msg 927, Level 14, State 2, Server made-up, Line 1"
+              echo "Database 'AdventureWorks2022' cannot be opened. It is in the middle of a restore."; exit 1 ;;
+            esac ;;
+          "no table")
+            case $sent in *OBJECT_ID*) echo unreadable ;; *)
+              echo "Msg 208, Level 16, State 1, Server made-up, Line 1"
+              echo "Invalid object name 'AdventureWorks2022.Sales.SalesOrderHeader'."; exit 1 ;;
+            esac ;;
+          *) cat "$T/mssql" ;;
+        esac ;;
     esac ;;
   *sqlplus*)
     sent=$(cat); printf '%s\n' "$sent" | grep -v '^connect ' >>"$T/sent"
@@ -211,6 +226,30 @@ check "the server is told to restore it" "$(grep -c "RESTORE DATABASE AdventureW
 out=$(run "$T/data" mssql 2>&1)
 check "a second run says the database is there" "$out" "mssql: the database AdventureWorks2022 is already there, with its 3 sales orders"
 check "and fetches, sends and restores nothing" "$(calls curl)$(calls ssh)$(grep -c RESTORE "$T/sent")" "000"
+
+# A database of the name that cannot be counted is restored over: one a
+# restore that was cut off left RESTORING, and one that has no such table.
+for held in restoring "no table"; do
+  : >"$T/calls"; : >"$T/sent"
+  echo "$held" >"$T/mssql"
+  out=$(run "$T/data" mssql 2>&1); check "a database of the name that cannot be counted ($held): the step succeeds" $? 0
+  check "it is restored over ($held)" "$out" "mssql: restored the database AdventureWorks2022, with its 3 sales orders"
+  check "by one restore that replaces it ($held)" "$(grep -c "RESTORE DATABASE AdventureWorks2022 .* WITH REPLACE" "$T/sent")" 1
+done
+
+# DEV_SERVERS_ENV names another file of servers to the harness, which ssh and
+# SQL*Loader go through, and not to dev-servers-sql.sh: a step for a server is
+# refused before anything is asked of one.
+: >"$T/calls"; : >"$T/sent"
+echo absent >"$T/mssql"
+sed 's/192\.0\.2\./198.51.100./' "$T/home/dev-servers/connection.env" >"$T/other.env"
+out=$(DEV_SERVERS_ENV="$T/other.env" run "$T/data" files mssql oracle 2>&1); check "with DEV_SERVERS_ENV set, a step for a server is refused" $? 2
+check "in these words" "$out" "DEV_SERVERS_ENV is set: the steps mssql and oracle read ~/dev-servers/connection.env and nothing else, so unset it"
+check "and no server is asked anything, by sqlcmd, sqlplus, ssh or SQL*Loader" "$(calls docker)$(calls ssh)" "00"
+out=$(DEV_SERVERS_ENV="$T/other.env" run "$T/data" files 2>&1)
+check "the files step, which reads no server, runs all the same" "$out" "files: already made in $T/data"
+rm "$T/other.env"
+echo "orders 3" >"$T/mssql"
 
 # A restore that fails: what the server said is printed, and the backup is
 # deleted from the server all the same.
