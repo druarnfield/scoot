@@ -12,7 +12,7 @@ An Oracle connection is as the server and the author's settings make it. With no
 
 ## The project
 
-The examples read `ADVENTUREWORKS.SALES_TERRITORY`, a table of Microsoft's Adventure Works loaded into Oracle. The source already has the two keys that step 1 sets.
+The examples read `ADVENTUREWORKS.SALES_TERRITORY`, a table of Microsoft's Adventure Works loaded into Oracle with upper-case names. The source already has the two keys that step 1 sets.
 
 ```yaml
 # sources/adventure_works.yaml
@@ -47,10 +47,14 @@ strategy: full
    ok       source_connects adventure_works: connected and answered a query
    ```
 
-5. Run the pipeline:
+5. Run the pipeline, and look for the line that says it succeeded:
 
    ```
    scoot run
+   ```
+
+   ```
+   2026-12-29T10:18:47Z INFO sales_territory succeeded: created howto482.staging.oracle_sales_territory with 10 rows in 1.1 s
    ```
 
 With `tcps: true` the server's certificate is checked against the CAs scoot trusts and against the source's `host`. When the check fails, `doctor` and a run give the same reason: find it under [When the connection is refused](#when-the-connection-is-refused).
@@ -81,6 +85,7 @@ Each refusal starts `could not connect to the Oracle server at`, and then gives 
 | `x509: certificate is valid for <names>, not <host>`, or `doesn't contain any IP SANs` | **The name must match.** Write `host` as the certificate names it, with a wallet too |
 | `the server closed the connection during the handshake` | Most often `port` is the listener's TCP port. Set the TCPS port |
 | `read: connection reset by peer`, with `tcps` left out | `port` is the TCPS port, and the source does not have `tcps: true` |
+| `i/o timeout`, after a minute | Nothing answers at `port`: the listener has no address there, or a firewall is in the way |
 | `wallet: open ... no such file or directory` | `wallet` must be a directory that holds an auto-login `cwallet.sso` |
 
 A refused certificate looks like this:
@@ -101,7 +106,13 @@ trust_server_certificate: true
 
 `native_encryption` and `data_integrity` ask for Oracle's own encryption and checksums. They are independent of `tcps`, and a server may require them over plain TCP.
 
-`ORA-12660` is the server refusing the level `native_encryption` or `data_integrity` asked for. Scoot reports it as could not connect and names both keys' values.
+`ORA-12660` is the server refusing the level `native_encryption` or `data_integrity` asked for. Scoot reports it as could not connect and names both keys' values:
+
+```
+FAILED   source_connects adventure_works: could not connect to the Oracle server at oracle:1521: the server refused the connection's native encryption or data integrity level (native_encryption: rejected, data_integrity: accepted): ORA-12660
+```
+
+A server that requires native encryption takes scoot's default, `accepted`. Leave both keys out for it.
 
 When a connection is not sure to be encrypted, `doctor`'s `source_connects` says which setting is in force. That is information, and the check passes:
 

@@ -101,7 +101,7 @@ chunks:
 
 ## Read more chunks at once, or fewer
 
-Scoot reads four chunks at a time. `chunk_connections` on the source changes that: lower it for a server that is busy, raise it for one with room.
+Scoot reads four chunks at a time. `chunk_connections` on the source changes that:
 
 ```yaml
 # part of a source file

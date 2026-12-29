@@ -67,7 +67,7 @@ strategy: full
    | `not valid for any names` or `relies on legacy Common Name field` | [Pin the certificate](#pin-a-certificate-that-has-no-names), or [trust it unchecked](#trust-a-certificate-without-checking-it) |
    | No `x509:` reason at all | [A refusal with no `x509:` reason](#a-refusal-with-no-x509-reason) |
 
-Every command that connects fails with the same reason after `could not connect to the SQL Server at`, or says that the server refused the login. So you can read the refusal from a failed run's log as well.
+Every command that connects fails with the same reason after `could not connect to the SQL Server at`, or says that the server refused the login. A run that can't reach the environment ends with `environment_unreachable` and that reason, so you can read the refusal from a failed run's log as well.
 
 ## Supplying a CA bundle
 
@@ -150,7 +150,7 @@ A SQL Server 2017 can make itself a certificate with a negative serial number, w
 
 ## Check that the connection is made
 
-1. Run `scoot doctor` again. Both checks pass:
+1. Run `scoot doctor` again. Both checks pass, and each names the server as you wrote it, here `target`:
 
    ```
    ok       environment_connects prod: connected to target:1433 as sa, database howto482_staging
@@ -164,7 +164,7 @@ A SQL Server 2017 can make itself a certificate with a negative serial number, w
    ```
 
    ```
-   2026-12-29T10:18:08Z INFO sales_territory succeeded: created howto482.staging.sales_territory with 10 rows in 2.2 s
+   2026-12-29T10:32:47Z INFO sales_territory succeeded: created howto482_staging.sales.sales_territory with 10 rows in 913 ms
    ```
 
 `environment_connects` and `source_connects` also say which setting is in force when a session is not fully encrypted (`encrypt: disable` or `optional`). That is information, and the check passes.

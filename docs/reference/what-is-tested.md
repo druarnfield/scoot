@@ -99,8 +99,8 @@ A statement that stands inside a sentence about something else stays in its sent
 | Page | Run |
 |---|---|
 | [Install scoot](../how-to/install-scoot.md) | not yet run |
-| [Connect to a SQL Server whose certificate is refused](../how-to/connect-to-a-sql-server-whose-certificate-is-refused.md) | not yet run |
-| [Connect to Oracle over TCPS](../how-to/connect-to-oracle-over-tcps.md) | not yet run |
+| [Connect to a SQL Server whose certificate is refused](../how-to/connect-to-a-sql-server-whose-certificate-is-refused.md) | Run on 29 December 2026, in two places. On `mssql` and `target`, which present certificates SQL Server made for itself: the refusal, `trust_server_certificate`, the refusals of `encrypt: disable`, `encrypt: strict` and `tls_min: 1.3`, and the load. On the dev machine's containers, a SQL Server 2017 whose certificate a private CA signed and a SQL Server 2019: `SSL_CERT_FILE` with the image and with the binary, `certificate`, `host_name_in_certificate`, `server_certificate` and the load. Not run: Windows, a derived image, a certificate with only a common name, and SQL Server 2022 as first released |
+| [Connect to Oracle over TCPS](../how-to/connect-to-oracle-over-tcps.md) | Run on 29 December 2026, in two places, because `oracle` has no TCPS address. On the dev machine's container Oracle XE 21, every step over TCPS: the CA in `SSL_CERT_FILE` and in a wallet, each refusal of the table, `trust_server_certificate` and the load. On `oracle` (Oracle Free 26ai, which requires native encryption): `tcps: true` at the TCP port, a port nothing answers at, the native levels, `ORA-12660` and the load over TCP. Not run: a certificate with only a common name |
 | Load a folder of CSV files, each once | not yet run |
 | Load a workbook | not yet run |
 | [Load an encrypted workbook](../how-to/load-an-encrypted-workbook.md) | not yet run |
