@@ -8,26 +8,26 @@ You'll need:
 - The name on the server's certificate, and the CA that signed it, as a PEM file or in an auto-login wallet. Ask the database's administrator for both.
 - A login that can read the table.
 
-An Oracle connection is as the server and the author's settings make it. With no encryption key on the source it is plain TCP, and native network encryption and data integrity are on only if the server asks for them. The keys are in [Encrypting an Oracle connection](../reference/oracle-source.md#encrypting-an-oracle-connection).
+An Oracle connection is as the server and your settings make it. With no encryption key on the source it is plain TCP, and native network encryption and data integrity are on only if the server asks for them. The keys are in [Encrypting an Oracle connection](../reference/oracle-source.md#encrypting-an-oracle-connection).
 
 ## The project
 
 The examples read `ADVENTUREWORKS.SALES_TERRITORY`, a table of Microsoft's Adventure Works loaded into Oracle with upper-case names. The source already has the two keys that step 1 sets.
 
 ```yaml
-# sources/adventure_works.yaml
+# sources/aw_oracle.yaml
 type: oracle
-host: {env: ADVENTURE_WORKS_HOST}
+host: {env: AW_ORACLE_HOST}
 port: 2484
-service_name: {env: ADVENTURE_WORKS_SERVICE}
-user: {env: ADVENTURE_WORKS_USER}
-password: {env: ADVENTURE_WORKS_PASSWORD}
+service_name: ERPPDB
+user: {env: AW_ORACLE_USER}
+password: {env: AW_ORACLE_PASSWORD}
 tcps: true
 ```
 
 ```yaml
 # pipelines/sales/sales_territory.yaml
-source: adventure_works
+source: aw_oracle
 table: ADVENTUREWORKS.SALES_TERRITORY
 target: sales.sales_territory
 strategy: full
@@ -44,7 +44,7 @@ strategy: full
 4. Run `scoot doctor` in the project's folder. It connects without a run, and `source_connects` passes:
 
    ```
-   ok       source_connects adventure_works: connected and answered a query
+   ok       source_connects aw_oracle: connected and answered a query
    ```
 
 5. Run the pipeline. Its last line says that the run succeeded:
@@ -87,7 +87,7 @@ Each refusal starts `could not connect to the Oracle server at`, and then gives 
 A refused certificate looks like this:
 
 ```
-FAILED   source_connects adventure_works: could not connect to the Oracle server at localhost:11524: its certificate was refused: x509: certificate signed by unknown authority; give the CA that signed it in the file SSL_CERT_FILE names or in a wallet, or set trust_server_certificate: true to accept the certificate without checking it
+FAILED   source_connects aw_oracle: could not connect to the Oracle server at erp-ora.example.internal:2484: its certificate was refused: x509: certificate signed by unknown authority; give the CA that signed it in the file SSL_CERT_FILE names or in a wallet, or set trust_server_certificate: true to accept the certificate without checking it
 ```
 
 **A certificate with only a common name** and no alternative names is refused. Only `trust_server_certificate: true` reaches that server, and it skips the check of the certificate altogether:
@@ -105,7 +105,7 @@ trust_server_certificate: true
 `ORA-12660` is the server refusing the level `native_encryption` or `data_integrity` asked for. Scoot reports it as could not connect and names both keys' values:
 
 ```
-FAILED   source_connects adventure_works: could not connect to the Oracle server at oracle:1521: the server refused the connection's native encryption or data integrity level (native_encryption: rejected, data_integrity: accepted): ORA-12660
+FAILED   source_connects aw_oracle: could not connect to the Oracle server at erp-ora.example.internal:2484: the server refused the connection's native encryption or data integrity level (native_encryption: rejected, data_integrity: accepted): ORA-12660
 ```
 
 A server that requires native encryption takes scoot's default, `accepted`. Leave both keys out for it.
@@ -113,7 +113,7 @@ A server that requires native encryption takes scoot's default, `accepted`. Leav
 When a connection is not sure to be encrypted, `doctor`'s `source_connects` says which setting is in force. That is information, and the check passes:
 
 ```
-ok       source_connects adventure_works: connected and answered a query; tcps is false, so whether it is encrypted is up to the server and the levels in force: native_encryption: accepted, data_integrity: accepted
+ok       source_connects aw_oracle: connected and answered a query; tcps is false, so whether it is encrypted is up to the server and the levels in force: native_encryption: accepted, data_integrity: accepted
 ```
 
 ## Related

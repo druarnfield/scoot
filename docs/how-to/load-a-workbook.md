@@ -6,11 +6,11 @@ You'll need:
 
 - A scoot project whose [environment](../reference/project-file.md) connects to your SQL Server.
 - A folder that the machine scoot runs on can read, with its path in the variable `SALES_SHARE_ROOT`.
-- The workbooks in it. Here they are Adventure Works' sales by territory, one `.xlsx` file for each year: `workbooks/sales-by-territory-2022.xlsx` to `workbooks/sales-by-territory-2025.xlsx`.
+- The workbooks in it. Here they are Adventure Works' sales by territory, one `.xlsx` file for each year: `workbooks/sales-by-territory-2022.xlsx` to `workbooks/sales-by-territory-2025.xlsx`. They were made from Microsoft's Adventure Works for this guide; yours are your own.
 
 Each of these has one sheet. A title and two lines stand above the header, a subtotal row follows each territory, and a row `Grand total` ends the sheet.
 
-## 1. Write the source
+## Write the source
 
 ```yaml
 # sources/sales_share.yaml
@@ -18,7 +18,7 @@ type: local
 root: {env: SALES_SHARE_ROOT}
 ```
 
-## 2. Have scoot draft the pipeline
+## Have scoot draft the pipeline
 
 Give `scoot suggest` the path of one workbook. It needs no project and writes no file: it prints a draft, and under it what a run would read through that draft.
 
@@ -50,7 +50,7 @@ target:
 strategy:
 ```
 
-## 3. Check the draft against its preview
+## Check the draft against its preview
 
 The draft is a guess, and the only one scoot makes, so read the table under it before you keep a line. It found the header in row 5 and dropped the grand total. Then look at the last row it read:
 
@@ -60,7 +60,7 @@ The draft is a guess, and the only one scoot makes, so read the table under it b
 
 That's a subtotal, read as a row of data, and there's one for each territory: the preview says `130 rows of data read` where the sheet has 120. A summary row that doesn't say exactly `Total` is what a draft most often gets wrong. [Drafting a pipeline for a workbook](../reference/drafting-a-workbook.md) lists the others.
 
-## 4. Write the pipeline
+## Write the pipeline
 
 Copy the draft into a pipeline file, fill in its three blank lines and put right what it got wrong:
 
@@ -93,7 +93,7 @@ Four things changed, and here's why:
 - **The money columns are `decimal(19,4)`,** where the draft said `float`, and `territory` has room for a longer name than this file's.
 - **`{year}` in `files` reads every year's workbook,** and makes the year a column. Under `group_replace` by `year`, a workbook that comes again with more months in it replaces that year's rows and no others.
 
-## 5. Preview the pipeline
+## Preview the pipeline
 
 ```sh
 scoot preview sales_by_territory --table
@@ -108,7 +108,7 @@ Rows dropped, by rule: drop_rows: * total 11.
 
 Ten subtotals and one grand total are 11. Under the table, `Rows not read, by reason` gives the row number of each, so you can see that no row of data went with them.
 
-## 6. Run it
+## Run it
 
 ```sh
 scoot run --select sales_by_territory

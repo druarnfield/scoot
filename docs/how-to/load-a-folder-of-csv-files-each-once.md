@@ -6,11 +6,11 @@ You'll need:
 
 - A scoot project whose [environment](../reference/project-file.md) connects to your SQL Server.
 - A folder that the machine scoot runs on can read, with its path in the variable `SALES_SHARE_ROOT`.
-- The files in it. Here they are Adventure Works' sales orders, one file for each order date: `sales-orders/sales-orders-2022-05-30.csv`, `sales-orders/sales-orders-2022-05-31.csv` and so on, each with a header.
+- The files in it. Here they are Adventure Works' sales orders, one file for each order date: `sales-orders/sales-orders-2022-05-30.csv`, `sales-orders/sales-orders-2022-05-31.csv` and so on, each with a header. They were made from Microsoft's Adventure Works for this guide; yours are your own.
 
-## 1. Write the source
+## Write the source
 
-A folder is a source of type `local`, and its one key is the folder's path:
+A `local` source reads a folder, and its one key, `root`, is the folder's path:
 
 ```yaml
 # sources/sales_share.yaml
@@ -18,7 +18,7 @@ type: local
 root: {env: SALES_SHARE_ROOT}
 ```
 
-## 2. Write the pipeline
+## Write the pipeline
 
 List the columns you want, each with its type. A column of the file that you don't list isn't loaded, and nothing is guessed from the file.
 
@@ -49,7 +49,7 @@ columns:
 
 `strategy: append` is what loads each file once: scoot keeps a list of the files it has loaded into the target, and a run reads only the matching files that aren't on it. `source_file` is a [file column](../reference/file-columns.md). It puts each row's file name beside the row, which you'll be glad of the day one file has to come out again.
 
-## 3. Check it before you load anything
+## Check it before you load anything
 
 ```sh
 scoot validate
@@ -58,7 +58,7 @@ scoot preview sales_orders
 
 `validate` says `The project is valid`. `preview` reads the newest matching file and shows each column where it found it, then each value as the file has it and as it becomes: an order date written `2022-06-01 00:00:00.000` becomes `2022-06-01`. If a value doesn't fit its column, the preview ends with `A run would fail:` and the reason.
 
-## 4. Run it
+## Run it
 
 ```sh
 scoot run --select sales_orders
@@ -66,7 +66,7 @@ scoot run --select sales_orders
 
 The first run creates the table and loads every matching file. With three files in the folder, its closing line says it created the table with 52 rows, and ends `from 3 data files`.
 
-## 5. Run it again when a file arrives
+## Run it again when a file arrives
 
 Give the same command on whatever schedule suits you. With one new file in the folder, the closing line ends:
 

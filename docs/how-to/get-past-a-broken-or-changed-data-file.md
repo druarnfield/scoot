@@ -9,6 +9,10 @@ You'll need:
 
 Every command here changes scoot's list of loaded files and never the target's rows. Add `--dry-run` to `accept` or `forget` to see what it would change first.
 
+If the run failed for another reason, such as a server it couldn't reach, start at [Recover from a failed run](recover-from-a-failed-run.md).
+
+Tested in part: each `append` case on this page was followed, and its statements about `full`, `--full-refresh`, `--reread` and `group_replace` were not ([what is tested](../reference/what-is-tested.md#the-how-to-pages)).
+
 ## A broken file
 
 A data file that can't be read stops its pipeline on every run, and the files that came with it wait too. The run fails with `extract_failed` and names the file:
@@ -72,6 +76,7 @@ scoot run --select sales_orders
 
 ```text
 forgot sales-orders/sales-orders-2022-05-31.csv (4 rows, run 01a2c14d-2811-7141-ab86-2b195f7c562d)
+1 loaded file of landing_zone.staging.sales_orders forgotten: the next run takes what matches of them as new.
 The 4 rows they gave stay in the target, and an append pipeline loads the files beside them.
 ```
 

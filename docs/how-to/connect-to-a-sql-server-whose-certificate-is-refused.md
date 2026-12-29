@@ -21,23 +21,23 @@ default_environment: prod
 environments:
   prod:
     host: {env: WAREHOUSE_HOST}
-    database: staging
+    database: landing_zone
     user: {env: WAREHOUSE_USER}
     password: {env: WAREHOUSE_PASSWORD}
 ```
 
 ```yaml
-# sources/adventure_works.yaml
+# sources/aw_sqlserver.yaml
 type: sqlserver
-host: {env: ADVENTURE_WORKS_HOST}
+host: {env: AW_SQLSERVER_HOST}
 database: AdventureWorks2022
-user: {env: ADVENTURE_WORKS_USER}
-password: {env: ADVENTURE_WORKS_PASSWORD}
+user: {env: AW_SQLSERVER_USER}
+password: {env: AW_SQLSERVER_PASSWORD}
 ```
 
 ```yaml
 # pipelines/sales/sales_territory.yaml
-source: adventure_works
+source: aw_sqlserver
 table: Sales.SalesTerritory
 target: sales.sales_territory
 strategy: full
@@ -54,7 +54,7 @@ strategy: full
 2. Find the lines of `environment_connects` and `source_connects`. A refused certificate fails the check with Go's reason, which starts `x509:`, and then advice that names only what can help under the settings in force:
 
    ```
-   FAILED   source_connects adventure_works: could not connect to the SQL Server at localhost:11434: it presented a certificate scoot does not accept: x509: certificate signed by unknown authority. Give scoot the CA that issued the server's certificate, in the file SSL_CERT_FILE names or in certificate; or set trust_server_certificate: true to accept the certificate without verifying it
+   FAILED   source_connects aw_sqlserver: could not connect to the SQL Server at erp-sql.example.internal:1433: it presented a certificate scoot does not accept: x509: certificate signed by unknown authority. Give scoot the CA that issued the server's certificate, in the file SSL_CERT_FILE names or in certificate; or set trust_server_certificate: true to accept the certificate without verifying it
    ```
 
 3. Match the reason to its fix:
@@ -76,7 +76,7 @@ The image ships only public CAs. For a server whose certificate a private CA sig
 1. Mount the CA bundle in the container, **readable by user 65532**, and set `SSL_CERT_FILE` to its path there:
 
    ```sh
-   docker run --rm --env-file prod.env \
+   docker run --rm --env-file /etc/scoot/prod.env \
      -v /etc/pki/corp-ca.pem:/certs/ca.pem:ro -e SSL_CERT_FILE=/certs/ca.pem \
      -v /srv/adventure_works:/project:ro ghcr.io/druarnfield/scoot:0.3.0 doctor
    ```
@@ -109,14 +109,14 @@ On Windows a private CA goes in the Windows certificate store, among the trusted
 
 ## Name the host the certificate was issued for
 
-A server reached by an alias or an address, whose certificate names it otherwise, needs the name on the certificate. Set `host_name_in_certificate` in the environment or the SQL Server source, whichever connection was refused:
+A server reached by an alias or an address, whose certificate names it otherwise, needs the name on the certificate. Set `host_name_in_certificate` in the environment or the SQL Server source, whichever connection was refused, to a variable that holds the name:
 
 ```yaml
 # part of a source file
-host_name_in_certificate: sql01.example.internal
+host_name_in_certificate: {env: AW_SQLSERVER_CERTIFICATE_NAME}
 ```
 
-The refusal lists the names the certificate has, as `certificate is valid for 127.0.0.1, ::1, not 127.0.0.2` does. Use one of them.
+The refusal lists the names the certificate has, as `certificate is valid for sql01.example.internal, not erp-sql.example.internal` does. Use one of them.
 
 ## Pin a certificate that has no names
 
@@ -134,7 +134,7 @@ The lasting fix is to have the certificate reissued with an alternative name.
 Don't pin SQL Server's self-signed fallback certificate, the one a server presents when no certificate was installed. It is made afresh each time the server starts, so a pin holds only until then. If the pinned certificate is no longer the one presented, scoot says so:
 
 ```
-FAILED   source_connects adventure_works: could not connect to the SQL Server at localhost:11434: the certificate it presented is not the one server_certificate names. If the server's certificate was replaced, put the new one in that file
+FAILED   source_connects aw_sqlserver: could not connect to the SQL Server at erp-sql.example.internal:1433: the certificate it presented is not the one server_certificate names. If the server's certificate was replaced, put the new one in that file
 ```
 
 ## Trust a certificate without checking it
@@ -150,11 +150,11 @@ A SQL Server 2017 can make itself a certificate with a negative serial number, w
 
 ## Check that the connection is made
 
-1. Run `scoot doctor` again. Both checks pass, and each names the server as you wrote it, here `target`:
+1. Run `scoot doctor` again. Both checks pass, and `environment_connects` names the server, the login and the database it reached:
 
    ```
-   ok       environment_connects prod: connected to target:1433 as sa, database howto482_staging
-   ok       source_connects adventure_works: connected and answered a query
+   ok       environment_connects prod: connected to warehouse.example.internal:1433 as scoot_loader, database landing_zone
+   ok       source_connects aw_sqlserver: connected and answered a query
    ```
 
 2. Run the pipeline, and look for the line that says it succeeded:
@@ -164,7 +164,7 @@ A SQL Server 2017 can make itself a certificate with a negative serial number, w
    ```
 
    ```
-   2026-12-29T10:32:47Z INFO sales_territory succeeded: created howto482_staging.sales.sales_territory with 10 rows in 913 ms
+   2026-12-29T10:32:47Z INFO sales_territory succeeded: created landing_zone.sales.sales_territory with 10 rows in 913 ms
    ```
 
 `environment_connects` and `source_connects` also say which setting is in force when a session is not fully encrypted (`encrypt: disable` or `optional`). That is information, and the check passes.

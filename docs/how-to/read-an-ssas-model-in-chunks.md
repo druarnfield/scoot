@@ -8,22 +8,24 @@ You'll need:
 - A read-only account with a role on that database. [The account](../reference/ssas-source.md#the-account) has the smallest grant that works.
 - A column to split by, such as a year, a month or a territory. Every row belongs to exactly one of its values.
 
+Tested in part: this page was followed with a DAX statement on a Tabular model, as an administrator. An MDX statement, a Multidimensional model, a chunk that fails and an account that isn't an administrator were not run ([what is tested](../reference/what-is-tested.md#the-how-to-pages)).
+
 ## The project
 
 The examples read the model of the Adventure Works warehouse. Its tables have other names than the tables the other how-to pages read: `'Internet Sales'` here is the warehouse's table of orders taken over the internet, and not `Sales.SalesOrderHeader`.
 
 ```yaml
-# sources/adventure_works_model.yaml
+# sources/aw_model.yaml
 type: ssas
-host: {env: ADVENTURE_WORKS_MODEL_HOST}
-database: {env: ADVENTURE_WORKS_MODEL_DATABASE}
-user: {env: ADVENTURE_WORKS_MODEL_USER}
-password: {env: ADVENTURE_WORKS_MODEL_PASSWORD}
+host: {env: AW_MODEL_HOST}
+database: {env: AW_MODEL_DATABASE}
+user: {env: AW_MODEL_USER}
+password: {env: AW_MODEL_PASSWORD}
 ```
 
 ```yaml
 # pipelines/sales/internet_sales.yaml
-source: adventure_works_model
+source: aw_model
 query_file: sales/internet_sales.dax
 chunks:
   type: integer
@@ -80,7 +82,7 @@ The `columns` entry gives `Sales Order Number` a length. An SSAS result doesn't 
    2026-12-29T10:41:09Z INFO internet_sales chunk 2011 finished: 2,216 rows in 0.4 s
    2026-12-29T10:41:09Z INFO internet_sales chunk 2012 finished: 3,397 rows in 0.6 s
    2026-12-29T10:41:16Z INFO internet_sales chunk 2013 finished: 52,801 rows in 7.0 s
-   2026-12-29T10:41:16Z INFO internet_sales succeeded: created howto482_staging.sales.internet_sales with 60,398 rows in 8.4 s
+   2026-12-29T10:41:16Z INFO internet_sales succeeded: created landing_zone.sales.internet_sales with 60,398 rows in 8.4 s
    ```
 
 ## Load only the periods you name
@@ -97,7 +99,7 @@ chunks:
 With `group_replace` the run replaces the rows of 2014 and the other years stay as they were:
 
 ```
-2026-12-29T10:41:30Z INFO internet_sales succeeded: replaced 1 group in howto482_staging.sales.internet_sales: deleted 1,970 rows, inserted 1,970 rows in 1.2 s
+2026-12-29T10:41:30Z INFO internet_sales succeeded: replaced 1 group in landing_zone.sales.internet_sales: deleted 1,970 rows, inserted 1,970 rows in 1.2 s
 ```
 
 ## Take the values from the model
