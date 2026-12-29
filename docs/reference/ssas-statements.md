@@ -21,6 +21,8 @@ The first chunk value's schema block fixes the extract table's columns, and `pla
 
 **A chunk with no row is an empty chunk**, such as a month with no sales, and the other chunks load. In DAX its schema block has every column. In MDX it lacks columns ([An MDX statement with no row](#an-mdx-statement-with-no-row)), so an MDX chunk with no row does not fix the extract table's columns. The first chunk value with a row does, in `plan` as in a run, and the chunks before it are read first, one after another. An MDX chunk with no row that has only some of the other chunks' measures, or others, fails the extract, naming the chunk value: write the axes so that their columns are the same for every chunk value.
 
+[Read an SSAS model in chunks](../how-to/read-an-ssas-model-in-chunks.md) has the steps.
+
 ## Column names and `rename`
 
 Names come from the server's and are shortened by a fixed rule: `[alias]` becomes `alias`, `Table[Column]` becomes `Column`, `[Measures].[Name]` becomes `Name`, `[Dim].[Hier].[Level].[MEMBER_CAPTION]` becomes `Level`, `[Dim].[Hier].[Level].[OTHER_PROPERTY]` becomes `Level OTHER_PROPERTY`, and anything else keeps the server's name. The short name is the one `columns`, `group_by` and `clustered_index` use. Two columns that shorten to the same name block the plan with `column_name_collision`, naming both: a DAX author aliases, an MDX author uses `rename`. A `rename` key that matches no column blocks with `rename_column_missing`.

@@ -41,3 +41,5 @@ What happens when a run and a migration by a newer engine do meet:
 - For anything of scoot's records but their version, a run outside an apply waits at least 5 seconds, however short the setting.
 - **`plan`, `status` and `doctor` wait for it no longer than that either,** and then say what they waited for. `plan` and `status` end with exit code 2, and `doctor` fails its `state_schema` check. Ask again when the migration is over.
 - **A run that starts while another run migrates** waits for it for one minute.
+
+[Upgrade scoot](../how-to/upgrade-scoot.md) has the steps that keep a run and a migration apart.

@@ -68,10 +68,8 @@ Not run for this page: Windows, a lock that is held, `outcome_unknown` and a lef
 
 What to know of a run key:
 
-- **`--run-key <string>`** makes a retry redo only what did not succeed: a pipeline that already succeeded under the same project, environment and run key is skipped, and failed, interrupted and never-started pipelines run.
+- **`--run-key <string>`** makes a retry redo only what did not succeed: [the run key](../reference/scoot-run.md#the-run-key) has what is skipped and what runs.
 - Use one key per piece of work, the same across its attempts and different between schedules.
-- A constant key skips every pipeline after its first success.
-- Without a run key every selected pipeline runs every time.
 - Where the environment sets a retention period, a key is forgotten with the runs that carried it: a later retry loads an `append` pipeline that reads a table or a query again, and scoot cannot detect it (see [How long runs are kept](../reference/project-file.md#how-long-runs-are-kept)).
 
 ## If the run was interrupted

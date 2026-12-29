@@ -30,6 +30,8 @@ A folder that gains a file a day needs nothing declared: under `strategy: append
 - **The list is never cut short.** It has no age limit and no size limit, and the retention period of the run record does not touch it.
 - **A file that changes while scoot reads it fails the pipeline run** with the target untouched: its size and modified time must be the same after the read as before the hash. Run again once the file is whole.
 
+[Load a folder of CSV files, each once](../how-to/load-a-folder-of-csv-files-each-once.md) has the steps.
+
 ## A merge over data files
 
 `strategy: merge` with a `key` reads the matching files that are not loaded files, as `append` does, and it reads a changed file again, whole. Each row replaces the target's row of its key, so a corrected file corrects its rows.

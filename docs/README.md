@@ -93,7 +93,7 @@ One subject a page, to look something up. A page of keys, flags or codes has its
 - [CSV files](reference/csv-files.md): how a CSV file is split into records and fields, what a column of each type takes, and which files fail.
 - [A pipeline that reads data files](reference/data-files.md): the keys of a pipeline file that reads data files, and the page that describes each.
 - [The checks before a first run](reference/doctor-checks.md): what `scoot doctor` checks, what it does for each source kind, and what scoot creates itself.
-- [Drafting a pipeline for a workbook](reference/drafting-a-workbook.md): what `scoot suggest` drafts, what it most often gets wrong, and the flags that say where the table is.
+- [Drafting a pipeline for a workbook](reference/drafting-a-workbook.md): what `scoot suggest` drafts, what it most often gets wrong, and the flags that say where the sheet table is.
 - [The environment's connections](reference/environment-connections.md): what scoot sets on its connections to the environment's SQL Server, what to expect of them, and how to verify TCP Keep Alive.
 - [File columns](reference/file-columns.md): the columns that hold a part of a file's name, the file's name, a row's number or a sheet's name.
 - [File patterns](reference/file-patterns.md): how `files` picks data files by a pattern, and how `settled_for` leaves a file that is still being written.

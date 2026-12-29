@@ -38,6 +38,13 @@ For the operator, and for whoever calls scoot from a scheduler: every flag of `s
 scoot run --select tag:nightly --run-key nightly-2026-12-29
 ```
 
+## The run key
+
+- **`--run-key <string>`** makes a retry redo only what did not succeed: a pipeline that already succeeded under the same project, environment and run key is skipped, and failed, interrupted and never-started pipelines run.
+- A constant key skips every pipeline after its first success.
+- Without a run key every selected pipeline runs every time.
+- [How a run works](../explanation/how-a-run-works.md#why-scoot-doesnt-try-again-by-itself) has why a retry needs one.
+
 ## Exit codes
 
 | Code | When |

@@ -295,4 +295,4 @@ When you're done, remove the SQL Server and its data:
 docker rm -f scoot-tutorial-sql
 ```
 
-Next: [the project file](../reference/project-file.md) has every key of `scoot_project.yaml`, and [the index](../README.md) lists the other pages by what you are trying to do.
+Next: [Load a folder of CSV files, each once](../how-to/load-a-folder-of-csv-files-each-once.md) loads a folder that gains a file a day, [the project file](../reference/project-file.md) has every key of `scoot_project.yaml`, and [the index](../README.md) lists the other pages by what you are trying to do.

@@ -461,3 +461,41 @@ func TestTheReferenceTextOfTheHowToPagesIsOnItsReferencePage(t *testing.T) {
 		}
 	}
 }
+
+// A reader of a reference page finds the how-to page for its subject: every
+// how-to page is linked from a reference page other than the two that list
+// pages (the page of codes and the page of what is tested), and the tutorial
+// ends by sending its reader on to the page that follows it.
+func TestEveryHowToPageIsLinkedFromAReferencePage(t *testing.T) {
+	linked := map[string]bool{}
+	for _, page := range modePages(t) {
+		if !strings.HasPrefix(page, "docs/reference/") || page == codesPage || page == "docs/reference/what-is-tested.md" {
+			continue
+		}
+		for _, m := range docLink.FindAllStringSubmatch(proseOf(readDoc(t, page)), -1) {
+			if target, _, _ := strings.Cut(m[1], "#"); strings.HasPrefix(target, "../how-to/") {
+				linked["docs/"+strings.TrimPrefix(target, "../")] = true
+			}
+		}
+	}
+	for _, page := range pagesUnder(t, howToFolder) {
+		if !linked[page] {
+			t.Errorf("no reference page links %s", page)
+		}
+	}
+	for _, c := range []struct{ page, link string }{
+		{"docs/tutorials/load-your-first-csv-file.md", "](../how-to/load-a-folder-of-csv-files-each-once.md)"},
+		{"docs/reference/sweep.md", "](../how-to/call-scoot-from-airflow.md#a-sweep)"},
+		{"docs/reference/watermark.md", "](../how-to/load-only-changed-rows.md)"},
+		{"docs/reference/ssas-statements.md", "](../how-to/read-an-ssas-model-in-chunks.md)"},
+		{"docs/reference/loaded-files.md", "](../how-to/load-a-folder-of-csv-files-each-once.md)"},
+		{"docs/reference/drafting-a-workbook.md", "](../how-to/load-a-workbook.md)"},
+		{"docs/reference/sftp-source.md", "](../how-to/read-data-files-from-sftp-ftp-or-s3.md)"},
+		{"docs/reference/ftp-source.md", "](../how-to/read-data-files-from-sftp-ftp-or-s3.md)"},
+		{"docs/reference/s3-source.md", "](../how-to/read-data-files-from-sftp-ftp-or-s3.md)"},
+	} {
+		if !strings.Contains(readDoc(t, c.page), c.link) {
+			t.Errorf("%s does not link %s", c.page, c.link)
+		}
+	}
+}

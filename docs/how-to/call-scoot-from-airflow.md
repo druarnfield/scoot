@@ -177,7 +177,7 @@ with DAG("adventure_works_sweep", schedule="0 5 * * 6", start_date=datetime(2026
 - **Treat every non-zero exit code as failed.** Do not set `skip_on_exit_code`. Exit 1 means a pipeline run failed or a plan was blocked, and exit 2 means scoot could not do its job; both must fail the task, which is the DockerOperator's default.
 - **Retries with `--run-key` set to the Airflow run id.** `retries` reruns the task; the run key makes the rerun skip every pipeline that already succeeded. The key must be the same across one task's attempts and differ between schedules.
 - A retry's log names what it skipped, the run that loaded it and the key: `sales_territory skipped: already succeeded in run 01a2c160-123c-781f-a5fb-3c0a269ea38a at 2026-12-29T10:38:11Z under the run key "manual__2026-12-29T10:37:06.118871+00:00"`.
-- A constant key skips every pipeline after its first success.
+- [The run key](../reference/scoot-run.md#the-run-key) has what a key skips, and what a constant key does.
 - Where the environment sets [`retention_days`](../reference/project-file.md#how-long-runs-are-kept), do not retry or clear a task older than that: its key is forgotten, and an `append` pipeline that reads a table or a query loads again.
 - **Staged ordering** is two tasks with different `--select`s, in the order you set.
 

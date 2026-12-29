@@ -52,7 +52,7 @@ strategy:
 
 ## Check the draft against its preview
 
-The draft is a guess, and the only one scoot makes, so read the table under it before you keep a line. It found the header in row 5 and dropped the grand total. Then look at the last row it read:
+The draft is a guess, and the only one scoot makes, so read the preview under it before you keep a line. It found the header in row 5 and dropped the grand total. Then look at the last row it read:
 
 ```text
     135  United Kingdom total  NULL        1535  3.6416197164e+06  331898.5073  103718.3166  4.0772365403e+06
@@ -106,7 +106,7 @@ Sheet "Sales by territory": 120 rows of data read. The header is row 5. The tabl
 Rows dropped, by rule: drop_rows: * total 11.
 ```
 
-Ten subtotals and one grand total are 11. Under the table, `Rows not read, by reason` gives the row number of each, so you can see that no row of data went with them.
+Ten subtotals and one grand total are 11. Under the rows of data, `Rows not read, by reason` gives the row number of each, so you can see that no row of data went with them.
 
 ## Run it
 
@@ -114,13 +114,13 @@ Ten subtotals and one grand total are 11. Under the table, `Rows not read, by re
 scoot run --select sales_by_territory
 ```
 
-The run logs a line for each workbook with the rows it read and the rows it dropped, and its closing line says how many rows the table has. To check it against the sheet, add up `orders` for 2024 in the target: it comes to 14,244, the workbook's own grand total.
+The run logs a line for each workbook with the rows it read and the rows it dropped, and its closing line says how many rows the target has. To check it against the sheet, add up `orders` for 2024 in the target: it comes to 14,244, the workbook's own grand total.
 
 Run it again when a workbook arrives or comes again. A new year's file loads, a changed one replaces its year, and with neither the run says `no new data file` and changes nothing.
 
 ## If your workbook isn't quite like this
 
-- **The draft looked at the wrong sheet or the wrong rows.** `scoot suggest` takes `--sheet`, `--range` and `--header` to say where the table is: [scoot suggest](../reference/scoot-suggest.md).
-- **A note or a sign-off stands below the table.** End the table with `ends_at` or `ends_at_blank_row`: [How a workbook is read](../reference/workbooks.md).
+- **The draft looked at the wrong sheet or the wrong rows.** `scoot suggest` takes `--sheet`, `--range` and `--header` to say where the sheet table is: [scoot suggest](../reference/scoot-suggest.md).
+- **A note or a sign-off stands below the sheet table.** End it with `ends_at` or `ends_at_blank_row`: [How a workbook is read](../reference/workbooks.md).
 - **The workbook asks for a password.** [Load an encrypted workbook](load-an-encrypted-workbook.md).
 - **It's an `.xls` or `.xlsb` file.** Scoot reads `.xlsx` and `.xlsm` only, so save it as one of those.
