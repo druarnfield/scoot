@@ -24,7 +24,8 @@ import (
 
 // The measurements of merge on a large target. They are run by hand, through
 // `make measure-merge`, and skip themselves otherwise. How to read them, and
-// the figures the authoring guide's advice rests on, are in
+// the figures the advice of docs/explanation/choosing-a-strategy.md rests on,
+// are in
 // docs/maintainers/merge-on-a-large-target.md.
 
 // measured is how large the orders table is and how often each case is timed.

@@ -3,8 +3,9 @@
 Airflow 3.1.7 on the dev machine, scheduling scoot against the servers of
 `infra/dev-servers/` the way a production install would: scoot's image through
 the `DockerOperator`, connection values from Airflow Connections, and the
-Airflow run id as scoot's run key. It follows `docs/airflow.md`, and is where
-that guide's example is tried.
+Airflow run id as scoot's run key. It follows
+`docs/how-to/call-scoot-from-airflow.md`, and is where that page's example is
+tried.
 
 Agents: read `docs/agents/airflow.md` first.
 

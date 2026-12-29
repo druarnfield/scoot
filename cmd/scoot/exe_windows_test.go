@@ -102,7 +102,7 @@ func TestExeReportsItsVersion(t *testing.T) {
 	}
 }
 
-// What SCOOT_MEMORY_LIMIT's default means on Windows, as the operations guide
+// What SCOOT_MEMORY_LIMIT's default means on Windows, as docs/reference/variables.md
 // says: about 78% of the installed memory, not 80%. The figures fit DuckDB
 // taking 80% of the installed KiB counted as 1,000 bytes each: 12.5 GiB of 16.
 func TestExeTakesAbout78PercentOfTheInstalledMemory(t *testing.T) {

@@ -59,6 +59,15 @@ expect false "a file whose name only ends like a listed one" internal/README.md
 expect false "a Go file moved into docs/" mv:main.go:docs/main.go
 expect false "a guide moved out of docs/" mv:docs/guide.md:internal/x/guide.md
 expect false "a path git quotes" "docs/caf"$'\303\251'".md"
+# The pages a database test reads are not on the list: the tutorial's run
+# test reads its page and its project, and the collation test one how-to page.
+expect false "the tutorial's page" docs/tutorials/load-your-first-csv-file.md
+expect false "a file of the tutorial's project" docs/tutorials/first-csv-file/scoot_project.yaml
+expect false "a guide and the tutorial's page" docs/guide.md docs/tutorials/load-your-first-csv-file.md
+expect false "the how-to page the collation test reads" docs/how-to/repair-a-collation-changed-by-hand.md
+expect false "a guide moved into docs/tutorials/" mv:docs/guide.md:docs/tutorials/guide.md
+expect true  "another how-to page" docs/how-to/install-scoot.md
+expect true  "a page whose name only begins like the tutorials folder" docs/tutorials-to-come.md
 expect false "nothing" 
 
 # Two commits, the first a Go file and the second a guide: everything since

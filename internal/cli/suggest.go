@@ -36,10 +36,10 @@ func (a App) suggestCommand(ctx context.Context, args []string) (int, error) {
 	format, header, records := formatText, "", ""
 	var table, allRecords bool
 	var log logOptions
-	err := log.add(flags{
+	err := a.parse(log.add(flags{
 		"--project-dir": &req.ProjectDir, "--sheet": &req.Sheet, "--range": &req.Range, "--header": &header, "--password-env": &req.PasswordEnv,
 		"--records": &records, "--all-records": &allRecords, "--table": &table, "--format": &format,
-	}).parse("suggest", args[1:])
+	}), "suggest", args[1:])
 	if err == nil {
 		err = a.applyLog(log)
 	}

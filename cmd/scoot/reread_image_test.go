@@ -65,7 +65,7 @@ func TestImageReread(t *testing.T) {
 	}
 }
 
-// A reread from a value, as the operations guide shows it: plan previews it,
+// A reread from a value, as docs/how-to/find-and-load-the-rows-a-merge-missed.md shows it: plan previews it,
 // run loads the row that was missed and leaves the one below the value, and
 // status shows where it started. A value past the watermark is blocked by plan
 // and fails run, with exit code 1; a second pipeline is refused, with 2.

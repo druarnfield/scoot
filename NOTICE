@@ -12,6 +12,12 @@ which the root licence does not cover:
   each with upstream's licence file. Scoot's changes to each copy are
   contributed under that upstream's licence.
 - The modules linked into scoot, each under the licence in its own module.
+- The data file of the tutorial, docs/tutorials/first-csv-file/data/sales-orders.csv:
+  an extract of Microsoft's Adventure Works sample database, the first 500
+  orders of its table SalesOrderHeader. Copyright (c) Microsoft Corporation,
+  under the MIT licence, whose text is beside it in
+  docs/tutorials/first-csv-file/ADVENTURE-WORKS-LICENSE.txt. It is in the
+  repository and in no release.
 
 A release carries their licence texts in THIRD_PARTY_LICENCES.txt, generated
 when it is built.

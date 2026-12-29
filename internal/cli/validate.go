@@ -2,8 +2,10 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"strings"
 
@@ -71,12 +73,50 @@ func (f flags) parse(command string, args []string) error {
 	return nil
 }
 
+// errFlagsAsked ends a command that was run only to learn its flags.
+var errFlagsAsked = errors.New("the command was asked for its flags only")
+
+// parse reads a command's arguments into the flags it takes. Where the
+// command line was asked for its flags only (Flags), it notes them and
+// reads nothing.
+func (a App) parse(f flags, command string, args []string) error {
+	if a.flagsAsked != nil {
+		*a.flagsAsked = slices.Sorted(maps.Keys(f))
+		return errFlagsAsked
+	}
+	return f.parse(command, args)
+}
+
+// Flags are the flags the command takes that the words name, sorted, each
+// as it is typed and a short form beside its long one: Flags("plan"), or
+// Flags("files", "list", "a_pipeline") for a command whose subcommand and
+// argument stand before its flags. The command is not run: it goes as far
+// as its flags and no further. Words that name no command, or do not reach
+// a command's flags, are an error. The docs test holds each command's page
+// to this list.
+func Flags(words ...string) ([]string, error) {
+	var asked []string
+	a := App{
+		Stdout: io.Discard, Stderr: io.Discard, flagsAsked: &asked,
+		Versions: func(context.Context, engine.Options) (engine.Versions, error) { return engine.Versions{}, nil },
+	}
+	a.log = a.newLogger()
+	_, err := a.run(context.Background(), words)
+	switch {
+	case errors.Is(err, errFlagsAsked):
+		return asked, nil
+	case err != nil:
+		return nil, err
+	}
+	return nil, fmt.Errorf("scoot %s takes no flags of a command", strings.Join(words, " "))
+}
+
 // validate is `scoot validate`: the project's files checked without
 // connecting to anything.
 func (a App) validate(ctx context.Context, args []string) (int, error) {
 	projectDir, format := ".", formatText
 	var log logOptions
-	err := log.add(flags{"--project-dir": &projectDir, "--format": &format}).parse("validate", args)
+	err := a.parse(log.add(flags{"--project-dir": &projectDir, "--format": &format}), "validate", args)
 	if err == nil {
 		err = a.applyLog(log)
 	}

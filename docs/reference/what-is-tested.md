@@ -1,0 +1,116 @@
+# What is tested
+
+For anyone who must know what they may rely on: each statement of what scoot was and was not tested against, under the key or the subject it concerns. Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
+
+## `encrypt: strict`
+
+Of [Encrypting a SQL Server connection](sqlserver-encryption.md):
+
+- `strict` is tested against SQL Server 2022 on Windows only: SQL Server 2017, 2019 and 2022 on Linux refuse it.
+
+## An SSAS source
+
+Of [An SSAS source](ssas-source.md):
+
+- It was tested against SSAS 2022 only.
+
+## The number as shown
+
+Of [The number as shown](workbooks.md#the-number-as-shown):
+
+- **None of this has been compared with Excel itself yet:** the texts scoot is held to are Excel's as the authors of another library recorded them, and cases worked out by hand from the rules. [What is tested](#what-is-tested-of-file-sources).
+
+## Parquet files
+
+Of [Parquet files](parquet-files.md):
+
+- Not tested: a file written by Spark, and a Parquet file loaded by `scoot.exe`. Files written by DuckDB are read in the tests, on Windows too, and files written by pyarrow and pandas were loaded once, by hand. [What is tested of file sources](#what-is-tested-of-file-sources).
+
+## The Windows binary
+
+Of [The binary](../how-to/install-scoot.md#the-binary):
+
+- **What is tested on Windows.** Windows is proven by one pipeline from SQL Server and a few over data files: every release's `scoot.exe` runs them against SQL Server 2022 before it is published. The Windows binary's Oracle read is untested on Windows, and no SSAS pipeline has been run through it. Oracle, SQL Server 2019 and 2017 and the crash-safety tests run on Linux only. Of the pipelines that read data files, those over CSV files and a workbook on the machine's own disk are run through it for every change: [What is tested of file sources](#what-is-tested-of-file-sources).
+
+## A connection to SQL Server over TLS
+
+Of [Connect to a SQL Server whose certificate is refused](../how-to/connect-to-a-sql-server-whose-certificate-is-refused.md):
+
+- Tested in CI on SQL Server 2019: a load under `encrypt: disable`, `encrypt: optional`, `tls_min` and `server_certificate`; on SQL Server 2017, as a source: `certificate`; on SQL Server 2022 on Windows with a security update (KB5136059), as the environment and a source: a load under `encrypt: strict` with `certificate`. `encrypt: strict` is not tested on Linux, where SQL Server 2017, 2019 and 2022 refuse it. Not tested: `tls_min` against a server that offers TLS 1.3 or that agrees a version below 1.2. `tls_min` above the server's is tested against a stand-in, since a real SQL Server 2019 on Linux may end other sessions after it.
+- SQL Server 2017 is tested as a source, in CI.
+- A chain with an intermediate CA, an expired or wildcard certificate and SQL Server 2016 as the server have not been tested.
+
+## Operating an Oracle source
+
+Of [Operating an Oracle source](operating-an-oracle-source.md):
+
+- Tested: Oracle XE 21, in CI. By hand, and not by CI: the read of every mapped type on an Oracle whose character set is not UTF-8, and a connect and the same read on one unpatched Oracle 19c. No 19c gates a release.
+- Encryption, tested on XE 21 in CI, with the server at its defaults: `tcps` with `SSL_CERT_FILE`, `trust_server_certificate`, `wallet`, and each native level over TCP and over TCPS. By hand, once, on the unpatched 19c: the three TCPS settings, `data_integrity` on its own and the `ORA-12660` refusal work. Not tested: a patched 19c, release 23 over TCPS, a client key in a wallet (mutual TLS), an expired certificate, and `native_encryption: rejected` against a 19c that asks for native encryption.
+
+## Operating a SQL Server source
+
+Of [Operating a SQL Server source](operating-a-sqlserver-source.md):
+
+- Tested: SQL Server 2019 and 2017, in CI. Not tested: a locked or expired login, a table the account has no privilege on, and a server whose messages are not in English.
+
+## The environment's connections
+
+Of [The environment's connections](environment-connections.md):
+
+- Tested: SQL Server 2019, in CI; a load table made and loaded through the driver, on SQL Server 2019 and 2017. Not tested: a lock held for an hour over a real network, and a server whose messages are not in English.
+
+## What is tested of file sources
+
+Of [Operating file sources](operating-file-sources.md):
+
+Tested, in CI, on Linux and into SQL Server 2019: CSV files, Parquet files and workbooks from a `local` source, CSV files under every strategy. CSV files from OpenSSH's SFTP server, from the FTP server vsftpd (explicit TLS, implicit TLS and none) and from the S3-compatible store Versity Gateway over HTTP and HTTPS, each in a container, and Parquet files and workbooks from the SFTP server. The faults of a fetch (a lost connection, a silent server, a file that changes, too little disk) against a server in the tests' own process.
+
+Not tested:
+
+- **Amazon's S3, and the bucket in the host name.** Every `s3` test that reads a file runs against Versity Gateway in a container, with `endpoint` set and `path_style: true`: the bucket in the URL's path. The bucket in the host name, which is how Amazon's S3 is addressed and what a source file with no `endpoint` asks for, has never read a file, and nor has Amazon's S3 itself. Try such a source with `scoot doctor` and `scoot preview` before you rely on it.
+- **An FTP server on IIS or in an appliance.** The form of its listing is tested from made-up lines. The container's server has no `MLSD`: that listing, and with it `settled_for` on an `ftp` source, is tested in CI against a server in the tests' own process, and was tried once by hand against pure-ftpd.
+- **Most of Windows.** For every change `scoot.exe` loads CSV files and a workbook from a `local` root on the machine's own disk into SQL Server 2022, under `append`: only new files on a second run, names in subfolders and on paths with a space, and two runs at once, of which one loads. Not run through `scoot.exe`: a Parquet file, another strategy over data files, an encrypted workbook, an `sftp`, `ftp` or `s3` source, and a mapped or `\\server\share` root. The Go tests that need no server run on Windows besides: the readers of CSV files, Parquet files and workbooks, encrypted ones included, the faults of a fetch, and the lock of the fetched copies' folder, a killed process included.
+- **Excel itself. Nothing has been opened in Excel** to compare [the number as shown](workbooks.md#the-number-as-shown) with what Excel shows. Its expected texts are Excel's as the authors of another library recorded them in its tests, or worked out by hand from the rules. The reader of workbooks is compared cell by cell with an independent parser on 41 public workbooks, by hand and not in CI. A workbook from Google Sheets has not been tried.
+- **A Parquet file written by Spark.** Files written by DuckDB are read in CI, and files written by pyarrow and pandas were loaded once, by hand.
+- **The lock of the fetched copies' folder on a network file system,** and a private key's text carried to an `sftp` source through Airflow.
+
+## Calling scoot from Airflow
+
+Of [Call scoot from Airflow](../how-to/call-scoot-from-airflow.md):
+
+- **Tried:** a DAG of this shape ran under Airflow 3.1.7 with provider 4.5.2 on 27 December 2026 (`infra/airflow/`): the image through the `DockerOperator`, the project as a bind mount, every connection value from a Connection, and `{{ run_id }}` as the run key, loading from an Oracle and a SQL Server source.
+- **Not verified:** a retry skipping what had succeeded, a task stopped by Airflow, and how the Airflow UI renders a container line that is itself JSON.
+
+## Stated inside a sentence of another page
+
+A statement that stands inside a sentence about something else stays in its sentence, on its page. Each is quoted here as it stands there:
+
+- "whether a job object's limit counts was not tested", on [The variables scoot reads](variables.md#working-data).
+- "A run that holds its lock for hours, over a real network, has not been tested.", on [The environment's connections](environment-connections.md#verifying-tcp-keep-alive).
+- "Seen with CU32 on Linux; not tried on Windows or on another version.", on [The environment's connections](environment-connections.md).
+- "a locked or expired login (18486, 18487, 18488, not tested)", on [Operating a SQL Server source](operating-a-sqlserver-source.md).
+- "With a read-only account the server itself refused every lasting change tried", on [An SSAS source](ssas-source.md#the-account).
+- "One refusal was met there, on the Adventure Works sample", on [The statement of an SSAS pipeline](ssas-statements.md#what-an-mdx-author-meets).
+- "On the generated workbooks scoot is tested with, about half the drafts of a table read it wrongly.", on [Drafting a pipeline for a workbook](drafting-a-workbook.md).
+- "**What was not measured:** scoot on the target's own server or beside it, which spares `full` one of its two crossings, a table larger than these, a target whose index starts with another column, and a watermark column on Oracle that can be NULL.", on [Choosing a strategy](../explanation/choosing-a-strategy.md#when-a-sweep-is-worth-it-and-which-index-serves-it).
+
+## The how-to pages
+
+| Page | Run |
+|---|---|
+| [Install scoot](../how-to/install-scoot.md) | not yet run |
+| [Connect to a SQL Server whose certificate is refused](../how-to/connect-to-a-sql-server-whose-certificate-is-refused.md) | not yet run |
+| [Connect to Oracle over TCPS](../how-to/connect-to-oracle-over-tcps.md) | not yet run |
+| Load a folder of CSV files, each once | not yet run |
+| Load a workbook | not yet run |
+| [Load an encrypted workbook](../how-to/load-an-encrypted-workbook.md) | not yet run |
+| Read data files from SFTP, FTP or S3 | not yet run |
+| Load only changed rows with a merge past a watermark | not yet run |
+| [Find and load the rows a merge missed](../how-to/find-and-load-the-rows-a-merge-missed.md) | not yet run |
+| [Recover from a failed or interrupted run](../how-to/recover-from-a-failed-run.md) | not yet run |
+| [Get past a broken or changed data file](../how-to/get-past-a-broken-or-changed-data-file.md) | not yet run |
+| [Find out why a pipeline began to fail](../how-to/find-out-why-a-pipeline-began-to-fail.md) | not yet run |
+| [Repair a collation changed by hand](../how-to/repair-a-collation-changed-by-hand.md) | not yet run |
+| Read an SSAS model in chunks | not yet run |
+| [Upgrade scoot](../how-to/upgrade-scoot.md) | not yet run |
+| [Call scoot from Airflow](../how-to/call-scoot-from-airflow.md) | not yet run |

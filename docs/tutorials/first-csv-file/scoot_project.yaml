@@ -1,0 +1,11 @@
+# scoot_project.yaml
+name: first_csv_file
+engine: 0.3.0
+default_environment: dev
+environments:
+  dev:
+    host: localhost
+    database: adventure_works
+    user: sa
+    password: {env: TUTORIAL_SQL_PASSWORD}
+    trust_server_certificate: true
