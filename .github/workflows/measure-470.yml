@@ -1,0 +1,105 @@
+# Issue #470's measurements. On a measuring branch only: never merged.
+name: Measure 470
+
+on:
+  push:
+    branches: ['ticket/470-measure-**']
+
+permissions:
+  contents: read
+
+env:
+  TWO: '^(TestPruningStopsAtItsTimeLimitAndLeavesTheRestToTheNextRun|TestALockIsWaitedForAndGrantedWhenItsHolderEnds)$'
+  PACKAGES: ./internal/engine/local ./internal/mssql
+
+jobs:
+  # SQL Server's waits and clock beside Go's, on each SQL Server of the suite:
+  # first with nothing else running, then beside the two packages' tests.
+  clock:
+    name: Clock probe ${{ matrix.runner }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: The runner
+        run: |
+          echo "clock source: $(cat /sys/devices/system/clocksource/clocksource0/current_clocksource) of $(cat /sys/devices/system/clocksource/clocksource0/available_clocksource)"
+          uname -a
+          lscpu | grep -E 'Model name|^CPU\(s\)|Thread|Core|Hypervisor|Flags' | sed -E 's/(Flags:).*/\1 '"$(grep -o -w -E 'constant_tsc|nonstop_tsc|tsc_reliable|invtsc|rdtscp|tsc_known_freq' /proc/cpuinfo | sort -u | tr '\n' ' ')"'/'
+          timedatectl || true
+          chronyc tracking || true
+          docker version --format 'docker {{.Server.Version}}'
+      - name: Probe with nothing else running
+        run: make measure-clock OUT="$RUNNER_TEMP/clock" PHASE=idle
+      - name: Probe beside the two packages' tests
+        run: |
+          out="$RUNNER_TEMP/clock"
+          ( while [ ! -e "$out/over" ]; do make measure-tests COUNT=1 RUN=. PKG="$PACKAGES" || true; done ) > "$out/beside.log" 2>&1 &
+          make measure-clock OUT="$out" PHASE=beside || true
+          touch "$out/over"
+          wait
+          echo "the tests beside it:"
+          grep -E '^(--- FAIL|ok|FAIL|    [a-z_]+_test.go)' "$out/beside.log" || true
+      - name: Keep the readings and the test databases' logs
+        if: always()
+        run: |
+          docker images --digests | grep mssql || true
+          make databases-logs LOGS="$RUNNER_TEMP/clock/databases-logs"
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: clock-${{ matrix.runner }}
+          path: ${{ runner.temp }}/clock
+          if-no-files-found: ignore
+
+  # The two tests as they are on this branch: 20 times by themselves, then
+  # with the whole of their packages, plain and under the race detector. No
+  # step fails: the counts are the result.
+  tests:
+    name: Two tests ${{ matrix.flags }} ${{ matrix.runner }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        flags: ['', '-race']
+        runner: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: The two tests, 20 times
+        run: |
+          mkdir -p "$RUNNER_TEMP/tests"
+          make measure-tests FLAGS="-v ${{ matrix.flags }}" COUNT=20 RUN="$TWO" PKG="$PACKAGES" > "$RUNNER_TEMP/tests/alone.log" 2>&1 || true
+          grep -E '^(ok|FAIL)|^    [a-z_]+_test.go' "$RUNNER_TEMP/tests/alone.log" || true
+          for t in TestPruningStops TestALockIsWaited; do
+            echo "ALONE $t: passed $(grep -c -- "^--- PASS: $t" "$RUNNER_TEMP/tests/alone.log"), failed $(grep -c -- "^--- FAIL: $t" "$RUNNER_TEMP/tests/alone.log")"
+          done
+      - name: Their whole packages, 5 times
+        run: |
+          for i in 1 2 3 4 5; do
+            make measure-tests FLAGS="-v ${{ matrix.flags }}" COUNT=1 RUN=. PKG="$PACKAGES" > "$RUNNER_TEMP/tests/whole-$i.log" 2>&1 || true
+            grep -E '^(ok|FAIL)|^--- FAIL' "$RUNNER_TEMP/tests/whole-$i.log" || true
+            grep -A3 -E '^--- FAIL' "$RUNNER_TEMP/tests/whole-$i.log" | grep -E '^    [a-z_]+_test.go' || true
+          done
+          for t in TestPruningStops TestALockIsWaited; do
+            echo "WHOLE $t: passed $(cat "$RUNNER_TEMP"/tests/whole-*.log | grep -c -- "^--- PASS: $t"), failed $(cat "$RUNNER_TEMP"/tests/whole-*.log | grep -c -- "^--- FAIL: $t")"
+          done
+      - name: Keep the test databases' logs
+        if: always()
+        run: make databases-logs LOGS="$RUNNER_TEMP/tests/databases-logs"
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: tests${{ matrix.flags }}-${{ matrix.runner }}
+          path: ${{ runner.temp }}/tests
+          if-no-files-found: ignore
