@@ -1,8 +1,8 @@
 # Scoot's records
 
-For the operator: what scoot keeps in `_scoot`, what a record that cannot be read stops, how old runs are pruned, and what a run does when a newer engine migrates the records. Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
+For the operator: what scoot keeps in `_scoot`, what a record that cannot be read stops, how old runs are pruned, and what a run does when a newer engine migrates the records.
 
-What scoot keeps in `_scoot` is true only while scoot is the target's only writer. It does not see rows that something else adds, changes or deletes there. Changing the records themselves by hand, in SQL, is tolerated, not supported: scoot does not check for it, and the next run acts on what it finds.
+What scoot keeps in `_scoot` ([the three kinds, and what each is for](../explanation/how-a-run-works.md#what-scoot-records)) is true only while scoot is the target's only writer. It does not see rows that something else adds, changes or deletes there. Changing the records themselves by hand, in SQL, is tolerated, not supported: scoot does not check for it, and the next run acts on what it finds.
 
 **A record that cannot be read stops the pipeline.** `load_state` holds what the next run goes on from, such as a merge's watermark. When it has a record of a kind or in a format this engine does not know, or one whose text is damaged, `plan` and `run` say `load_state_damaged`, with which record and why, and nothing is changed:
 
@@ -41,3 +41,5 @@ What happens when a run and a migration by a newer engine do meet:
 - For anything of scoot's records but their version, a run outside an apply waits at least 5 seconds, however short the setting.
 - **`plan`, `status` and `doctor` wait for it no longer than that either,** and then say what they waited for. `plan` and `status` end with exit code 2, and `doctor` fails its `state_schema` check. Ask again when the migration is over.
 - **A run that starts while another run migrates** waits for it for one minute.
+
+[Upgrade scoot](../how-to/upgrade-scoot.md) has the steps that keep a run and a migration apart.

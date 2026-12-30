@@ -4,6 +4,8 @@ For the operator whose merge past a watermark has missed rows: a wider overlap f
 
 You'll need a merge that declares a `watermark` and has run at least once, and the variables of its project's environment and source. The examples use this pipeline, which reads the sales orders of Adventure Works from an Oracle source. They are the same orders as on [Load only changed rows](load-only-changed-rows.md), which reads them from SQL Server, where they are dated eleven years earlier.
 
+The commands here are written as the binary takes them, `scoot run`. [Install scoot](install-scoot.md) has how to get scoot, what a project needs before its first command, and how to give the image these commands.
+
 ```yaml
 # pipelines/orders.yaml
 source: aw_oracle
@@ -21,12 +23,12 @@ Pick by what you know:
 
 | You know | Use |
 |---|---|
-| Rows came later than the overlap, and roughly how much later | [A wider overlap for one run](#widening-the-overlap-for-one-run) |
-| Nothing, or only that rows may be missing | [A sweep](#finding-what-a-merge-missed) |
-| A row changed and its watermark column stayed where it was | [A reread](#reading-every-row-again) |
-| How far back the damage goes | [A reread from a value](#reading-again-from-a-value) |
+| Rows came later than the overlap, and roughly how much later | [A wider overlap for one run](#widen-the-overlap-for-one-run) |
+| Nothing, or only that rows may be missing | [A sweep](#find-what-a-merge-missed) |
+| A row changed and its watermark column stayed where it was | [A reread](#read-every-row-again) |
+| How far back the damage goes | [A reread from a value](#read-again-from-a-value) |
 
-## Widening the overlap for one run
+## Widen the overlap for one run
 
 1. Give the pipeline a wider `overlap`, such as `30 days` for the `1 day` above. It isn't recorded, so changing it stops nothing and warns of nothing.
 
@@ -41,7 +43,7 @@ Pick by what you know:
      orders    merge     landing_zone.stg.orders  merge   unchanged   one row for each SALES_ORDER_ID; reads MODIFIED_DATE from 2025-06-06 00:00 on (the watermark 2025-07-06 00:00 less 30 days)
    ```
 
-3. Read the closing line. It counts the rows that were late, and here the one row was 370 hours below the watermark.
+3. Read the pipeline's closing line. It counts the rows that were late, and here the one row was 370 hours below the watermark.
 
    ```
    2026-12-29T10:33:41Z INFO orders succeeded: merged 977 rows into landing_zone.stg.orders: replaced 977 rows, added 0 in 1.2 s; the watermark on MODIFIED_DATE is 2025-07-06 00:00; 1 row arrived below the watermark, the furthest by 370h0m
@@ -49,7 +51,7 @@ Pick by what you know:
 
 4. Put the overlap back, or keep a wider one if rows are often that late.
 
-## Finding what a merge missed
+## Find what a merge missed
 
 `scoot run --sweep` finds the rows a merge past a watermark has missed, without reading every row. It compares the key and the watermark column of every source row with the target, and reads again the rows that are missing or different. [What it finds, and what it cannot see](../reference/sweep.md).
 
@@ -101,7 +103,7 @@ When to run one:
 
 [What to know of a sweep](../reference/sweep.md#what-to-know-of-a-sweep) has every rule of a run with `--sweep`.
 
-## Reading every row again
+## Read every row again
 
 1. Select the pipelines you mean, and look first.
 
@@ -125,12 +127,12 @@ When to run one:
 
 **When to use it:**
 
-- **Rows were missed** below the watermark: they came later than the overlap, a query was widened, or [a number far too large](../explanation/what-a-watermark-loses-in-silence.md) became the watermark. Correct such a number at the source first. For rows that came late, [`--sweep`](#finding-what-a-merge-missed) finds and loads them without reading every row.
+- **Rows were missed** below the watermark: they came later than the overlap, a query was widened, or [a number far too large](../explanation/what-a-watermark-loses-in-silence.md) became the watermark. Correct such a number at the source first. For rows that came late, [`--sweep`](#find-what-a-merge-missed) finds and loads them without reading every row.
 - **A record cannot be read,** under merge and group replace: `load_state_damaged`. See [scoot's records](../reference/state-schema.md).
 - **A merge stopped on a key that the source writes in another way now,** `A1` for the `a1` the target holds. [Read the risk first](../reference/merge.md#merge-by-key): if the source has purged `a1` and `A1` is another row, `a1` is lost.
 - **A reread is no way out where one extract holds both `a1` and `A1`.** Under [`duplicate_keys: newest`](../reference/merge.md#keep-the-newest-row-of-a-key) every run that reads both fails, and the query has to write the key in one way or the key needs one more column.
 
-## Reading again from a value
+## Read again from a value
 
 When you know how far back the damage goes, give the value to read from, and the years before it are left alone. Say the merge missed rows from 1 June 2025 on.
 

@@ -72,7 +72,7 @@ func TestTheLinksAndWordsThatOutlivedTheirPageAreCorrected(t *testing.T) {
 				"[What is tested](what-is-tested.md#a-connection-to-sql-server-over-tls) says what was tested."},
 			[]string{"[Connecting with TLS]"}},
 		{"strategies.md",
-			[]string{"[What to know](reread.md); [when to use it](../how-to/find-and-load-the-rows-a-merge-missed.md#reading-every-row-again)."},
+			[]string{"[What to know](reread.md); [when to use it](../how-to/find-and-load-the-rows-a-merge-missed.md#read-every-row-again)."},
 			[]string{"[When to use it, and what to know](reread.md)"}},
 		{"merge.md",
 			[]string{"the same limit as [a watermark's](watermark.md#read-on-from-a-watermark)."},
@@ -267,7 +267,7 @@ func TestWhatIsTestedListsTheStatementsThatStandInASentenceElsewhere(t *testing.
 		"docs/reference/operating-a-sqlserver-source.md: a locked or expired login (18486, 18487, 18488, not tested)",
 		"docs/reference/ssas-source.md: With a read-only account the server itself refused every lasting change tried",
 		"docs/reference/ssas-statements.md: One refusal was met there, on the Adventure Works sample",
-		"docs/reference/drafting-a-workbook.md: On the generated workbooks scoot is tested with, about half the drafts of a table read it wrongly.",
+		"docs/reference/drafting-a-workbook.md: On the generated workbooks scoot is tested with, about half the drafts of a sheet table read it wrongly.",
 		"docs/explanation/choosing-a-strategy.md: **What was not measured:** scoot on the target's own server or beside it, which spares `full` one of its two crossings, a table larger than these, a target whose index starts with another column, and a watermark column on Oracle that can be NULL.",
 	} {
 		if !listed[want] {

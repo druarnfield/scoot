@@ -31,7 +31,7 @@ The examples of the tutorial and the how-to guides use one well-known dataset, M
 ## User Stories
 
 1. As a newcomer, I want one page that takes me from an empty folder to rows in a table, so that I know scoot works before I read anything else.
-2. As a newcomer, I want the tutorial to need Docker and nothing else, so that I can follow it without asking for a server.
+2. As a newcomer, I want the tutorial to need Docker and Git, so that I can follow it without asking for a server.
 3. As a newcomer, I want the tutorial's data file to be in the repo, so that no step is a download that can fail.
 4. As a newcomer, I want each step of the tutorial to show what I should see, so that I know at once when I have gone wrong.
 5. As a newcomer, I want the tutorial to end with a second run that loads nothing, so that I see that a loaded file is not loaded twice.
@@ -114,7 +114,7 @@ One page, "Load your first CSV file".
 - Its steps: write the project, `validate`, `preview`, `plan`, `run`, a second `run` that loads nothing, and `status`.
 - No Oracle, no workbook, no remote source, no choice between alternatives.
 - **Its project is real files in the repo beside the page,** with the data file. The YAML on the page is those files.
-- It uses nothing of Azure. A reader with Docker can finish it.
+- It uses nothing of Azure. A reader with Docker and Git can finish it.
 
 ### 4. The how-to guides
 
@@ -182,7 +182,7 @@ It keeps what scoot is in one paragraph, the layout of a project with one pipeli
 
 - A page opens with one sentence that says who it is for and what it gets them.
 - A reference page that describes keys, flags or codes has its table before any prose.
-- One rule to a bullet.
+- One rule to a bullet, on a page written new. A bullet moved from the guides keeps the form it had there.
 - In a tutorial or a how-to guide, no paragraph and no step is over three sentences.
 - **A page over 300 lines is split.** A page that is one lookup table is exempt, by name: the page of codes.
 - The reference pages keep the plain style of the present guides. The README, the docs index, the tutorial, the how-to guides and the explanation pages are written in the voice of `docs/agents/brand.md`: addressed to the reader as "you", light and inviting, and never selling. The README's opening paragraph is the account of scoot given there, and may be changed only by the owner. The Diátaxis skill names a plain-language skill that is not installed on the dev machine; the work does not depend on it.
@@ -207,7 +207,7 @@ It keeps what scoot is in one paragraph, the layout of a project with one pipeli
 
 ### 11. The cold read
 
-A reader who knows nothing of the repo follows the docs: an agent given the release binary and the docs, with no access to the repository.
+A reader who knows nothing of the repo follows the docs: an agent given the release and the docs, with no access to the repository.
 
 - **Part one, on a container alone:** the tutorial, and the how-to guides for a folder of CSV files, a workbook, and a broken or changed data file.
 - **Part two, on the dev machine:** three server how-to guides that the owner picks, with the Azure servers standing in for the reader's own. It tests whether a reader can put their own servers in from what the page says.

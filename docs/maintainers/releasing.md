@@ -61,27 +61,55 @@ The how-to pages hold the version too, and the same commit sets it there:
 
 Two acts of the install page have never been run with the tag the page names, because that tag was not published when the page was written: `docker pull`, and `docker load` answering `Loaded image:` with that name. Run both once the image is published, and correct the page's row of [what is tested](../reference/what-is-tested.md#the-how-to-pages).
 
+## The pages run again by hand
+
+No test holds a how-to page to a server it was written against, and none holds a page to a reader who has only the page. Before each release both are done again by hand, on the commit that will be tagged. Each is a proof and not a test: record in the release's pull request what was run and what was corrected.
+
+**The how-to pages that read a server** are followed again in full, against the dev servers (`docs/agents/dev-servers.md`), the SSAS VM (`docs/agents/ssas-vm.md`) and the dev machine's Airflow (`docs/agents/airflow.md`), with the dataset that `scripts/adventure-works-dataset.sh` makes ([the dataset](the-dataset.md)). Starting a server needs the owner's yes. They are the pages whose row of [what is tested](../reference/what-is-tested.md#the-how-to-pages) names a server:
+
+- [Install scoot](../how-to/install-scoot.md)
+- [Connect to a SQL Server whose certificate is refused](../how-to/connect-to-a-sql-server-whose-certificate-is-refused.md), whose steps that need a CA are run on the dev machine's containers, since the dev servers present certificates SQL Server made for itself
+- [Connect to Oracle over TCPS](../how-to/connect-to-oracle-over-tcps.md), whose TCPS steps are run on the dev machine's container Oracle, since `oracle` has no TCPS address
+- [Load only changed rows](../how-to/load-only-changed-rows.md)
+- [Find and load the rows a merge missed](../how-to/find-and-load-the-rows-a-merge-missed.md)
+- [Recover from a failed or interrupted run](../how-to/recover-from-a-failed-run.md)
+- [Find out why a pipeline began to fail](../how-to/find-out-why-a-pipeline-began-to-fail.md)
+- [Repair a collation changed by hand](../how-to/repair-a-collation-changed-by-hand.md)
+- [Read an SSAS model in chunks](../how-to/read-an-ssas-model-in-chunks.md)
+- [Upgrade scoot](../how-to/upgrade-scoot.md)
+- [Call scoot from Airflow](../how-to/call-scoot-from-airflow.md)
+
+A page that no longer holds is corrected, with the output it shows, and its row of what is tested gets the new date and what was run. `TestTheReleasePageNamesTheHowToPagesRunAgainByHand` fails when a row names a server and this list lacks its page.
+
+**The five pages whose row names the dev machine's containers alone** are not in that list. Three are read cold, below. The other two, [Load an encrypted workbook](../how-to/load-an-encrypted-workbook.md) and [Read data files from SFTP, FTP or S3](../how-to/read-data-files-from-sftp-ftp-or-s3.md), are followed again on the dev machine's containers (`make databases`), with the dataset's files: no test and no reader runs them.
+
+**The cold read** is a reader who has never seen the repository following seven pages from the docs alone: [how a cold read is done](the-cold-read.md). Whatever the reader had to guess is corrected on the page, and a new reader reads the corrected page again.
+
+- On containers alone: [the tutorial](../tutorials/load-your-first-csv-file.md), [Load a folder of CSV files, each once](../how-to/load-a-folder-of-csv-files-each-once.md), [Load a workbook](../how-to/load-a-workbook.md) and [Get past a broken or changed data file](../how-to/get-past-a-broken-or-changed-data-file.md).
+- With the dev servers standing in for the reader's own: [Connect to Oracle over TCPS](../how-to/connect-to-oracle-over-tcps.md), [Load only changed rows](../how-to/load-only-changed-rows.md) and [Call scoot from Airflow](../how-to/call-scoot-from-airflow.md).
+
 ## Cutting a release
 
 1. Pick the version, by the rules above, and [set it in the tutorial](#the-version).
-2. Run the hand-run dev-server suite (spec, "Testing Decisions"). CI does not run it. No pipeline has been run from the Windows binary against the dev servers, and [what is tested](../reference/what-is-tested.md#the-windows-binary) says its Oracle read is untested on Windows: if a Windows machine that reaches them turns up, run one pipeline from Oracle and one from SQL Server there before the tag, and change that sentence.
-3. **Close the migration**, if this is the first release to hold one: [its checksum is recorded](#closing-a-migration) before the tag, and [the text for its release notes](#what-the-release-notes-say-of-a-migration) is ready.
-4. If the workflow or the build has changed since the last release, or a migration is new in this one, make a rehearsal first ([below](#a-rehearsal)).
-5. Tag the commit on `main` and push the tag:
+2. Run the how-to pages that read a server again, and do the cold read again: [the pages run again by hand](#the-pages-run-again-by-hand).
+3. Run the hand-run dev-server suite (spec, "Testing Decisions"). CI does not run it. No pipeline has been run from the Windows binary against the dev servers, and [what is tested](../reference/what-is-tested.md#the-windows-binary) says its Oracle read is untested on Windows: if a Windows machine that reaches them turns up, run one pipeline from Oracle and one from SQL Server there before the tag, and change that sentence.
+4. **Close the migration**, if this is the first release to hold one: [its checksum is recorded](#closing-a-migration) before the tag, and [the text for its release notes](#what-the-release-notes-say-of-a-migration) is ready.
+5. If the workflow or the build has changed since the last release, or a migration is new in this one, make a rehearsal first ([below](#a-rehearsal)).
+6. Tag the commit on `main` and push the tag:
 
    ```sh
    git tag v1.2.3
    git push origin v1.2.3
    ```
 
-6. The `Release` workflow (`.github/workflows/release.yml`) then runs four jobs:
+7. The `Release` workflow (`.github/workflows/release.yml`) then runs four jobs:
    - **Linux binary and image**: the rebuild check of `third_party/` (`make third-party`, the pull request's **Changed drivers**), the checks, the Go tests that need no database, the image build and the image tests. Those take the binary out of the image as the archive does and start it on CentOS Stream 9 and Ubuntu 22.04. Last comes [the upgrade test](#the-upgrade-test).
    - **Windows binary**: the pull request's Windows job, with the version stamped in: the build, the Go tests that need no database, and whole pipelines through that `scoot.exe`.
    - **Archives**: both archives, from the tested image and the tested `scoot.exe`.
    - **Publish**, only when the other three have passed: it pushes the image, then makes the GitHub release as a draft, uploads both archives and `SHA256SUMS`, and makes it visible.
 
-7. Once it is published, and it is the first release to hold a migration, add [the text about it](#what-the-release-notes-say-of-a-migration) to its notes at once.
-8. Save its records ([below](#saving-a-releases-records)), before another migration is written.
+8. Once it is published, and it is the first release to hold a migration, add [the text about it](#what-the-release-notes-say-of-a-migration) to its notes at once.
+9. Save its records ([below](#saving-a-releases-records)), before another migration is written.
 
 A release is complete only when the image and both archives are there. Look at the first one made by a changed workflow: the notes open with the GCC of `scoot.exe`.
 

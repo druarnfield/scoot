@@ -1,6 +1,6 @@
 # An sftp source
 
-For the person who writes a project's files: every key of a source file of type `sftp`, how it logs in and how it checks the server's key. Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
+For the person who writes a project's files: every key of a source file of type `sftp`, how it logs in and how it checks the server's key.
 
 | Key | Values | Rule |
 |---|---|---|
@@ -34,3 +34,5 @@ host_key: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMadeUpForTheGuideAndNoServersKeyA
 - A link to a folder is not followed.
 
 `scoot doctor` connects, logs in and lists the root without a run.
+
+[Read data files from SFTP, FTP or S3](../how-to/read-data-files-from-sftp-ftp-or-s3.md) has the steps from a source file to a run.

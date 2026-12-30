@@ -1,6 +1,6 @@
 # An SSAS source
 
-For the person who writes a project's files: every key of a source file of type `ssas`, and the account it logs in with. Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
+For the person who writes a project's files: every key of a source file of type `ssas`, and the account it logs in with.
 
 | Key | Rule |
 |---|---|

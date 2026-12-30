@@ -4,6 +4,8 @@ For the operator whose `plan` or `run` stopped with `collation_changed`: the sta
 
 You'll need the message, and a login that may alter the table in the target's database. [A collation changed by hand](../reference/strategies.md#a-collation-changed-by-hand) says when scoot stops for one.
 
+The commands here are written as the binary takes them, `scoot run`. [Install scoot](install-scoot.md) has how to get scoot, what a project needs before its first command, and how to give the image these commands.
+
 The examples are of a target `stg.orders` that holds the sales orders of Adventure Works.
 
 Not run for this page: a run that replaces the table for another change. [What is tested](../reference/what-is-tested.md#the-how-to-pages) has its row.
@@ -49,7 +51,7 @@ SQL Server refuses to alter a column that an index holds, so the message tells y
    CREATE CLUSTERED INDEX scoot_clustered ON stg.orders ([SALES_ORDER_NUMBER]);
    ```
 
-   An ordinary run of the others builds it again, and its closing line says `added the clustered index on PRODUCT_NUMBER`.
+   An ordinary run of the others builds it again, and the pipeline's closing line says `added the clustered index on PRODUCT_NUMBER`.
 
 ## If the database's own default was changed
 

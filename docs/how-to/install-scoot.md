@@ -1,6 +1,6 @@
 # Install scoot
 
-For the operator who puts scoot on a server: how to install the image or the binary, carry the image to a server that can't reach the registry, and check that the server can run your project.
+For the operator who puts scoot on a server: how to install the image or the binary, carry the image to a server that can't reach the registry, check that the server can run your project, and give the image the commands the other pages write.
 
 Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
 
@@ -37,7 +37,7 @@ The **image** is a release as a container image, at `ghcr.io/druarnfield/scoot`.
    4 checks, 0 failed, 0 warnings.
    ```
 
-The image is `linux/amd64`, has no shell, and holds no project and no private CA: [Supplying a CA bundle](connect-to-a-sql-server-whose-certificate-is-refused.md#supplying-a-ca-bundle) has how to give it one. Your project arrives as a bind mount at `/project`, the image's working directory, as in [the last check](#check-that-the-server-can-run-your-project). You can bake it into an image of your own instead.
+The image is `linux/amd64`, has no shell, and holds no project and no private CA: [Supply a CA bundle](connect-to-a-sql-server-whose-certificate-is-refused.md#supply-a-ca-bundle) has how to give it one. Your project arrives as a bind mount at `/project`, the image's working directory, as in [the last check](#check-that-the-server-can-run-your-project). You can bake it into an image of your own instead.
 
 ## The image, on a server that can't reach the registry
 
@@ -95,12 +95,7 @@ There is no installer: you check the archive, unpack it and put the program wher
    duckdb v2.0.1
    ```
 
-If the program won't start, check these:
-
-- **Linux needs glibc 2.34 or newer and the `libstdc++` of GCC 11 or newer.** Every release is started on CentOS Stream 9 and Ubuntu 22.04 before it is published. Enterprise Linux 8 is below the floor and cannot run it: use the image there.
-- The program loads `libstdc++` and `libgcc_s` from the machine; a server installed without them needs the package (`libstdc++` on Enterprise Linux, `libstdc++6` on Ubuntu).
-
-The binary inside the image is this same file.
+If the program won't start, the machine is below what the binary needs, or lacks `libstdc++`: [what the binary needs](../reference/releases.md#what-the-binary-needs).
 
 ### On Windows
 
@@ -119,24 +114,15 @@ The binary inside the image is this same file.
    .\scoot-0.3.0-windows-amd64\scoot.exe --version
    ```
 
-What to know on Windows:
+Windows SmartScreen may warn about a `scoot.exe` that was downloaded, and antivirus software may hold it. Check the archive against `SHA256SUMS`, then allow the file in the way your site does: [what the binary needs](../reference/releases.md#what-the-binary-needs) says why.
 
-- **Windows needs nothing beside the program**: it loads system DLLs only.
-- **Neither binary is signed.** Windows SmartScreen may warn about a `scoot.exe` that was downloaded, and antivirus software may flag or hold it. Check the archive against `SHA256SUMS`, then allow the file in the way your site does.
-- Tested in part: [what is tested](../reference/what-is-tested.md#the-windows-binary).
+Tested in part: [what is tested](../reference/what-is-tested.md#the-windows-binary).
 
-### What an archive holds
-
-- The program, `scoot` or `scoot.exe`.
-- `LICENSE` and `NOTICE`: scoot's own licence, the Apache License 2.0, and its notice.
-- `internal/xmla/LICENSE` and `internal/xmla/ATTRIBUTION.md`: those of the SSAS client scoot carries, a derivative of the xmla extension.
-- `THIRD_PARTY_LICENCES.txt`: the licence texts of every module linked in.
-
-The image carries `LICENSE`, `NOTICE` and `THIRD_PARTY_LICENCES.txt` in `/opt/scoot/`.
+[A release](../reference/releases.md#what-an-archive-holds) says what else each archive holds.
 
 ## Check that the server can run your project
 
-The project's `engine` key must equal the engine's version exactly, patch included, for the image and for a binary:
+A project is a folder with a file `scoot_project.yaml`, a folder `sources` and a folder `pipelines`: [the layout of a project](../reference/project-layout.md). To start a project, write this file in a new folder: `name` is the name scoot's records keep the project's runs under, and `database` is the database it loads into. Its `engine` key must equal the engine's version exactly, patch included, for the image and for a binary:
 
 ```yaml
 # scoot_project.yaml
@@ -163,13 +149,13 @@ environments:
    scoot doctor --project-dir /srv/adventure_works
    ```
 
-2. Read the last line. `doctor` checks the versions, every variable the project refers to, the environment's connection and every source, and writes nothing to a database: [the checks](../reference/doctor-checks.md) has each of them.
+2. Read the last line: the number of checks is your project's own, and none should have failed. `doctor` checks the versions, every variable the project refers to, the environment's connection and every source, and writes nothing to a database: [the checks](../reference/doctor-checks.md) has each of them.
 
    ```
    19 checks, 0 failed, 0 warnings.
    ```
 
-The commands of the binary are the image's: `scoot run` where the image takes `run`.
+If `environment_connects` fails and says the server `presented a certificate scoot does not accept`, the message lists the ways out, and [Connect to a SQL Server whose certificate is refused](connect-to-a-sql-server-whose-certificate-is-refused.md) has each.
 
 If `engine` and the engine differ, every command but `validate` and `doctor` stops with exit code 2, and the refusal says where that version's release is. Install that release, or follow [Upgrade scoot](upgrade-scoot.md) to move the project to this one:
 
@@ -177,3 +163,23 @@ If `engine` and the engine differ, every command but `validate` and `doctor` sto
 $ docker run --rm --env-file /etc/scoot/prod.env -v /srv/adventure_works:/project:ro ghcr.io/druarnfield/scoot:0.3.0 plan
 2026-12-29T10:19:08Z ERROR - engine_version_mismatch: the project is written for engine 0.1.0 and this is engine 0.3.0; they must be equal exactly. Release 0.1.0, as an image and as binaries, is at https://github.com/druarnfield/scoot/releases/tag/v0.1.0
 ```
+
+## Give the image the other pages' commands
+
+The other pages write `scoot run`, as the binary takes it, where the image takes `run`: [calling the image and the binary](../reference/releases.md#calling-the-image-and-the-binary). To give the image those commands as they are written, make `scoot` a short name for the `docker run` line. The line is for bash or zsh:
+
+```sh
+scoot() { docker run --rm --env-file /etc/scoot/prod.env -v /srv/adventure_works:/project:ro ghcr.io/druarnfield/scoot:0.3.0 "$@"; }
+```
+
+A run writes nothing into the project, so `:ro` stays for every command.
+
+The image sees only what you mount. A folder that a [`local` source](../reference/local-source.md) reads needs a `-v` of its own, and the source's `root` is the path inside the container: a variable that `root` refers to goes in the env file with the others. Mount it at the path it has on the server, and one path serves both:
+
+```sh
+scoot() { docker run --rm --env-file /etc/scoot/prod.env -v /srv/adventure_works:/project:ro -v /srv/sales_share:/srv/sales_share:ro ghcr.io/druarnfield/scoot:0.3.0 "$@"; }
+```
+
+Whatever you mount must be readable by user 65532, the user the image runs as. A file or folder that only its owner can read gives `permission denied`: `chmod o+r` the file, and `chmod o+rx` the folder.
+
+An env file holds one line for each variable. A variable of several lines, such as the `private_key` of an [SFTP source](../reference/sftp-source.md), is set in your shell instead: add `-e NAME` to the line, and Docker passes the shell's value on.

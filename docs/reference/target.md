@@ -1,11 +1,13 @@
 # What the target looks like
 
-For the person who writes a project's files: the columns, the types and the index of the table a pipeline loads. Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
+For the person who writes a project's files: the columns, the types and the index of the table a pipeline loads.
 
 | Key | Described |
 |---|---|
 | `columns` | [Column overrides](#column-overrides) |
 | `clustered_index` | [The clustered index](#the-clustered-index) |
+
+Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
 
 Target columns take the extract's names and order exactly, and every column is nullable unless an override says otherwise: `NOT NULL` is never copied from the source. Two extract columns that differ only by case, or a name over 128 characters, is an error. A column named in `columns`, `group_by`, `key` or `clustered_index` matches the extract's column ignoring case.
 

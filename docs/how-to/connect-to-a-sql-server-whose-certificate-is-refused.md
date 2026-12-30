@@ -7,6 +7,8 @@ You'll need:
 - A project whose environment or SQL Server source names the server, and the variables it reads.
 - From the server's administrator, whichever of these the refusal asks for: the CA that signed the server's certificate, the name on the certificate, or the certificate itself.
 
+The commands here are written as the binary takes them, `scoot run`. [Install scoot](install-scoot.md) has how to get scoot, what a project needs before its first command, and how to give the image these commands.
+
 SQL Server connections are encrypted by default, and the server's certificate is checked. The six keys that change this are in [Encrypting a SQL Server connection](../reference/sqlserver-encryption.md), the same on the environment and on a SQL Server source. For Oracle, see [Connect to Oracle over TCPS](connect-to-oracle-over-tcps.md).
 
 ## The project
@@ -61,19 +63,19 @@ strategy: full
 
    | The reason says | Do this |
    |---|---|
-   | `certificate signed by unknown authority` | [Supply the CA](#supplying-a-ca-bundle) |
+   | `certificate signed by unknown authority` | [Supply the CA](#supply-a-ca-bundle) |
    | `certificate is valid for <names>, not <host>` | [Name the host the certificate was issued for](#name-the-host-the-certificate-was-issued-for) |
-   | `doesn't contain any IP SANs` | The server was reached by an address and the certificate names none. If it names a host, [name that host](#name-the-host-the-certificate-was-issued-for); if it names none, it is the next row |
+   | `doesn't contain any IP SANs` | The server was reached by an address and the certificate names none. If it names a host, [name that host](#name-the-host-the-certificate-was-issued-for); if it names none, it is the next row. The server's administrator knows which: the certificate SQL Server makes for itself, when none was installed, names none. To see for yourself, set `host_name_in_certificate` to any name and run `doctor` again: the refusal then lists the certificate's names, or says `not valid for any names` |
    | `not valid for any names` or `relies on legacy Common Name field` | [Pin the certificate](#pin-a-certificate-that-has-no-names), or [trust it unchecked](#trust-a-certificate-without-checking-it) |
    | No `x509:` reason at all | [A refusal with no `x509:` reason](#a-refusal-with-no-x509-reason) |
 
 Every command that connects fails with the same reason after `could not connect to the SQL Server at`, or says that the server refused the login. A run that can't reach the environment ends with `environment_unreachable` and that reason, so you can read the refusal from a failed run's log as well.
 
-## Supplying a CA bundle
+## Supply a CA bundle
 
 The image ships only public CAs. For a server whose certificate a private CA signed, give scoot the CA's file.
 
-1. Mount the CA bundle in the container, **readable by user 65532**, and set `SSL_CERT_FILE` to its path there:
+1. Mount the CA bundle in the container, **readable by user 65532**, and set `SSL_CERT_FILE` to its path there. That is the user the image runs as, and it is neither you nor root: a file that only its owner can read fails the check below, and `chmod o+r` mends it.
 
    ```sh
    docker run --rm --env-file /etc/scoot/prod.env \
@@ -88,6 +90,8 @@ The image ships only public CAs. For a server whose certificate a private CA sig
    ```
 
    It fails when the path does not exist, is unreadable by the user scoot runs as, or the file holds no certificate.
+
+3. Give the other commands the same `-v` and `-e`. If you made `scoot` a [short name](install-scoot.md#give-the-image-the-other-pages-commands) for the `docker run` line, put them there.
 
 `SSL_CERT_FILE` names the CA file scoot reads in place of the system's bundle file. Scoot also reads the system's certificate directories, so in the image the public CAs stay trusted beside the CAs in your file. `SSL_CERT_DIR` names directories to read in place of the system's.
 
@@ -139,7 +143,7 @@ FAILED   source_connects aw_sqlserver: could not connect to the SQL Server at er
 
 ## Trust a certificate without checking it
 
-`trust_server_certificate: true` accepts any certificate. The session is still encrypted, but nothing proves which server is at the other end. It is the way to reach a server that presents SQL Server's self-signed fallback certificate:
+`trust_server_certificate: true` accepts any certificate. The session is still encrypted, but nothing proves which server is at the other end. It is the way to reach a server that presents SQL Server's self-signed fallback certificate, and on a source it goes at the top of the source's file:
 
 ```yaml
 # part of an environment
@@ -184,12 +188,8 @@ The lowest TLS version is Go's default, 1.2, unless `tls_min` says otherwise. An
 
 It is Microsoft's known issue "RPC calls fail with `Encrypt=Strict`", fixed from build 16.0.1050.5 (KB5021522) and in every cumulative update. Update the server, or leave `encrypt` out until it is.
 
-## What scoot gives the driver
-
-To the environment and to a SQL Server source scoot always gives the driver `encrypt` and `trustservercertificate` written out, as your settings or scoot's defaults (`mandatory`, `false`) have them, since the driver's own defaults encrypt only the login and check no certificate. It never sets the driver's `connection timeout`.
-
 ## Related
 
-- [Encrypting a SQL Server connection](../reference/sqlserver-encryption.md): the six keys, their values and what `validate` refuses.
+- [Encrypting a SQL Server connection](../reference/sqlserver-encryption.md): the six keys, their values and what `validate` refuses, and [what scoot gives the driver](../reference/sqlserver-encryption.md#what-scoot-gives-the-driver).
 - [The environment's connections](../reference/environment-connections.md) and [Operating a SQL Server source](../reference/operating-a-sqlserver-source.md): what scoot sets on each connection.
 - [What is tested](../reference/what-is-tested.md#a-connection-to-sql-server-over-tls): which servers and settings this was tested against.

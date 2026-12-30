@@ -15,6 +15,8 @@ Airflow schedules; scoot loads. One thin DAG file per project is enough. This pa
 
 The DAG fills the variables these files refer to, and selects pipelines by their tags. The project loads Adventure Works: a table of a SQL Server source in full each night, and the orders of an Oracle source by a merge past a watermark.
 
+Write each file in your project's folder, under the name its first line gives. Four things in the files of this page are yours to change: `database`, the Oracle source's `service_name`, `PROJECT_DIR`, and the three Connection ids in `ENVIRONMENT`, such as `adventure_works_warehouse`.
+
 ```yaml
 # scoot_project.yaml
 name: adventure_works
@@ -128,20 +130,27 @@ with DAG("adventure_works_sweep", schedule="0 5 * * 6", start_date=datetime(2026
 
 ## Try it
 
-1. Put the file in your DAGs folder, and wait until Airflow lists its three DAGs.
+1. Check the project by hand before Airflow runs it, with the `doctor` line of [Install scoot](install-scoot.md#check-that-the-server-can-run-your-project). A server whose certificate scoot refuses fails there with its reason, where in Airflow it is a failed task.
+
+2. Put the file in your DAGs folder as `adventure_works.py`, and wait until Airflow lists its three DAGs.
 
    ```sh
    airflow dags list
    ```
 
-2. Unpause the nightly DAG. If the day's schedule time has passed, that starts a run at once; if not, trigger one.
+3. Unpause the nightly DAG; `unpause` prints the state it found, `True`. If the day's schedule time has passed and that schedule has not run, unpausing starts a run at once.
 
    ```sh
    airflow dags unpause adventure_works
+   ```
+
+   Trigger a run only if `airflow dags list-runs adventure_works` shows that unpausing started none.
+
+   ```sh
    airflow dags trigger adventure_works
    ```
 
-3. Ask how the run's task ended, with the run id that `airflow dags list-runs adventure_works` gives.
+4. Ask how the run's task ended, with the run id that `airflow dags list-runs adventure_works` gives. A triggered run's id starts `manual__`, its `logical_date` is empty, and a narrow table breaks the id over two lines.
 
    ```
    $ airflow tasks states-for-dag-run adventure_works scheduled__2026-12-29T02:00:00+00:00
@@ -150,7 +159,7 @@ with DAG("adventure_works_sweep", schedule="0 5 * * 6", start_date=datetime(2026
    adventure_works | 2026-12-29T02:00:00+00:00 | load_nightly | success | 2026-12-29T10:35:25.481159+00:00 | 2026-12-29T10:35:38.203721+00:00
    ```
 
-4. Read the task's log. It holds each line scoot printed, and the last of them counts the pipelines.
+5. Read the task's log, in the UI or in Airflow's log folder, as `dag_id=adventure_works/run_id=<the run id>/task_id=load_nightly/attempt=1.log`. It holds each line scoot printed, and the last of them counts the pipelines. In the file each is the `event` of a JSON line of Airflow's.
 
    ```
    2026-12-29T10:35:37Z INFO - run 01a2c15e-9b5c-74cb-be09-45b81b70720e succeeded in 4.1 s: 2 succeeded
@@ -164,12 +173,13 @@ with DAG("adventure_works_sweep", schedule="0 5 * * 6", start_date=datetime(2026
 - Check the templated field names against the provider version you run. `environment` and `command` are templated in 4.5.
 - **The mount's `source` is a path on the Docker host.** Where Airflow itself runs in a container and starts scoot's beside it through the host's Docker socket, that is not a path in Airflow's container.
 - **`mount_tmp_dir=False`** because scoot uses no temporary directory of the operator's. Without it, an Airflow in a container logs a warning at each task that the directory cannot be mounted, and falls back.
-- **Unpausing can start a run.** A DAG unpaused after the day's schedule time has passed runs for that schedule at once. With `catchup=False` it is that one run only.
+- **Unpausing can start a run.** A DAG unpaused after the day's schedule time has passed, and that schedule has not run, runs for that schedule at once. With `catchup=False` it is that one run only.
+- The full-refresh and sweep DAGs start as the nightly one does in step 3 of [Try it](#try-it): unpause each, and trigger it only where unpausing started no run.
 
 ### Connections and passwords
 
 - **Environment from Connections.** Put every variable the environment and the sources refer to in `environment`, and fill them from Airflow Connections with templates. Do not write passwords into the DAG file.
-- To load into another environment than the project's default, add `SCOOT_ENVIRONMENT` there, as text.
+- To load into another environment than the project's default, add `SCOOT_ENVIRONMENT` to `ENVIRONMENT`, as text: `"SCOOT_ENVIRONMENT": "test"` for an environment named `test`.
 - **Name every password variable with `PASSWORD` in it.** Airflow then redacts it in Rendered Templates. Scoot also replaces the values of its `password` variables with `***` in everything it prints.
 
 ### Exit codes and retries
@@ -177,9 +187,10 @@ with DAG("adventure_works_sweep", schedule="0 5 * * 6", start_date=datetime(2026
 - **Treat every non-zero exit code as failed.** Do not set `skip_on_exit_code`. Exit 1 means a pipeline run failed or a plan was blocked, and exit 2 means scoot could not do its job; both must fail the task, which is the DockerOperator's default.
 - **Retries with `--run-key` set to the Airflow run id.** `retries` reruns the task; the run key makes the rerun skip every pipeline that already succeeded. The key must be the same across one task's attempts and differ between schedules.
 - A retry's log names what it skipped, the run that loaded it and the key: `sales_territory skipped: already succeeded in run 01a2c160-123c-781f-a5fb-3c0a269ea38a at 2026-12-29T10:38:11Z under the run key "manual__2026-12-29T10:37:06.118871+00:00"`.
-- A constant key skips every pipeline after its first success.
+- To see a retry without waiting for a failure, run the image [by hand](#by-hand-on-the-server) with `run --select tag:nightly --run-key` and the id of an Airflow run that succeeded. Every pipeline is skipped, each with that line.
+- [The run key](../reference/scoot-run.md#the-run-key) has what a key skips, and what a constant key does.
 - Where the environment sets [`retention_days`](../reference/project-file.md#how-long-runs-are-kept), do not retry or clear a task older than that: its key is forgotten, and an `append` pipeline that reads a table or a query loads again.
-- **Staged ordering** is two tasks with different `--select`s, in the order you set.
+- **Staged ordering** is two tasks with different `--select`s, in the order you set between them with `>>`.
 
 ### A full refresh
 
@@ -188,7 +199,7 @@ with DAG("adventure_works_sweep", schedule="0 5 * * 6", start_date=datetime(2026
 
 ### A sweep
 
-- **A sweep as a task of its own.** [`--sweep`](find-and-load-the-rows-a-merge-missed.md#finding-what-a-merge-missed) finds the rows that arrived later than a merge's overlap reaches. Schedule it weekly, or trigger it after an outage at the source.
+- **A sweep as a task of its own.** [`--sweep`](find-and-load-the-rows-a-merge-missed.md#find-what-a-merge-missed) finds the rows that arrived later than a merge's overlap reaches. Schedule it weekly, or trigger it after an outage at the source.
 - **Give it a run key of its own:** under the key of a run that already succeeded, every pipeline is skipped and nothing is swept. In a DAG of its own `{{ run_id }}` is such a key. As a second task of the nightly DAG it shares the run id, so add to it: `"--run-key", "{{ run_id }}/sweep"`.
 - **Select only merges for it:** every other selected pipeline runs as on any run, and under another key an `append` pipeline that reads a table or a query loads its rows a second time.
 - A sweep also does all that an ordinary run does, so with the usual selection it can take the place of that night's load instead of following it.
@@ -196,14 +207,15 @@ with DAG("adventure_works_sweep", schedule="0 5 * * 6", start_date=datetime(2026
 
 ### A reread by hand
 
-- To [read every row again](../reference/reread.md) with `--reread`, trigger a DAG of its own with no schedule, and select its pipelines. A selection with an `append` pipeline is refused with exit code 2, which fails the task.
+- To [read every row again](../reference/reread.md) with `--reread`, trigger a DAG of its own with no schedule, `schedule=None`, and select its pipelines. A selection with an `append` pipeline is refused with exit code 2, which fails the task.
 - Give it its own run key, `{{ run_id }}` as elsewhere: under the key of a run that already succeeded, everything is skipped.
 
-### Stopping, and the log
+### Stop a run, and read the log
 
 - **Stopping.** Airflow stops the container with SIGTERM, then SIGKILL after 10 seconds. Scoot's stop takes about 5 seconds, so it records `interrupted` first; the next run marks interrupted any it did not.
 - A task marked failed while it runs is stopped that way, and its log ends with scoot's own account, which names the target and says it is as it was: `sales_order_header interrupted after 43.5 s`.
-- **The task log.** With `--log-format json` each log line is itself JSON, which the Airflow UI may show as one long string. The default text form is for people; parse neither text nor the UI, use the exit code.
+- **The task log.** `--log-format json` goes after `run`, among the task's arguments, as `"--log-format", "json"`. Each log line is then itself JSON, which the Airflow UI may show as one long string.
+- The default text form is for people; parse neither text nor the UI, use the exit code.
 
 ## By hand on the server
 
@@ -215,4 +227,4 @@ docker run --rm --env-file dev.env -v "$PWD":/project:ro ghcr.io/druarnfield/sco
 
 `dev.env` holds `NAME=value` lines (no quotes). Keep it readable only by you, and out of the project's repository.
 
-See [Supplying a CA bundle](connect-to-a-sql-server-whose-certificate-is-refused.md#supplying-a-ca-bundle), [Working data](../reference/variables.md#working-data) and [Recover from a failed or interrupted run](recover-from-a-failed-run.md) for the CA bundle, working data and recovery.
+See [Supply a CA bundle](connect-to-a-sql-server-whose-certificate-is-refused.md#supply-a-ca-bundle), [Working data](../reference/variables.md#working-data) and [Recover from a failed or interrupted run](recover-from-a-failed-run.md) for the CA bundle, working data and recovery.

@@ -1,6 +1,20 @@
 # Choosing a strategy
 
-For the person who chooses between a merge, a sweep, a reread and a full refresh: what each took on measured targets, and which indexes serve them. Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
+For the person who chooses between a merge, a sweep, a reread and a full refresh: what each took on measured targets, and which indexes serve them.
+
+A strategy is the rule for how an extract changes its target, and you declare one for each pipeline. This page is about the choice that costs or saves the most time: how to keep a large target up to date. It gives the reasons first and then the figures they rest on. Every figure was measured, and each section says where.
+
+## What you are choosing between
+
+`full` is the plain one: the target becomes exactly the extract. It reads every row on every run, so its cost grows with the table and not with what changed. In return it takes out the rows deleted at the source, which a merge keeps, and it locks the target only for the moment of its swap.
+
+`merge` with a watermark reads only the rows that changed. That is far quicker where little changes, and it has two costs. It keeps what the source has deleted, and it can miss rows: [What a watermark loses in silence](what-a-watermark-loses-in-silence.md) says which. A sweep and a reread are the two repairs, run now and then beside the ordinary runs, and a full refresh is the third, which starts the target again from what the source has now.
+
+`append` and `group_replace` answer other questions. An append adds every row it reads and takes nothing back, so it suits rows that are never corrected, and a second successful append of the same rows from a table or a query loads them twice. That is why a load that must be safe to run again uses group replace or merge: both replace what they load, so loading it twice changes nothing.
+
+One trap is worth knowing before you pick. A query that reads only recent periods and a full refresh don't mix. The full refresh discards every row of the target and loads what the query returns now, so the older periods are gone and nothing reads them again. Give such a query the whole history, or mark its pipeline `protected`, which a full refresh skips.
+
+The rest of this page is the evidence for choosing between a merge, a sweep, a reread and a full refresh.
 
 ## When merge is worth it, and which indexes to have
 
@@ -74,7 +88,7 @@ Each range is from the least to the most of all rounds. Take both tables as a gu
   | From Oracle, 10 million of 170 | 9 minutes | 4.3 minutes | 62 seconds | 3.4 GB |
   | From Oracle, 5 million of 1,100 | 12.7 minutes | 5.5 minutes | 4.8 minutes | 11 GB |
 
-  A sweep whose ranges hold more than half of the rows it compared [says so before it reads them](../how-to/find-and-load-the-rows-a-merge-missed.md#finding-what-a-merge-missed), and names the full refresh. It goes on all the same.
+  A sweep whose ranges hold more than half of the rows it compared [says so before it reads them](../how-to/find-and-load-the-rows-a-merge-missed.md#find-what-a-merge-missed), and names the full refresh. It goes on all the same.
 - **Use a [full refresh](../reference/strategies.md#full-refresh) where the source still has every row you need,** and rows are missing all over the table, or rows deleted at the source must go. It was one and a half to four times as quick as a sweep of scattered rows, and it hardly locks the target. It reads everything, so wide rows across a network speak for the sweep: there it took four to five times as long as a sweep of rows missing together or of none, from SQL Server, and up to twice as long from Oracle.
 - **Use a [`--reread`](../reference/reread.md) where a change did not move the watermark column** and a full refresh would lose rows. No sweep finds such a change. A reread replaces every row it reads, so it locks the target for far longer than a sweep does: half to four minutes for half the table, against 0.5 to 1.5 seconds. Where you know when the trouble began, `--reread-from` reads only from there on.
 - **After an outage, sweep and do not reread.** The rows missing are together. The sweep was also the quicker run as a whole, but for narrow rows from Oracle.
@@ -105,5 +119,14 @@ Measured on targets of ten million rows, 1.5 GB each, on a SQL Server 2019 with 
 
 - **Reckon with 31 to 43 MB of data for each million source rows,** and more for a longer key. Under `FULL` recovery reckon with a little more than that in the log too, on every sweep, whatever it finds.
 - **Rows missing all over the table cost far more:** nearly the whole source is loaded beside the target, and the rows the target already holds are deleted there again. That needs space for nearly a second copy of the rows, and wrote 2.5 to 3.4 GB of log under `SIMPLE`. With rows of 1,100 bytes, five million of them, it wrote [6 to 11 GB](../maintainers/merge-on-a-large-target.md#where-the-time-goes-across-servers). Under `FULL` it was not measured: allow for more. Every other sweep wrote at most 58 MB under `SIMPLE`.
-- **That delete alone took 27 seconds to 4.8 minutes,** and on one server 0.1% missing cost as much as 1%. **A full refresh was quicker every time it was measured,** at 0.8 to 5.5 minutes against 2 to 12.7 for the sweep, and `full` across servers wrote at most 0.16 GB of log. Prefer it for such a table, unless the target must keep rows the source has purged. The run [says when a sweep reads most of its source](../how-to/find-and-load-the-rows-a-merge-missed.md#finding-what-a-merge-missed), before it does. [Time and log, case by case](#when-a-sweep-is-worth-it-and-which-index-serves-it).
+- **That delete alone took 27 seconds to 4.8 minutes,** and on one server 0.1% missing cost as much as 1%. **A full refresh was quicker every time it was measured,** at 0.8 to 5.5 minutes against 2 to 12.7 for the sweep, and `full` across servers wrote at most 0.16 GB of log. Prefer it for such a table, unless the target must keep rows the source has purged. The run [says when a sweep reads most of its source](../how-to/find-and-load-the-rows-a-merge-missed.md#find-what-a-merge-missed), before it does. [Time and log, case by case](#when-a-sweep-is-worth-it-and-which-index-serves-it).
 - **It takes memory from whatever else runs there.** The comparison took all that SQL Server gives one statement, 2.6 GB of the 16, and wrote up to 656 MB to tempdb. On a SQL Server with 28 GB it took 4.7 for the same rows, and wrote as much. Two of its other statements took about 2 GB each. So run one large sweep at a time, at a quiet hour.
+
+## Related
+
+- [Strategies](../reference/strategies.md): what each strategy leaves in the target, and what a first run, a full refresh, a reread and a sweep do.
+- [Merge](../reference/merge.md), [A watermark and its overlap](../reference/watermark.md), [A sweep](../reference/sweep.md) and [A reread](../reference/reread.md): the rules of each.
+- [Find and load the rows a merge missed](../how-to/find-and-load-the-rows-a-merge-missed.md): the commands for a wider overlap, a sweep and a reread.
+- [Full takes its own write path](../adr/0001-full-takes-its-own-write-path.md) and [Every strategy fills a load table first](../adr/0004-every-strategy-fills-a-load-table-first.md): the decision records behind the locks and the times here.
+- [How to measure a merge again](../maintainers/merge-on-a-large-target.md) and [an Oracle fetch](../maintainers/oracle-rows-a-fetch.md), for a maintainer.
+

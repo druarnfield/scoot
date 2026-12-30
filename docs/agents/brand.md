@@ -47,7 +47,7 @@ Light and inviting, and still professional. Six rules, for every page that is wr
 
 | Page | Register | An example to match |
 |---|---|---|
-| README, docs index | Inviting | "New here? The tutorial takes you from an empty folder to rows in a table, and needs nothing but Docker." |
+| README, docs index | Inviting | "New here? The tutorial takes you from an empty folder to rows in a table, and needs Docker and Git." |
 | Tutorial | Companionable | "Run it a second time. Nothing loads, and that's the point: scoot remembers the file it has already loaded." |
 | How-to guide | Friendly and brisk | "You'll need an Oracle source that scoot can reach and a login that can read the table." |
 | Explanation | Conversational and reasoned | "Scoot only writes to tables it created, so it can't harm one you made by hand. It doesn't retry anything either: if a run fails, you find out why and run it again." |

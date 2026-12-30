@@ -1,6 +1,6 @@
 # The pipeline file
 
-For the person who writes a project's files: every key of a pipeline file, `pipelines/**/<name>.yaml`. Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
+For the person who writes a project's files: every key of a pipeline file, `pipelines/**/<name>.yaml`.
 
 | Key | Rule |
 |---|---|
@@ -26,7 +26,7 @@ For the person who writes a project's files: every key of a pipeline file, `pipe
 | `columns` | Optional [column overrides](target.md#column-overrides). For a pipeline that reads `files` it is the list of every column loaded, and required: [Parquet files](parquet-files.md) alone may leave it out |
 | `depends_on` | Reserved for a later version: it must be absent or empty |
 
-Each part of a target name is a letter or underscore followed by letters, digits and underscores. A table name starting `scoot_load_` is refused, and no two pipelines may share a target, ignoring case, in any environment.
+Each part of a target name is a letter or underscore followed by letters, digits and underscores. A table name starting `scoot_load_` is refused, and no two pipelines may share a target, ignoring case, in any environment. The names `scoot_load_<target table>` and `scoot_load_<target table>$keys` are reserved in every schema scoot loads into: a pipeline run that loads drops a table of either name beside its target, whoever made it.
 
 A `query` is sent to the source exactly as written, with two exceptions. A query whose pipeline declares a [watermark](watermark.md#a-query-past-a-watermark) is sent wrapped in a `SELECT` of scoot's. So is, on Oracle, a query whose result has a `CLOB`, `NCLOB`, `BLOB`, `ROWID`, `UROWID`, `JSON` or `TIMESTAMP WITH LOCAL TIME ZONE` column: that `SELECT` adds a hidden column for each LOB so scoot can tell NULL from empty, and reads a local-time-zone column at UTC, through `SYS_EXTRACT_UTC`. Every other query is still sent as written. A `table` is read through a `SELECT` scoot generates that names every column.
 

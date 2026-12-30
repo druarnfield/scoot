@@ -65,9 +65,14 @@ func TestTheReadmeNamesNeitherTheFoundationsNorTheRecordsDocument(t *testing.T) 
 	}
 }
 
-// The index lists every page there is, once, and has no list of guides.
+// The index lists every page there is, once, in its lists by mode, and has no
+// list of guides. The section before them, by what the reader is trying to
+// do, links a page again (ticket #485).
 func TestTheIndexListsEveryPage(t *testing.T) {
-	index := readDoc(t, docsIndex)
+	_, index, found := strings.Cut(readDoc(t, docsIndex), "\n## Tutorial\n")
+	if !found {
+		t.Fatalf("%s has no heading \"Tutorial\"", docsIndex)
+	}
 	pages := modePages(t)
 	if len(pages) < 50 {
 		t.Errorf("the walk found %d pages: it has not found the folders", len(pages))
@@ -78,7 +83,9 @@ func TestTheIndexListsEveryPage(t *testing.T) {
 			t.Errorf("%s links %s %d times, and not once", docsIndex, page, n)
 		}
 	}
-	if strings.Contains(index, "\n## The guides\n") {
+	// The whole index, and not only its lists by mode: a list of guides
+	// above them would be one too.
+	if strings.Contains(readDoc(t, docsIndex), "\n## The guides\n") {
 		t.Errorf("%s still has the heading \"The guides\"", docsIndex)
 	}
 }

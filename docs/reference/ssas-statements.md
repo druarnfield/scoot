@@ -1,6 +1,6 @@
 # The statement of an SSAS pipeline
 
-For the person who writes a pipeline on an SSAS source: how a DAX or MDX statement is read in chunks, how its columns are named, and what a result with no row does. Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
+For the person who writes a pipeline on an SSAS source: how a DAX or MDX statement is read in chunks, how its columns are named, and what a result with no row does.
 
 ## Chunks
 
@@ -20,6 +20,8 @@ Both date forms were tried against SSAS 2022, in both server modes, and each sel
 The first chunk value's schema block fixes the extract table's columns, and `plan` reads the same chunk's. A later chunk may declare another type for a column only if it holds no value in it (SSAS types an all-blank column `xsd:long`); any other disagreement fails the extract, naming the column and both types. A first chunk that is blank in a column types it `bigint`, and a later chunk with values in it fails: override the column, or start with a chunk value that has data. A retry of the pipeline run reads every chunk again.
 
 **A chunk with no row is an empty chunk**, such as a month with no sales, and the other chunks load. In DAX its schema block has every column. In MDX it lacks columns ([An MDX statement with no row](#an-mdx-statement-with-no-row)), so an MDX chunk with no row does not fix the extract table's columns. The first chunk value with a row does, in `plan` as in a run, and the chunks before it are read first, one after another. An MDX chunk with no row that has only some of the other chunks' measures, or others, fails the extract, naming the chunk value: write the axes so that their columns are the same for every chunk value.
+
+[Read an SSAS model in chunks](../how-to/read-an-ssas-model-in-chunks.md) has the steps.
 
 ## Column names and `rename`
 

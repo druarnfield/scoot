@@ -5,9 +5,11 @@ For the author whose workbook asks for a password when it's opened: the key that
 You'll need:
 
 - A scoot project whose [environment](../reference/project-file.md) connects to your SQL Server.
-- A folder that the machine scoot runs on can read, with its path in the variable `SALES_SHARE_ROOT`.
-- The workbook in it. Here it is Adventure Works' pay rates, `people/pay-rates.xlsx`: one sheet, with a title and a line above the header.
-- The workbook's password in the variable `PAY_RATES_PASSWORD`, exactly as it is typed into Excel. A line break or a space at its end counts as part of it.
+- A folder that the machine scoot runs on can read, with its path in the variable `SALES_SHARE_ROOT`. Here it is the folder that holds `people`.
+- The workbook in it. Here it is Adventure Works' pay rates, `people/pay-rates.xlsx`: one sheet, with a title, a line and an empty row above the header.
+- The workbook's password in the variable `PAY_RATES_PASSWORD`, exactly as it is typed into Excel. A line break or a space at its end counts as part of it. With the image, `PAY_RATES_PASSWORD` goes in the env file, since scoot reads it inside the container.
+
+The commands here are written as the binary takes them, `scoot run`. [Install scoot](install-scoot.md) has how to get scoot, what a project needs before its first command, and how to give the image these commands.
 
 ## Write the source
 
@@ -19,7 +21,7 @@ root: {env: SALES_SHARE_ROOT}
 
 ## Have scoot draft the pipeline
 
-`scoot suggest` opens the workbook when you name the variable that holds its password. The password itself never goes on the command line.
+`scoot suggest` opens the workbook when you name the variable that holds its password. The password itself never goes on the command line. Your shell fills in `SALES_SHARE_ROOT` here, so set it there as well as where the project reads it.
 
 ```sh
 scoot suggest "$SALES_SHARE_ROOT/people/pay-rates.xlsx" --password-env PAY_RATES_PASSWORD --table
@@ -46,7 +48,7 @@ target:
 strategy:
 ```
 
-Check it against the table under it, as for any workbook: [Load a workbook](load-a-workbook.md#check-the-draft-against-its-preview). Here the preview says `316 rows of data read`, and its last row is row 320 of the sheet.
+Check it against the preview under it, as for any workbook: [Load a workbook](load-a-workbook.md#check-the-draft-against-its-preview). Here the preview says `316 rows of data read`, and its last row is row 320 of the sheet.
 
 ## Write the pipeline
 
@@ -78,7 +80,7 @@ scoot preview pay_rates --table
 scoot run --select pay_rates
 ```
 
-The preview says `Sheet "Pay rates": 316 rows of data read. The header is row 4.` The run's closing line says it created the table with 316 rows, from 1 data file.
+The preview says `Sheet "Pay rates": 316 rows of data read. The header is row 4.` The pipeline's closing line says it created the target with 316 rows, from 1 data file.
 
 The run also logs a line you won't see for other workbooks: it holds the rows of a pipeline with `excel.password` in memory and never writes them to disk. A large encrypted workbook therefore needs memory for all its rows: [An encrypted workbook](../reference/workbooks.md#an-encrypted-workbook).
 

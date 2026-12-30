@@ -1,6 +1,6 @@
 # What you may rely on
 
-For whoever calls scoot from a scheduler or a script: the exit codes, documents, log fields and codes that stay as they are, and the text forms that do not. Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
+For whoever calls scoot from a scheduler or a script: the exit codes, documents, log fields and codes that stay as they are, and the text forms that do not.
 
 **Stable contracts** (fields and values may be added; none is renamed or removed without a new engine version: a minor version before 1.0 and a major one after, with the change listed in the release notes):
 

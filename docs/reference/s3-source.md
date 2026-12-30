@@ -1,6 +1,6 @@
 # An s3 source
 
-For the person who writes a project's files: every key of a source file of type `s3`, for S3 or for a store that speaks its protocol. Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
+For the person who writes a project's files: every key of a source file of type `s3`, for S3 or for a store that speaks its protocol.
 
 | Key | Values | Rule |
 |---|---|---|
@@ -56,3 +56,5 @@ certificate: /etc/scoot/store-ca.pem
 - **[`settled_for`](file-patterns.md#a-file-still-being-written) only delays the load.** A bucket lists an object once its upload is whole, so there is no half-written file to wait out. `plan` and the run warn (`settled_for_no_effect`).
 
 `scoot doctor` lists the root with the keys, without a run, and names the step that failed.
+
+[Read data files from SFTP, FTP or S3](../how-to/read-data-files-from-sftp-ftp-or-s3.md) has the steps from a source file to a run.

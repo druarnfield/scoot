@@ -1,12 +1,14 @@
 # Merge
 
-For the person who writes a project's files: what a merge matches rows by, what stops it, what it does not do, and how it keeps the newest row of a key. Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
+For the person who writes a project's files: what a merge matches rows by, what stops it, what it does not do, and how it keeps the newest row of a key.
 
 | Key | Described |
 |---|---|
 | `key` | [Merge by key](#merge-by-key) |
 | `duplicate_keys` | [Keep the newest row of a key](#keep-the-newest-row-of-a-key) |
 | `watermark`, `overlap` | [A watermark and its overlap](watermark.md) |
+
+Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
 
 ## Merge by key
 

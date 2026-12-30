@@ -1,10 +1,10 @@
 # A reread
 
-For the operator: what `scoot run --reread` and `--reread-from` read, what they refuse, and what a reread does over data files. Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
+For the operator: what `scoot run --reread` and `--reread-from` read, what they refuse, and what a reread does over data files.
 
 `scoot run --reread` reads every row of each selected pipeline again and discards nothing. A merge passes over its recorded watermark, replaces each row by its key and records a new watermark in the commit that changes the target. Rows the source has purged stay.
 
-[Find and load the rows a merge missed](../how-to/find-and-load-the-rows-a-merge-missed.md#reading-every-row-again) has when to use one.
+[Find and load the rows a merge missed](../how-to/find-and-load-the-rows-a-merge-missed.md#read-every-row-again) has when to use one.
 
 - **If it fails or is cancelled,** the target and the old watermark are as they were, and the next ordinary run goes on from there.
 - **An `append` pipeline is refused,** because its rows would be loaded twice. If one is selected nothing is run, no run is recorded and the exit code is 2 (`reread_refused`): leave it out with `--exclude`. So is `--reread` together with `--full-refresh`. `plan` refuses the same.

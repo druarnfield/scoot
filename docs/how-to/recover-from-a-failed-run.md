@@ -6,6 +6,8 @@ Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
 
 You'll need the project, and the variables of its environment. To run it again you'll need the variables of its sources too.
 
+The commands here are written as the binary takes them, `scoot run`. [Install scoot](install-scoot.md) has how to get scoot, what a project needs before its first command, and how to give the image these commands.
+
 Scoot never runs a failed pipeline run again by itself. Within a pipeline run it tries two things up to three times: a statement sent to an SSAS source ([SSAS sources](../reference/operating-an-ssas-source.md)), and the fetch of a data file from an SFTP, FTP or S3 source ([file sources](../reference/operating-file-sources.md)). After a failed or interrupted run, find out what happened and run it again.
 
 The examples are a project of four pipelines that load tables of Adventure Works: `customers` and `order_lines` from a SQL Server source, `orders` and `products` from an Oracle source.
@@ -68,10 +70,8 @@ Not run for this page: Windows, a lock that is held, `outcome_unknown` and a lef
 
 What to know of a run key:
 
-- **`--run-key <string>`** makes a retry redo only what did not succeed: a pipeline that already succeeded under the same project, environment and run key is skipped, and failed, interrupted and never-started pipelines run.
+- **`--run-key <string>`** makes a retry redo only what did not succeed: [the run key](../reference/scoot-run.md#the-run-key) has what is skipped and what runs.
 - Use one key per piece of work, the same across its attempts and different between schedules.
-- A constant key skips every pipeline after its first success.
-- Without a run key every selected pipeline runs every time.
 - Where the environment sets a retention period, a key is forgotten with the runs that carried it: a later retry loads an `append` pipeline that reads a table or a query again, and scoot cannot detect it (see [How long runs are kept](../reference/project-file.md#how-long-runs-are-kept)).
 
 ## If the run was interrupted
@@ -103,15 +103,15 @@ Run it again as you would a failed run. Under the same run key `customers` is sk
 - If it has not stopped 15 seconds after the signal it logs a warning and exits with the signal's code anyway; a second signal ends it at once. A run ended that way may be left `running` in the state schema, and the next run records it as `interrupted`.
 - On Windows Ctrl+C stops a run in the same way, and it exits 130.
 - Exit code 143 is Linux only: Windows has no SIGTERM to send.
-- A process ended from Task Manager has no chance to stop: it is a dead run, which leaves its target as it was, and the next run records it as `interrupted`.
+- A process ended from Task Manager has no chance to stop: it leaves its target as it was, and the next run records it as `interrupted`.
 
 ## What a run can leave behind
 
-- A dead run leaves the target as it was, because the target changes only in one transaction that SQL Server rolls back: an interrupted pipeline run left its target untouched.
-- The one exception is a run that died after the commit: that pipeline run is `succeeded` and only the run itself is `running`.
+- A run whose process ended leaves the target as it was, because the target changes only in one transaction that SQL Server rolls back: an interrupted pipeline run left its target untouched ([why](../explanation/how-a-run-works.md#what-happens-when-a-run-doesnt-finish)).
+- The one exception is a run whose process ended after the commit: that pipeline run is `succeeded` and only the run itself is `running`.
 - There are no stale locks: SQL Server frees them when the connection goes.
 - A `full` or `--full-refresh` run that fails leaves the old rows in place for readers.
-- A leftover `scoot_load_<table>` table is dropped by the next pipeline run of its target that loads. A run killed just after the commit of a `full` or `--full-refresh` load can leave one too.
+- A leftover `scoot_load_<table>` table is dropped by the next pipeline run of its target that loads. A run whose process ended right after the commit of a `full` or `--full-refresh` load can leave one too.
 - `doctor` lists the leftover tables that no pipeline owns, with the `DROP TABLE` statement, and never drops one.
 
 ## If it fails again in another way
