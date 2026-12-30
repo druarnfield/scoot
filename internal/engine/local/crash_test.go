@@ -17,6 +17,7 @@ import (
 	"github.com/druarnfield/scoot/internal/engine"
 	"github.com/druarnfield/scoot/internal/engine/local"
 	"github.com/druarnfield/scoot/internal/mssql"
+	"github.com/druarnfield/scoot/internal/state"
 	"github.com/druarnfield/scoot/internal/testdb"
 )
 
@@ -148,6 +149,14 @@ WHERE r.project = N'` + f.Project + `' ORDER BY r.run_id DESC`)
 // under the same run key and checks what it marked and the end state.
 func checkLeft(t *testing.T, f *testdb.Fixture, dir, strategy string, want left) {
 	t.Helper()
+	checkLeftBy(t, f, dir, strategy, want, func() (engine.RunResult, *events, error) {
+		return keyed(t, f, dir, crashKey, sweeping(strategy))
+	})
+}
+
+// checkLeftBy is checkLeft with the later runs made by later.
+func checkLeftBy(t *testing.T, f *testdb.Fixture, dir, strategy string, want left, later func() (engine.RunResult, *events, error)) {
+	t.Helper()
 	// The target.
 	wantTarget := untouched
 	if want.changed {
@@ -165,24 +174,53 @@ func checkLeft(t *testing.T, f *testdb.Fixture, dir, strategy string, want left)
 	checkTablesLeft(t, f, want)
 
 	// The next run, under the same run key: what it marks, and the retry.
-	next, sink, err := keyed(t, f, dir, crashKey, sweeping(strategy))
-	if err != nil {
-		t.Fatalf("the next run: %v", err)
-	}
-	var marked string
-	for _, ev := range sink.list {
-		if ev.Event == engine.EventLog && ev.Level == engine.LevelWarn && strings.HasPrefix(ev.Message, "marked ") {
-			marked = ev.Message
-		}
-	}
-	switch {
-	case want.marked == "" && marked != "":
-		t.Errorf("the next run says: %s; want nothing marked", marked)
-	case want.marked != "" && !strings.HasPrefix(marked, "marked "+want.marked+" as interrupted"):
-		t.Errorf("the next run says %q, want %q", marked, want.marked)
+	next, faults := settle(t, f, dead, want, later)
+	for _, fault := range faults {
+		t.Error(fault)
 	}
 	if len(next.Pipelines) != 1 || next.Pipelines[0].Outcome == nil || *next.Pipelines[0].Outcome != want.retry {
 		t.Errorf("the retry: %s, want p:%s", outcomes(next), want.retry)
+	}
+	// The target is correct: the second run's change, exactly once.
+	if got := crashTarget(f); got != changed[strategy] {
+		t.Errorf("after the retry the target holds %q, want %q", got, changed[strategy])
+	}
+	checkWatermark(t, f, strategy, true)
+	checkTablesGone(t, f, dir, want)
+}
+
+// settle makes the next run and says what is wrong with what it marked of the
+// dead run, and with what is then recorded. The next run is held to want's
+// very words, but for one case: marking passes over a row that another
+// session holds at that moment and leaves it to the run after. So when the
+// next run marked fewer rows than the dead run had running, settle makes one
+// more, and judges what the two marked between them.
+func settle(t *testing.T, f *testdb.Fixture, dead string, want left, later func() (engine.RunResult, *events, error)) (next engine.RunResult, faults []string) {
+	t.Helper()
+	fault := func(format string, args ...any) { faults = append(faults, fmt.Sprintf(format, args...)) }
+	next, sink, err := later()
+	if err != nil {
+		t.Fatalf("the next run: %v", err)
+	}
+	marked := markedSaid(sink)
+	running := want.running()
+	first := markedCounts(t, marked)
+	switch {
+	case first.Runs < running.Runs || first.PipelineRuns < running.PipelineRuns:
+		_, sink, err := later()
+		if err != nil {
+			t.Fatalf("the run after the next: %v", err)
+		}
+		after := markedSaid(sink)
+		t.Logf("the next run says %q, which is not all of the dead run's rows; the run after it says %q", marked, after)
+		second := markedCounts(t, after)
+		if both := (state.MarkedInterrupted{Runs: first.Runs + second.Runs, PipelineRuns: first.PipelineRuns + second.PipelineRuns}); both != running {
+			fault("the next run says %q and the run after it %q, want %s between them", marked, after, want.marked)
+		}
+	case want.marked == "" && marked != "":
+		fault("the next run says: %s; want nothing marked", marked)
+	case want.marked != "" && !strings.HasPrefix(marked, "marked "+want.marked+" as interrupted"):
+		fault("the next run says %q, want %q", marked, want.marked)
 	}
 	// Whatever the dead run recorded or left running is settled now, and
 	// nothing of the project is running.
@@ -195,18 +233,50 @@ func checkLeft(t *testing.T, f *testdb.Fixture, dir, strategy string, want left)
 		wantPipelineRun = "interrupted"
 	}
 	if len(rows) != 1 || mssql.String(rows[0][0]) != wantRun || mssql.String(rows[0][1]) != wantPipelineRun {
-		t.Errorf("the dead run's rows after the next run: %v, want %s and %s", rows, wantRun, wantPipelineRun)
+		fault("the dead run's rows after the later runs: %v, want %s and %s", rows, wantRun, wantPipelineRun)
 	}
 	if n := mssql.Int(one(t, f, `SELECT (SELECT COUNT(*) FROM _scoot.runs WHERE project = N'`+f.Project+`' AND outcome = N'running')
 	+ (SELECT COUNT(*) FROM _scoot.pipeline_runs pr JOIN _scoot.runs r ON r.run_id = pr.run_id WHERE r.project = N'`+f.Project+`' AND pr.outcome = N'running')`)); n != 0 {
-		t.Errorf("%d rows of the project are still running after the next run", n)
+		fault("%d rows of the project are still running after the later runs", n)
 	}
-	// The target is correct: the second run's change, exactly once.
-	if got := crashTarget(f); got != changed[strategy] {
-		t.Errorf("after the retry the target holds %q, want %q", got, changed[strategy])
+	return next, faults
+}
+
+// running is how many rows of each kind the dead run left running.
+func (l left) running() (n state.MarkedInterrupted) {
+	if l.run == "running" {
+		n.Runs = 1
 	}
-	checkWatermark(t, f, strategy, true)
-	checkTablesGone(t, f, dir, want)
+	if l.pipelineRun == "running" {
+		n.PipelineRuns = 1
+	}
+	return n
+}
+
+// markedCounts reads the counts out of what markedSaid gives.
+func markedCounts(t *testing.T, said string) (n state.MarkedInterrupted) {
+	t.Helper()
+	if said == "" {
+		return n
+	}
+	// The two words are "run" or "runs", as the count before each has it.
+	var runs, pipelineRuns string
+	if _, err := fmt.Sscanf(said, "marked %d earlier %s and %d pipeline %s as interrupted", &n.Runs, &runs, &n.PipelineRuns, &pipelineRuns); err != nil {
+		t.Fatalf("read the counts of %q: %v", said, err)
+	}
+	return n
+}
+
+// markedSaid is the warning of a run that marked rows of dead runs, and
+// empty when it marked none.
+func markedSaid(sink *events) string {
+	var said string
+	for _, ev := range sink.list {
+		if ev.Event == engine.EventLog && ev.Level == engine.LevelWarn && strings.HasPrefix(ev.Message, "marked ") {
+			said = ev.Message
+		}
+	}
+	return said
 }
 
 // checkTablesLeft checks which tables the dead run left beside the target.
@@ -618,6 +688,80 @@ func TestCrashTheProcessSignalledAtAStagePoint(t *testing.T) {
 			}
 			checkLeft(t, f, dir, strategy, want)
 		})
+	})
+}
+
+// The check of what a dead run left allows for one thing: marking passes over
+// a row that another session holds for a moment, as another test's marking or
+// clean-up may in the state schema the crash tests share, and leaves it to
+// the run after (issue 503). A row that is still running after that run is a
+// fault all the same.
+func TestCrashAPipelineRunPassedOverIsMarkedByTheRunAfter(t *testing.T) {
+	t.Parallel()
+	f, dir := crashProject(t, "full")
+	signalAt(t, scootBinary(t), f, dir, engine.StagePointAfterLoad, syscall.SIGKILL)
+	dead, _, _ := lastRecorded(t, f)
+	want := left{pipelineRun: "running", run: "running", marked: "1 earlier run and 1 pipeline run", loadTable: true, retry: engine.OutcomeSucceeded}
+
+	runs := 0
+	checkLeftBy(t, f, dir, "full", want, func() (engine.RunResult, *events, error) {
+		runs++
+		if runs == 1 {
+			return runPastAHeldRow(t, f, dir, dead)
+		}
+		return keyed(t, f, dir, crashKey)
+	})
+	if runs != 2 {
+		t.Errorf("the check made %d later runs, want 2: one that passes over the row and one that marks it", runs)
+	}
+}
+
+func TestCrashAPipelineRunLeftRunningByTwoLaterRunsIsAFault(t *testing.T) {
+	t.Parallel()
+	f, dir := crashProject(t, "full")
+	signalAt(t, scootBinary(t), f, dir, engine.StagePointAfterLoad, syscall.SIGKILL)
+	dead, _, _ := lastRecorded(t, f)
+	want := left{pipelineRun: "running", run: "running", marked: "1 earlier run and 1 pipeline run", loadTable: true, retry: engine.OutcomeSucceeded}
+
+	runs := 0
+	_, faults := settle(t, f, dead, want, func() (engine.RunResult, *events, error) {
+		runs++
+		return runPastAHeldRow(t, f, dir, dead)
+	})
+	if runs != 2 {
+		t.Errorf("the check made %d later runs, want 2", runs)
+	}
+	said := strings.Join(faults, "\n")
+	for _, fault := range []string{
+		"want 1 earlier run and 1 pipeline run between them",
+		"[[interrupted running]], want interrupted and interrupted",
+		"1 rows of the project are still running",
+	} {
+		if !strings.Contains(said, fault) {
+			t.Errorf("the faults do not say %q:\n%s", fault, said)
+		}
+	}
+}
+
+// runPastAHeldRow runs the project again under the crash run key while
+// another session holds the row of the dead run's pipeline run. It lets go
+// once the run has started, which is after it marked the dead runs: held for
+// longer, the row could stop another test's clean-up that this run waits for.
+func runPastAHeldRow(t *testing.T, f *testdb.Fixture, dir, dead string) (engine.RunResult, *events, error) {
+	t.Helper()
+	ctx := context.Background()
+	other, err := f.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Rollback()
+	if rows, err := other.Query(ctx, "SELECT outcome FROM _scoot.pipeline_runs WITH (UPDLOCK, ROWLOCK, INDEX(1)) WHERE run_id = N'"+dead+"'"); err != nil || len(rows) != 1 {
+		t.Fatalf("hold the row of the dead run's pipeline run: %v, %v", rows, err)
+	}
+	return runWith(t, env(f.Env()), engine.RunRequest{ProjectDir: dir, RunKey: crashKey}, func(ev engine.Event) {
+		if ev.Event == engine.EventRunStarted {
+			other.Rollback()
+		}
 	})
 }
 
