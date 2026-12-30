@@ -49,7 +49,7 @@ SQL Server refuses to alter a column that an index holds, so the message gives t
 
    Leave the index not unique, as the statement does. With a unique index, or with none, the table has another definition: the run replaces it, and the grants made on it are lost.
 
-   An ordinary run of the others has no third statement. It builds the index again itself, and the pipeline's closing line says `added the clustered index on PRODUCT_NUMBER`.
+   An ordinary run of the others has no third statement. Where the pipeline declares a clustered index, the next run builds it again itself, and the pipeline's closing line says `added the clustered index on PRODUCT_NUMBER`. Where it declares none, the message ends `the next run leaves the table a heap, because the pipeline declares no clustered index`.
 
 ## If the database's own default was changed
 

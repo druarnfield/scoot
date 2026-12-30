@@ -33,3 +33,9 @@ Turned down:
 - **A settling time, `settled_for: 15m`, leaves a matching file out of the file set** until it has gone unmodified that long, under every strategy. It is not "no matching file". An `ftp` source whose server gives listing times without a zone fails such a run, since the age cannot be told. *Added 29 December 2026, decided with the owner (#394):* A loaded file still settling holds what a run would replace: its group under group replace, and the whole target under `full` and in a full refresh. Nothing of what is held is read until the file has settled, and `plan` and the run warn (`held_while_settling`). Read without it, the rows it gave would leave the target. A new file still settling holds nothing. Nor is a target that was dropped held, since it has no row to lose.
 - **A near miss is warned of and never read.** *Added 29 December 2026, decided with the owner (#394):* `plan` and the run warn of listed names that fit only when case is ignored (`file_name_case`), and of a pattern with a backslash that files would fit with each backslash read as `/` (`file_pattern_backslash`). A backslash is not refused, since it can be part of a name.
 - **`validate` refuses** a pattern that starts with `/` or holds `..`, two name parts of one name, and two name parts with nothing between them.
+
+## Amendment: no `file_name_case` warning where the wider listing failed
+
+*Added 30 December 2026, decided with the owner (#464).*
+
+To find names that fit only when case is ignored, scoot may list more than the pattern needs: the whole of the folder the pattern's start is in. Where that wider listing fails, for any reason but a lost connection, scoot lists again from the pattern's own start, and `plan` or the run goes on with what that finds. It then gives no `file_name_case` warning, since names that would have been warned of may not be in the narrower listing.

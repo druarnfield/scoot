@@ -55,6 +55,8 @@ Not run for this page: an upgrade while a run is going, the binary, a first run 
    2026-12-30T10:38:27Z INFO - migrated the state schema from version 1 to version 5 in 1.0 s
    ```
 
+   A first run that failed may still have migrated the state schema, even with no such line in its log. `scoot doctor` says whether the schema is current.
+
 6. Check it with `status`, which the new engine answers again once that run has migrated.
 
    ```
@@ -115,7 +117,7 @@ $ docker run --rm --env-file /etc/scoot/prod.env -v /srv/adventure_works:/projec
 - On a development machine the indexes took 8 seconds with 500,000 recorded pipeline runs and 32 seconds with 1,500,000, which puts one minute at about 2,700,000; a slower server takes longer.
 - `SELECT COUNT_BIG(*) FROM _scoot.pipeline_runs` says how large your run record is.
 - Other runs in the same database wait for it for at most one minute and then fail; run them again.
-- If that first run fails or is stopped meanwhile, nothing has changed and the next one starts again.
+- If that first run fails or is stopped while the migration is under way, nothing has changed and the next run starts the migration again. Once the migration is done it stays done, however the run ends.
 
 ## If a run was going after all
 

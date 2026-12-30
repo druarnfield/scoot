@@ -43,13 +43,16 @@ func TestDocsNameTheEncryptedWorkbookWhereTheDatasetWritesIt(t *testing.T) {
 }
 
 // The project file's page says what validate refuses of name and what scoot
-// does with it. 128 is the width of the records' project column.
+// does with it. 128 is the width of the records' project column, in UTF-16
+// code units, and a longer name is refused before anything runs.
 func TestTheProjectFilePageHasTheRuleOfName(t *testing.T) {
 	pageHas(t, "docs/reference/project-file.md", "## The project's name",
 		"`validate` refuses a project file without it",
 		"an empty one",
 		"at most 128 characters",
-		"`state_unwritable`",
+		"as SQL Server counts them",
+		"`validate` refuses a longer name",
+		"`invalid_project`",
 		"`target_not_managed`")
 }
 
