@@ -26,7 +26,7 @@ For the operator: every flag of `scoot status`, its exit codes and its JSON docu
 - `--select` and `--exclude` go with the first two views, where they pick the pipelines shown.
 - **`--runs` does not go with `--run`, `--select`, `--exclude` or `--history`,** nor `--history` with `--run`, `--select` or `--exclude`. Each is a usage error.
 - **`--limit` goes only with `--runs` or `--history`.** Without one of them it is a usage error.
-- A pipeline that has never run shows as `never run`, and in an environment with no state schema a line says that no pipeline has run there.
+- A pipeline that has never run shows as `never run`. Where no state schema was found, a line says that it does not exist and that no pipeline has run in the environment: none has, or this login may not see it.
 - The result goes to stdout.
 - A code in brackets is the code of the error, or of the block or failure of a pipeline: [The codes](codes.md) has what each means and the way out.
 

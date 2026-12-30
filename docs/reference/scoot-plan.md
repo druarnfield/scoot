@@ -21,8 +21,8 @@ For the person who writes a project's files or runs scoot: every flag of `scoot 
 
 The second line of the text says what the plan read:
 
-- `Metadata only: no source rows were read.` when it ran no values statement.
-- `Metadata only, but for the values statement of sales: it was run to its end, and no other source row was read.` when it ran the values statement of the pipeline `sales`. More than one are named together: `the values statements of forecast and sales: each was run to its end`.
+- `Metadata only: no source rows were read.` when it read no values statement to its end. It says so too when a values statement failed, which may have read rows before it did, and when scoot refused one on seeing its columns, with no row read.
+- `Metadata only, but for the values statement of sales: it was run to its end, and no other source row was read.` when it read the values statement of the pipeline `sales` to its last row. More than one are named together: `the values statements of forecast and sales: each was run to its end`.
 - For a plan with a pipeline that reads data files the line goes on `no row of a data file was read into a table, and nothing was written.`
 - For a plan with an SSAS pipeline it ends `A clean plan does not prove the account may read the rows.`
 
@@ -71,7 +71,7 @@ Each pipeline has:
 | `watermark` | For a merge with a watermark: `column`, `recorded`, `overlap`, `reads_from` and `reason`. `recorded` and `reads_from` are `null` on a first run |
 | `sweep` | Under `--sweep`, an object: `compares`, `true` where the pipeline would compare its rows first, and `no_effect`, which says why where the sweep has no effect on it. Else `null` |
 | `files` | For a pipeline that reads data files: the counts `listed`, `matched`, `hidden`, `settling` and `loaded`, what was `fetched`, and `file_set`, the files a run would read, each with `name`, `reason` and `name_parts`; else `null` |
-| `values_statement_ran` | `true` where this plan ran the pipeline's values statement to its end for its chunk values, whether the pipeline would run or is blocked. `false` for a pipeline with none, one whose chunk values are a list, a skipped pipeline, a source that could not be reached, and a values statement that failed. One that failed may have read rows before it failed, and `block` reports the failure |
+| `values_statement_ran` | `true` where this plan read the pipeline's values statement to its last row, whether the pipeline would run or is blocked, and also where the values it returned cannot be used. `false` for a pipeline with none, one whose chunk values are a list, a skipped pipeline, a source that could not be reached, a values statement that failed, and one that scoot refused on seeing its columns, with no row read. One that failed may have read rows before it failed, and `block` reports the failure |
 
 The plan of one merge, from `scoot plan --select orders --format json`:
 

@@ -97,14 +97,15 @@ products     never run    -                    -         -        -
 
 Run it again as you would a failed run. Under the same run key `customers` is skipped, and the three others run.
 
-- At the start of every `scoot run`, scoot marks as `interrupted` every run of the same project and environment that is still `running` with its lock free.
+- At the start of every `scoot run`, scoot marks as `interrupted` every run of the same project and environment that is still `running` with its lock free. A row that another session holds at that moment is left for a later run.
 - Nothing is judged by elapsed time, and you never clear anything by hand.
 - SIGTERM and SIGINT stop scoot within about 5 seconds: it rolls back, records `interrupted`, starts nothing else, and exits 143 or 130.
 - It has 1.5 seconds of that to record `interrupted`. When the server doesn't answer in that time, scoot warns with `state_unwritable` for each row it couldn't record, and exits. You have nothing to mend: the rows stay `running` in the state schema until a later run of the project and environment marks them, and `scoot status` shows them as `interrupted` meanwhile.
-- If it has not stopped 15 seconds after the signal it logs a warning and exits with the signal's code anyway; a second signal ends it at once. A run ended that way may be left `running` in the state schema, and the next run records it as `interrupted`.
+- A run started straight after a stop can fail with `target_lock_held`, because SQL Server may still be rolling the stopped run back. Run it again: it succeeds once that is done.
+- If it has not stopped 15 seconds after the signal it logs a warning and exits with the signal's code anyway; a second signal ends it at once. A run ended that way may be left `running` in the state schema, and a later run records it as `interrupted`.
 - On Windows Ctrl+C stops a run in the same way, and it exits 130.
 - Exit code 143 is Linux only: Windows has no SIGTERM to send.
-- A process ended from Task Manager has no chance to stop: it leaves its target as it was, and the next run records it as `interrupted`.
+- A process ended from Task Manager has no chance to stop: it leaves its target as it was, and a later run records it as `interrupted`.
 
 ## What a run can leave behind
 
@@ -120,6 +121,6 @@ Run it again as you would a failed run. Under the same run key `customers` is sk
 - A pipeline run that finds its target's lock held fails at once (`target_lock_held`) and the run carries on. Run it again when the other run is done.
 - When a commit's outcome cannot be read back, the pipeline run fails as `outcome_unknown`: check `status` before running it again.
 - After `outcome_unknown`, `succeeded` in `status` means the change landed. Run again under the same run key, which skips that pipeline, or leave it out with `--exclude`: with neither, an `append` pipeline that reads a table or a query loads its rows a second time.
-- If `status` shows it as `running` once that run has ended, the commit did not land: the target and that record change in one transaction. The next run records it as `interrupted` and loads it.
+- If `status` shows it as `running` once that run has ended, the commit did not land: the target and that record change in one transaction. A later run records it as `interrupted`, and the pipeline's next run loads it.
 - If a pipeline fails on the same data file every time, [get past a broken or changed data file](get-past-a-broken-or-changed-data-file.md).
 - If the pipeline has failed since some earlier day and you don't know why, [find out why it began to fail](find-out-why-a-pipeline-began-to-fail.md).

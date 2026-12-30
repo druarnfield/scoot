@@ -55,7 +55,7 @@ Under `append` a changed file stops the pipeline, because the rows of its old by
 What it says next goes by the rows scoot recorded when the file was loaded:
 
 - **With rows recorded,** it says they are in the target, and gives two ways out: put back the bytes that were loaded, or run with `--full-refresh`. `scoot files` has two more, below.
-- **With none recorded,** the target may hold rows of the file or none: a broken file you accepted gave none, and one you accepted for [a target whose list is missing](#a-target-whose-list-is-missing) gave rows that scoot didn't count. The message puts `scoot files forget` first, for when the target holds no rows of the file: the next run then loads it as new. Otherwise the two ways out above are yours too.
+- **With none recorded,** the target may hold rows of the file or none: a broken file you accepted gave none, and one you accepted for [a target whose list is missing](#a-target-whose-list-is-missing) gave rows that scoot didn't count. The message puts `scoot files forget` first, for when the target holds no rows of the file: a run then loads it as new, once no other changed file stops the pipeline. Otherwise the two ways out above are yours too.
 
 One file with none recorded is safe to forget: one that scoot loaded itself when it held no rows, since those bytes gave the target nothing. `scoot files list` shows it with `0` under `ROWS` and `run` with the run's id under `BY`, where an accepted file says `accepted by`.
 

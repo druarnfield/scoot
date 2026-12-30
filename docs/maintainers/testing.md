@@ -192,6 +192,8 @@ At each point, for full, append, group replace and merge, a test:
 
 Each then runs again under the same run key and checks what it marked interrupted, the state rows, the load table, that no row was loaded twice, and that the target and a merge's watermark are both old or both new. An error returned at `after_commit` stands for a `COMMIT` that landed and still answered with an error: scoot reads the pipeline run's row again and believes it.
 
+The signal tests allow for two things a busy server does: a stopped process that says it could not record a row in time, in at most 2 of the 20 `SIGTERM` subtests, and a second later run to mark what the first passed over, in at most 3 of the subtests that leave rows to mark. How often each was used is on the summary page of the Actions job `Tests and image build`, pass or fail. The log of a passing run does not have it.
+
 ## The preemption signal
 
 Go stops a goroutine that has run too long by sending its thread `SIGURG`. Scoot once ran with that turned off, because the `mssql` extension lost connections to the signal (ADR 0009). It runs with it on now, and so does the suite. `TestEveryPathToADatabaseTakesThePreemptionSignal` (`internal/testdb`, Linux only) is the probe that allowed the change: it sends `SIGURG` to every thread of the process every 50 ms while an Oracle read, a SQL Server read, the control transaction and a bulk load each run 10 times, and every run must pass. If a new driver or a C library that waits on a socket fails it, read ADR 0009 before anything else.
