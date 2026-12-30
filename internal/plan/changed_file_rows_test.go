@@ -67,7 +67,7 @@ func TestAChangedFileWithRowsRecordedIsToldTheyAreInTheTarget(t *testing.T) {
 }
 
 func TestSeveralChangedFilesWithNoRowsRecordedAreToldOfEach(t *testing.T) {
-	const want = "2 loaded files changed on the source share since scoot loaded dw.stg.orders: in/day-1.csv, in/day-2.csv; scoot recorded no rows from them, so nothing is loaded: for each that dw.stg.orders holds no rows of, run `scoot files forget orders --file NAME` and the next run loads it as new; for any other put back the bytes that were loaded, or run with --full-refresh to load dw.stg.orders again from the files that match now"
+	const want = "2 loaded files changed on the source share since scoot loaded dw.stg.orders: in/day-1.csv, in/day-2.csv; scoot recorded no rows from them, so nothing is loaded: for each that dw.stg.orders holds no rows of, run `scoot files forget orders --file NAME` and a run loads it as new once no changed file blocks; for any other put back the bytes that were loaded, or run with --full-refresh to load dw.stg.orders again from the files that match now"
 	in := changedFiles(map[string]plan.LoadedFile{"in/day-1.csv": {Accepted: true}, "in/day-2.csv": {}})
 	if got := changedFileBlock(t, in); got != want {
 		t.Errorf("the block is\n  %s\nwant\n  %s", got, want)

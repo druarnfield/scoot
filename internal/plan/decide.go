@@ -54,7 +54,7 @@ type Source struct {
 	// ValuesStatementRan says the pipeline's values statement was run to its
 	// end while the source was read: its rows are the source rows a plan
 	// reads. False for chunk values that are listed, and for a statement
-	// that failed or was never sent.
+	// that failed, was refused at its columns or was never sent.
 	ValuesStatementRan bool
 	// NoRow says the query is an MDX statement with no row, in any of its
 	// chunks. The server names the columns of an axis only when it has a
@@ -795,12 +795,13 @@ func (in Input) changedFiles(changed []string) Decision {
 		return blocked(engine.BlockChangedFile, "%s: %s; %s in the target and an append pipeline cannot take them back, so nothing is loaded: %s",
 			head, shown(some), its, back)
 	case len(some) == 0:
-		from, otherwise := "it", "otherwise"
+		from, then, otherwise := "it", "the next run loads it as new", "otherwise"
 		if len(none) > 1 {
-			from, otherwise = "them", "for any other"
+			// One forgotten is loaded only once the others are settled too.
+			from, then, otherwise = "them", "a run loads it as new once no changed file blocks", "for any other"
 		}
-		return blocked(engine.BlockChangedFile, "%s: %s; scoot recorded no rows from %s, so nothing is loaded: %s and the next run loads it as new; %s %s",
-			head, shown(none), from, forget, otherwise, back)
+		return blocked(engine.BlockChangedFile, "%s: %s; scoot recorded no rows from %s, so nothing is loaded: %s and %s; %s %s",
+			head, shown(none), from, forget, then, otherwise, back)
 	}
 	other, them := "the other", "it"
 	if len(some) > 1 {
@@ -1503,6 +1504,11 @@ func collationChanged(in Input, switches bool) Decision {
 	case indexed:
 		first = definition.DropClusteredIndex(t.Table, *index) + "; then "
 		last = "; the next run builds the clustered index again as the pipeline declares it"
+		if len(in.ClusteredIndex) == 0 {
+			// The index was made by hand, or is declared no more: no run
+			// makes it again.
+			last = "; the next run leaves the table a heap, because the pipeline declares no clustered index"
+		}
 	}
 	return blocked(engine.BlockCollationChanged,
 		"%s: %s there, and the extract is loaded with the default collation of the database, %s, and %s; give the table that collation again: run %s%s%s",
