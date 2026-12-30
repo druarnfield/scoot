@@ -310,8 +310,12 @@ func (f *Facts) readTarget(ctx context.Context, metadata mssql.Executor, target 
 // readSource opens the pipeline's source query for its columns; a failure is
 // a fact. With no row to read, the query is closed at once.
 func (f *Facts) readSource(ctx context.Context, s Subject) {
+	// The source query is opened here, so what is told of its values
+	// statement is told before Open returns, whatever it returns.
+	progress := s.Progress
+	progress.ValuesStatementRan = func() { f.Input.Source.ValuesStatementRan = true }
 	query, err := s.Connection.Open(ctx, queryOf(s.Pipeline), extract.Options{
-		TimeLimit: s.Pipeline.OwnTimeLimit(), Once: s.ColumnsOnly, Progress: s.Progress,
+		TimeLimit: s.Pipeline.OwnTimeLimit(), Once: s.ColumnsOnly, Progress: progress,
 	})
 	var invalid *extract.InvalidChunkValuesError
 	var unwrappable *extract.UnwrappableQueryError

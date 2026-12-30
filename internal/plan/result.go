@@ -61,6 +61,8 @@ func Entry(in Input, d Decision) engine.PipelinePlan {
 		CreatesSchema:     d.CreatesSchema,
 		DefinitionChanges: []engine.DefinitionChange{},
 		Warnings:          []engine.Warning{},
+		// What was read is a fact of the plan, whatever was decided from it.
+		ValuesStatementRan: in.Source.ValuesStatementRan,
 	}
 	if entry.GroupBy == nil {
 		entry.GroupBy = []string{}

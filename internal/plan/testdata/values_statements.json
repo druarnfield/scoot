@@ -1,0 +1,191 @@
+{
+  "project": "finance_dw",
+  "environment": "prod",
+  "full_refresh": false,
+  "reread": false,
+  "reread_from": null,
+  "sweep": false,
+  "run_key": null,
+  "state_schema_exists": true,
+  "summary": {
+    "selected": 5,
+    "would_run": 4,
+    "blocked": 1,
+    "skipped": 0,
+    "warnings": 0
+  },
+  "pipelines": [
+    {
+      "pipeline": "budget",
+      "source": "cube",
+      "source_type": "ssas",
+      "target": "dw.stg.budget",
+      "strategy": "full",
+      "group_by": [],
+      "key": [],
+      "clustered_index": null,
+      "outcome": "would_run",
+      "action": "create_table",
+      "first_run": true,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": null,
+      "definition": [
+        {
+          "column": "Month",
+          "type": "bigint",
+          "nullable": true
+        },
+        {
+          "column": "Amount",
+          "type": "decimal(19,4)",
+          "nullable": true
+        }
+      ],
+      "definition_changes": [],
+      "warnings": [],
+      "block": null,
+      "skip": null,
+      "watermark": null,
+      "sweep": null,
+      "files": null,
+      "values_statement_ran": false
+    },
+    {
+      "pipeline": "forecast",
+      "source": "cube",
+      "source_type": "ssas",
+      "target": "dw.stg.forecast",
+      "strategy": "full",
+      "group_by": [],
+      "key": [],
+      "clustered_index": null,
+      "outcome": "would_run",
+      "action": "create_table",
+      "first_run": true,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": null,
+      "definition": [
+        {
+          "column": "Month",
+          "type": "bigint",
+          "nullable": true
+        },
+        {
+          "column": "Amount",
+          "type": "decimal(19,4)",
+          "nullable": true
+        }
+      ],
+      "definition_changes": [],
+      "warnings": [],
+      "block": null,
+      "skip": null,
+      "watermark": null,
+      "sweep": null,
+      "files": null,
+      "values_statement_ran": true
+    },
+    {
+      "pipeline": "sales",
+      "source": "cube",
+      "source_type": "ssas",
+      "target": "dw.stg.sales",
+      "strategy": "full",
+      "group_by": [],
+      "key": [],
+      "clustered_index": null,
+      "outcome": "would_run",
+      "action": "create_table",
+      "first_run": true,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": null,
+      "definition": [
+        {
+          "column": "Month",
+          "type": "bigint",
+          "nullable": true
+        },
+        {
+          "column": "Amount",
+          "type": "decimal(19,4)",
+          "nullable": true
+        }
+      ],
+      "definition_changes": [],
+      "warnings": [],
+      "block": null,
+      "skip": null,
+      "watermark": null,
+      "sweep": null,
+      "files": null,
+      "values_statement_ran": true
+    },
+    {
+      "pipeline": "stock",
+      "source": "cube",
+      "source_type": "ssas",
+      "target": "dw.stg.stock",
+      "strategy": "full",
+      "group_by": [],
+      "key": [],
+      "clustered_index": null,
+      "outcome": "blocked",
+      "action": null,
+      "first_run": false,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": null,
+      "definition": null,
+      "definition_changes": [],
+      "warnings": [],
+      "block": {
+        "code": "invalid_chunk_values",
+        "message": "the chunk values of the query file queries/stock.dax could not be taken from its values statement on the source cube: it returned 1 twice, in rows 1 and 3"
+      },
+      "skip": null,
+      "watermark": null,
+      "sweep": null,
+      "files": null,
+      "values_statement_ran": true
+    },
+    {
+      "pipeline": "totals",
+      "source": "cube",
+      "source_type": "ssas",
+      "target": "dw.stg.totals",
+      "strategy": "full",
+      "group_by": [],
+      "key": [],
+      "clustered_index": null,
+      "outcome": "would_run",
+      "action": "create_table",
+      "first_run": true,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": null,
+      "definition": [
+        {
+          "column": "Month",
+          "type": "bigint",
+          "nullable": true
+        },
+        {
+          "column": "Amount",
+          "type": "decimal(19,4)",
+          "nullable": true
+        }
+      ],
+      "definition_changes": [],
+      "warnings": [],
+      "block": null,
+      "skip": null,
+      "watermark": null,
+      "sweep": null,
+      "files": null,
+      "values_statement_ran": false
+    }
+  ]
+}
