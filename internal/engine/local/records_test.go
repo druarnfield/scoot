@@ -12,6 +12,7 @@ import (
 	"github.com/druarnfield/scoot/internal/engine"
 	"github.com/druarnfield/scoot/internal/engine/local"
 	"github.com/druarnfield/scoot/internal/mssql"
+	"github.com/druarnfield/scoot/internal/state"
 	"github.com/druarnfield/scoot/internal/testdb"
 )
 
@@ -312,8 +313,10 @@ func TestARunGoesOnFromTheRecordsOfEveryRelease(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 			defer cancel()
 			r := testdb.RestoreRecords(t, release)
-			u := &upgrade{t: t, ctx: ctx, r: r, eng: local.New(engine.Options{LookupEnv: env(r.Env())}), before: saved(t, r)}
+			sink := &events{}
+			u := &upgrade{t: t, ctx: ctx, r: r, eng: local.New(engine.Options{LookupEnv: env(r.Env()), Sink: sink, MinLevel: engine.LevelInfo}), before: saved(t, r)}
 			u.holdsWhatThisIsAbout()
+			from := stateVersion(t, r)
 
 			// A pipeline that succeeded under the saved key is skipped under
 			// it. This is the first run, the one that migrates.
@@ -322,6 +325,13 @@ func TestARunGoesOnFromTheRecordsOfEveryRelease(t *testing.T) {
 				t.Errorf("payments was skipped for %+v, want the run key", skip)
 			}
 			u.holds("payments", "1:10.50 2:20.00 3:30.25 4:40.00")
+			// Its log says so. A release whose records are at this engine's
+			// version leaves nothing to migrate.
+			migrations := 0
+			if from < state.Version {
+				migrations = 1
+				saysItMigrated(t, sink, skipped.RunID, from, state.Version)
+			}
 
 			// Status shows the saved runs: plain, each other pipeline's
 			// latest; and with --run every one, the dead one interrupted.
@@ -352,6 +362,11 @@ func TestARunGoesOnFromTheRecordsOfEveryRelease(t *testing.T) {
 			// The days the source has let go of are still there, and
 			// 2026-12-02 is replaced: the released engine loaded 5 lamps.
 			u.holds("stock_levels", "2026-11-30:lamp:9 2026-12-01:desk:4 2026-12-01:lamp:7 2026-12-02:lamp:6 2026-12-03:desk:1 2026-12-03:lamp:5")
+
+			// No run after the first says that it migrated.
+			if said := aboutTheStateSchema(sink); len(said) != migrations {
+				t.Errorf("the three runs spoke of the state schema %d times, want %d: %+v", len(said), migrations, said)
+			}
 
 			// Each target's definition history begins at its first success
 			// under this engine.

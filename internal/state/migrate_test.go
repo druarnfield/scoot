@@ -23,7 +23,7 @@ func migrate(t *testing.T, srv *testdb.OwnDatabase) error {
 		t.Fatal(err)
 	}
 	defer tx.Rollback()
-	if err := state.Migrate(ctx, tx, time.Minute); err != nil {
+	if _, err := state.Migrate(ctx, tx, time.Minute); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)

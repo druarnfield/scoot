@@ -284,6 +284,11 @@ func TestUpgradeFromTheLastRelease(t *testing.T) {
 	if after != state.Version {
 		t.Errorf("the state schema is at version %d after the new engine ran, want %d", after, state.Version)
 	}
+	// Its log says so, and no later run's does.
+	migrated := fmt.Sprintf("migrated the state schema from version %d to version %d in ", before, state.Version)
+	if n := strings.Count(log, migrated); (before < state.Version) != (n == 1) {
+		t.Errorf("the log says %q %d times, and the state schema was at version %d before:\n%s", migrated, n, before, log)
+	}
 
 	var plan engine.PlanResult
 	newer.document(&plan, "plan")
@@ -300,7 +305,10 @@ func TestUpgradeFromTheLastRelease(t *testing.T) {
 	u.exec("DELETE FROM shop.products WHERE product_id = 3; INSERT INTO shop.products VALUES (4, N'shelf')",
 		"DELETE FROM shop.orders; INSERT INTO shop.orders VALUES (4, 40.00)",
 		"DELETE FROM shop.stock; INSERT INTO shop.stock VALUES ('2026-12-03', N'desk', 6), ('2026-12-04', N'lamp', 2)")
-	third, _ := newer.run("night-3", "3 succeeded")
+	third, log := newer.run("night-3", "3 succeeded")
+	if strings.Contains(log, "migrated the state schema") {
+		t.Errorf("the run after the one that migrated says that it did too:\n%s", log)
+	}
 	u.holds("after the new engine", "1:lamp 4:shelf", "1:10.50 2:20.00 3:30.25 4:40.00",
 		"2026-12-01:lamp:8 2026-12-02:lamp:5 2026-12-03:desk:6 2026-12-04:lamp:2")
 
