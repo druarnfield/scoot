@@ -430,7 +430,7 @@ The checks scoot already makes before it writes (lengths, NULLs in `nullable: fa
 - **The files of one file set are compared with each other by column name,** order free, from their footers, before any row is read. A column some lack, or whose type differs, fails the pipeline run (`files_differ`), naming the column and two of the files, unless `columns:` lists it as `optional` or gives it a `type:`. Nothing is widened quietly.
 - **The file's REQUIRED mark is ignored.** Two columns of one name fail if the name would be loaded.
 - **Scoot sets its DuckDB's time zone to UTC for the read.**
-- **Files written by pyarrow and pandas** were loaded once, by hand, with the right types and values (#412); no test holds it. **Not established:** files written by Spark.
+- **Files written by pyarrow and pandas** were loaded once, by hand, with the right types and values (#412); no test holds it. **Files written by Spark 4.3.0** are test data and are read in the tests with the right types and values (#434).
 
 ### 10. Excel: the declaration
 
@@ -869,7 +869,7 @@ Two narrower seams, each fixed by an ADR, sit under the engine interface:
 **Carried as not established**
 
 - Nothing was opened in Excel or LibreOffice: what Excel shows for a format is read from the standard.
-- Files written by Spark; a workbook from Google Sheets; drift between Excel's editions; a real encrypted workbook of design size.
+- A workbook from Google Sheets; drift between Excel's editions; a real encrypted workbook of design size.
 - On Windows, through `scoot.exe`: a Parquet file, a strategy other than `append`, an encrypted workbook, any remote source, and a share as a `local` root. The Windows job loads CSV files and a workbook from a `local` root on the machine's own disk into SQL Server 2022 under `append`, and runs the tests that need no database: the readers of the three formats, decryption, and the folder lock.
 - Real AWS S3, an IIS or appliance FTP server, and a private key's text carried through Airflow.
 - What the check for two readings of a name, a first run over a large folder, and a plan after a moved root cost.

@@ -69,4 +69,23 @@ columns:
 - **`plan` reads the footers and no row.** When every listed column has a `type`, it reads no file at all, and then only a run meets a file that lacks a column. Otherwise it reads the footers of every file a run would read, and its header says how many files and bytes it read.
 - **`scoot preview <pipeline>` shows one file's columns and types beside what the pipeline declares:** the newest matching file, or the one `--file` names. [File columns](file-columns.md) are marked as from the file, with what its name gives them. With `--all-files` it compares the footers of every matching file. It needs only the source: no environment is connected to, and nothing is written.
 
+## Files written by Spark
+
+Spark's settings choose how it writes a file, and two files of the same columns may state different types:
+
+| The column in Spark | Written with | Lands as |
+|---|---|---|
+| `TIMESTAMP` | Spark's defaults: INT96 | `datetime2(6)` |
+| `TIMESTAMP` | `spark.sql.parquet.outputTimestampType` set to `TIMESTAMP_MICROS` | `datetimeoffset(6)` |
+| `TIMESTAMP` | the same set to `TIMESTAMP_MILLIS` | `datetimeoffset(3)` |
+| `TIMESTAMP_NTZ` | any of these | `datetime2(6)` |
+| `DECIMAL(p,s)` | the defaults, or `spark.sql.parquet.writeLegacyFormat` set to `true` | `decimal(p,s)` |
+| `INTERVAL ... DAY TO SECOND` | the defaults | `bigint`, a number of microseconds |
+| `INTERVAL ... YEAR TO MONTH` | the defaults | `int`, a number of months |
+
+- **A `TIMESTAMP` holds the UTC time under either type.** An INT96 does not say that it is adjusted to UTC, so the `datetime2(6)` column holds UTC times, whatever the time zone of the Spark session was.
+- **Files written under different settings of the timestamp differ,** and in one run they fail it (`files_differ`). Declare a `type` for the column: under `datetime2(6)` each loads as the UTC time.
+- A column that is NULL in every row lands under its type. One that was never given a type, as `SELECT NULL AS note` makes in Spark, states none and is refused (`refused_type`).
+- An interval in a file that states it as one is refused. Spark states its intervals as plain numbers, so they load.
+
 Tested in part: [what is tested](what-is-tested.md#parquet-files).

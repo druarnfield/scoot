@@ -199,7 +199,7 @@ func TestTheGuidesSayWhatOfFileSourcesIsNotTested(t *testing.T) {
 		"CSV files and a workbook from a `local` root", "under `append`",
 		"Not run through `scoot.exe`: a Parquet file, another strategy over data files, an encrypted workbook, an `sftp`, `ftp` or `s3` source, and a mapped or `\\\\server\\share` root",
 		"Nothing has been opened in Excel",
-		"written by Spark",
+		"written by a Spark other than 4.3.0", "by Spark 4.3.0 are read in CI",
 		"IIS",
 		"network file system",
 	)
@@ -207,6 +207,9 @@ func TestTheGuidesSayWhatOfFileSourcesIsNotTested(t *testing.T) {
 	windows := []string{"Windows is proven by one SQL Server pipeline", "No pipeline that reads data files has been run through",
 		"no data file has been loaded into a target on Windows", "the `windows-amd64` binary reading any file source"}
 	noPageSays(t, windows...)
+	// Files Spark wrote are among the reader's test data (#434).
+	noPageSays(t, "Not tested: a file written by Spark", "**A Parquet file written by Spark.**")
+	holds(t, parquet+", files written by Spark", docSection(t, parquet, "## Files written by Spark"), "INT96", "`datetime2(6)`", "`datetimeoffset(6)`", "(`files_differ`)")
 	for _, doc := range []string{fileSourcesSpec, "docs/maintainers/testing.md"} {
 		says(t, doc, readDoc(t, doc), windows...)
 	}
