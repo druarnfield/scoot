@@ -695,7 +695,7 @@ One migration, which raises the state schema version by one. It adds a table and
 
 - `rows_extracted` stays the extract's rows. **`source_object` is empty** for a file pipeline, which has none. `source_kind` takes `local`, `sftp`, `ftp` or `s3`; the four are fixed once released.
 - A recorded watermark is never written for a file pipeline.
-- **Why a merge read what it read,** which the run record holds for every merge, is `new_files` for one that read the files new or changed since its list was written, or none. One that read every matching file records `first_run`, `full_refresh` or `reread`.
+- **Why a merge read what it read,** which the run record holds for every merge, is `new_files` for one that read the files new or changed since its list was written, or none. One that read every matching file records `first_run`, `full_refresh` or `reread`, or `loaded_files_missing` where none of those applies and there was no list, whether the target has rows or not (added by #463). A list that is there and empty records `new_files`.
 
 ### 24. The engine interface: codes and fields
 
@@ -746,7 +746,7 @@ Reused: `refused_type`, `load_state_damaged`, `source_unreachable`, `source_meta
 | `same_content_loaded` | A new name with content already loaded, or two new files of one run with the same content, under `append` |
 | `changed_file_read_again` | A changed file was read again by a merge without `duplicate_keys: newest` |
 
-Reused: `unknown_string_length`. **Read reason:** `new_files` (section 23). **Doctor warning:** `settled_for_without_mlsd`.
+Reused: `unknown_string_length`. **Read reasons:** `new_files` and `loaded_files_missing` (section 23). **Doctor warning:** `settled_for_without_mlsd`.
 
 **Events**
 
