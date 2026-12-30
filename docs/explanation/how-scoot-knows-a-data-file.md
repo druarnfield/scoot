@@ -18,7 +18,7 @@ No single way of knowing a file was right in every case. [The decision record](.
 - **The name alone** misses a corrected file that comes under the same name.
 - **The name with its size and time** loads a file twice when it is only touched or copied over itself. On a plain FTP listing every file would be, in time: the listing drops the hours and minutes as a file ages.
 - **The content alone** misses a second file that happens to be identical, such as a daily snapshot on a day when nothing changed.
-- **The greatest modified time so far,** which other loaders keep, misses for ever a file that becomes visible late with an older time.
+- **The greatest modified time so far** misses for ever a file that becomes visible late with an older time.
 
 Name and content together get each of these right. A file copied over itself doesn't load twice. A corrected file is noticed. An identical file under a new name is a new file, and scoot loads it, under `append` with a warning that gives both names, because failing there would stop honest daily snapshots.
 
@@ -34,7 +34,7 @@ That rule is also why a value from a file's name matters so much. Scoot must kno
 
 ## A list that is never cut short
 
-The list has no age limit and no size limit, and the retention period of the run record doesn't touch it. Every other loader that was found to keep such a list bounds it, at 14 days, 64 days or 10,000 files, and past the bound a file is missed or loaded twice. The cost of no bound is small: a file a day for ten years is about 3,650 rows.
+The list has no age limit and no size limit, and the retention period of the run record doesn't touch it. Every other loader that was found to keep such a list bounds it, at 14 days, 64 days or 10,000 files, and past the bound a file is missed or loaded twice: [the decision record](../adr/0021-a-data-file-is-known-by-its-name-and-its-content.md) has what was found. The cost of no bound is small: a file a day for ten years is about 3,650 rows.
 
 A list with no end has one awkward consequence. A file that can't be read would stop its pipeline until someone moved it. So an operator can change the list by hand: `scoot files accept` records a file as loaded without loading it, which makes it an **accepted file**, and `scoot files forget` takes one off the list so that the next run reads it as new.
 

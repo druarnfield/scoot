@@ -16,6 +16,7 @@ Agents: read `docs/agents/airflow.md` first.
 | `project/` | A small scoot project: one `full` pipeline from each source's own catalogue into `scoot_dev.landing` on the target |
 | `dags/adventure_works.py` | The DAG file of `docs/how-to/call-scoot-from-airflow.md`: a nightly load, a full refresh and a sweep, each a DAG and each paused |
 | `adventure-works/` | That page's project: a table of Adventure Works from each source into `landing_zone.landing` on the target |
+| `compose.dags.yaml` | An override that gives Airflow another DAGs folder than `dags/`, for a cold read of the page |
 
 Nothing secret is in this directory. Airflow's keys, its admin password and the
 servers' connections live in `~/airflow/` on the dev machine.
@@ -82,6 +83,21 @@ lists. Change the page and these together.
 - **The target's database** is `landing_zone`: create it as
   `./create-target-database.sh` creates `scoot_dev`, with
   `scripts/dev-servers-sql.sh target`.
+
+## Another DAGs folder
+
+A cold read of the page (`docs/maintainers/the-cold-read.md`) gives Airflow a
+folder that does not hold the page's DAG file. `compose.dags.yaml` mounts the
+folder `SCOOT_AIRFLOW_DAGS` names, by its full path, where `compose.yaml`
+mounts `dags/`:
+
+```
+COMPOSE_FILE=compose.yaml:compose.dags.yaml SCOOT_AIRFLOW_DAGS=/a/folder ./up.sh
+```
+
+`./up.sh` by itself puts `dags/` back, and with neither variable set nothing
+here reads the override. `./airflow.sh` and `./down.sh` work as they do
+without it. `make test-cold-read` holds what each service mounts.
 
 ## The Docker socket
 

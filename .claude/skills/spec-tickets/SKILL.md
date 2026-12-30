@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 Break a spec into **tickets**: tracer-bullet vertical slices, each declaring what **blocks** it and what it **owns**. The tickets are built by several agents at once (`docs/agents/parallel-runs.md`), so the breakdown is judged by its **collisions** as much as by its slices.
 
-- A **seam** is a file every new thing of one kind must change: a list of source kinds, `validate`, a generated schema, a contract test, a guide, `compose.yaml`, the spec's migration.
+- A **seam** is a file every new thing of one kind must change: a list of source kinds, `validate`, a generated schema, a contract test, a docs page (under `docs/how-to`, `docs/reference` and so on), `compose.yaml`, the spec's migration.
 - A **collision** is two tickets that can be open at once changing the same seam. Each one costs a merge by hand and a full run, and the merged code is read by nobody who wrote it.
 - A **slot** is a ticket's own place in a seam, made before the ticket starts.
 
@@ -18,7 +18,7 @@ Read the spec file whole, `GLOSSARY.md`, and each ADR the spec names. Read `docs
 
 ## 2. Map the seams
 
-For each kind of thing the spec adds (a source kind, a format, a strategy, a command, an error code, a column of scoot's records, a test container, a guide section), find the commit that added the last one of that kind and list every file it changed (`git log --stat`). Those files are the seams for that kind.
+For each kind of thing the spec adds (a source kind, a format, a strategy, a command, an error code, a column of scoot's records, a test container, a section of a docs page), find the commit that added the last one of that kind and list every file it changed (`git log --stat`). Those files are the seams for that kind.
 
 Done when a table holds every seam, and beside each the things of the spec that will change it.
 
@@ -34,7 +34,7 @@ Done when a table holds every seam, and beside each the things of the spec that 
 
 Walk every frontier the blocking edges allow: each set of tickets that could be open together. For each seam two of them would change, take the first of these that fits:
 
-1. **A slot ticket.** One early ticket makes every slot the spec already decides: each new kind's entry in each list, refused as not yet built; each heading in each guide; every column of the migration; every code in the contract test; every container the spec pins. Later tickets fill their own slot, and put their code and tests in files of their own.
+1. **A slot ticket.** One early ticket makes every slot the spec already decides: each new kind's entry in each list, refused as not yet built; each heading in each docs page; every column of the migration; every code in the contract test; every container the spec pins. Later tickets fill their own slot, and put their code and tests in files of their own.
 2. **A deeper seam.** A prefactor ticket turns the list into one where each case comes from a file of its own.
 3. **A collision edge.** One ticket blocks the other, and the edge is marked as a collision, apart from a dependency.
 
@@ -56,7 +56,7 @@ Present the seam table, then the tickets as a numbered list. For each:
 - **Stage**
 - **Blocked by**, each edge marked dependency or collision
 - **What it delivers**
-- **Owns**: its packages and guide sections, and the slots it fills
+- **Owns**: its packages and its docs pages, or sections of them, and the slots it fills
 - **Owner's calls**, each with your recommendation
 
 Ask whether the granularity is right, whether each edge truly gates, and for an answer to each call. Iterate until the owner approves.
@@ -76,14 +76,15 @@ The end-to-end behaviour this ticket makes work, from the user's side.
 
 ## Owns
 
-The packages and guide sections that are this ticket's, and the slots it fills. Everything else is another ticket's.
+The packages and the docs pages (under `docs/how-to`, `docs/reference` and so on), or sections of them, that are this ticket's, and the slots it fills. Everything else is another ticket's.
 
 ## Acceptance criteria
 
 - [ ] ...
 - [ ] The reference pages gain the lines for every key or command this ticket adds
+- [ ] For a ticket that changes what scoot does: it names the docs pages it changes
 - [ ] For a ticket that writes to a target: its stage points are in the crash suite, with a process killed at each
-- [ ] For a ticket that adds a kind of source or file: the guide's "what is tested" says what was run against the real thing and what against a stand-in
+- [ ] For a ticket that adds a kind of source or file: `docs/reference/what-is-tested.md` says what was run against the real thing and what against a stand-in
 
 ## Decided by the owner
 

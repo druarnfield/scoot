@@ -1,0 +1,19 @@
+# Gives Airflow another DAGs folder than ./dags: the folder SCOOT_AIRFLOW_DAGS
+# names, read-only as ./dags is. A cold read of the Airflow page starts Airflow
+# this way, with the reader's own folder (docs/maintainers/the-cold-read.md).
+# It is read only when COMPOSE_FILE names it after compose.yaml:
+#
+#   COMPOSE_FILE=compose.yaml:compose.dags.yaml SCOOT_AIRFLOW_DAGS=/a/folder ./up.sh
+#
+# ./up.sh by itself puts ./dags back. A mount here takes the place of the one
+# in compose.yaml at the same path in the container; the others stay.
+
+x-dags: &dags
+  volumes:
+    - ${SCOOT_AIRFLOW_DAGS:?the folder Airflow reads its DAGs from, as a full path}:/opt/airflow/dags:ro
+
+services:
+  init: *dags
+  apiserver: *dags
+  dag-processor: *dags
+  scheduler: *dags

@@ -2,7 +2,7 @@
 
 For the person who writes a pipeline over CSV files, Parquet files or workbooks: why you declare what looks obvious, and what scoot does where a file leaves a question open.
 
-A data file says less than it seems to. A CSV file has a header and text. A workbook is laid out for a person to read. Even a Parquet file, which states its types, says nothing of the file that arrives tomorrow. Most loaders fill the gap with a guess: they sample some rows, pick types, and load. Scoot makes you say it instead, and where a file can be read in two ways it fails and names both.
+A data file says less than it seems to. A CSV file has a header and text. A workbook is laid out for a person to read. Even a Parquet file, which states its types, says nothing of the file that arrives tomorrow. A guess fills the gap without asking: it samples some rows, picks types, and loads. Scoot makes you say it instead, and where a file can be read in two ways it fails and names both.
 
 The reason is what a wrong guess costs. A guess that is wrong doesn't fail. It loads, under the wrong type or the wrong month, and you find out from a report weeks later. A refusal costs you a line of YAML today.
 
@@ -55,7 +55,7 @@ The guessing starts between files. Before any row is read, scoot compares the fi
 
 ## What you get for it
 
-You write more YAML than with a loader that guesses: every column of a CSV file with its type, the marks of a number, the rows of a sheet. In return, a pipeline that loaded yesterday loads the same way today, on any machine, and a file that has changed its shape stops the run with the file, the record and the value named.
+You write more YAML than a guess would ask of you: every column of a CSV file with its type, the marks of a number, the rows of a sheet. In return, a pipeline that loaded yesterday loads the same way today, on any machine, and a file that has changed its shape stops the run with the file, the record and the value named.
 
 If you want to see how scoot reads a file before anything is loaded, `scoot preview` shows it, for one file, with what became of each row.
 
