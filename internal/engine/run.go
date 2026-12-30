@@ -232,7 +232,9 @@ const (
 	// UTF-8.
 	BlockInvalidFileName PipelineErrorCode = "invalid_file_name"
 	// BlockChangedFile is a loaded file whose bytes changed, under append:
-	// the rows it gave are in the target and cannot be taken back.
+	// the rows recorded of it are in the target and cannot be taken back, and
+	// one with none recorded may have none there, so that forgetting it is a
+	// way out.
 	BlockChangedFile PipelineErrorCode = "changed_file"
 	// BlockLoadedFilesMissing is a target with rows and no list of loaded
 	// files, under append.

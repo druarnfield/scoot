@@ -73,10 +73,14 @@ func TestTheAcceptOfAMissingListIsShownAsADryRunFirst(t *testing.T) {
 	}
 }
 
-// The changed_file message offers a full refresh, which an accepted file that
-// comes again does not need: the page says so where it says to forget (3B).
+// The changed_file message gives an accepted file that comes again the
+// command to forget it (#500): the page says so where it says to forget, and
+// no longer that the message offers more than is needed (3B).
 func TestTheBrokenFilePageSaysWhatTheMessageOffersForAnAcceptedFile(t *testing.T) {
-	pageHas(t, brokenFilePage, "## A broken file", "The message offers `--full-refresh`", "forget it")
+	pageHas(t, brokenFilePage, "## A broken file", "scoot recorded no rows from it", "gives the command to forget it")
+	pageLacks(t, brokenFilePage, "The message offers `--full-refresh`")
+	pageLacks(t, brokenFilePage, "It gives two ways out")
+	pageHas(t, brokenFilePage, "## A changed file", "With rows recorded", "With none recorded", "`scoot files forget` first", "leaves the pipeline stopped by the others")
 }
 
 // The version mismatch stands with the rule it breaks, and the short name is
