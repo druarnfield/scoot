@@ -83,7 +83,9 @@ func TestTheIndexListsEveryPage(t *testing.T) {
 			t.Errorf("%s links %s %d times, and not once", docsIndex, page, n)
 		}
 	}
-	if strings.Contains(index, "\n## The guides\n") {
+	// The whole index, and not only its lists by mode: a list of guides
+	// above them would be one too.
+	if strings.Contains(readDoc(t, docsIndex), "\n## The guides\n") {
 		t.Errorf("%s still has the heading \"The guides\"", docsIndex)
 	}
 }

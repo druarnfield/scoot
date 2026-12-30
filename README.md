@@ -6,11 +6,11 @@ Scoot loads data into SQL Server. It reads from Oracle, SQL Server and SSAS, and
 
 The name is the idea: a small runabout for a job that usually gets a lorry.
 
-New here? [Load your first CSV file](docs/tutorials/load-your-first-csv-file.md) takes you from an empty folder to rows in a table, and needs nothing but Docker. Scoot uses a few words in a fixed sense, and the [glossary](GLOSSARY.md) has each of them.
+New here? [Load your first CSV file](docs/tutorials/load-your-first-csv-file.md) takes you from an empty folder to rows in a table, and needs Docker, Git and a bash or zsh terminal. Scoot uses a few words in a fixed sense, and the [glossary](GLOSSARY.md) has each of them.
 
 ## A project
 
-A project is a folder of YAML files, and scoot reads nothing else:
+A project is a folder of YAML files, with the `.sql` files they refer to:
 
 ```
 scoot_project.yaml         the project: name, engine version, environments
@@ -34,21 +34,21 @@ tags: [nightly]
 
 That is the whole file. The connection is in the source's own file, and the SQL Server you load is an environment of the project, such as dev or prod, so one project loads either. The rows a pipeline reads in one run are its extract, and scoot checks them against the target before it writes any.
 
-Two more words come up early. A full refresh discards a target's rows and loads them again from the source. A run key is a label you give a run, so that a scheduler can try a failed run again and load nothing twice.
+Two more words come up early. A full refresh discards a target's rows and loads them again from the source. A run key is a label you give a run, so that a scheduler can try a failed run again and skip what already succeeded.
 
 ## The commands
 
 | Command | Does |
 |---|---|
 | [`scoot validate`](docs/reference/scoot-validate.md) | Checks the project's files without connecting to anything |
-| [`scoot plan`](docs/reference/scoot-plan.md) | Shows what a run would do to each target, reading metadata only |
+| [`scoot plan`](docs/reference/scoot-plan.md) | Shows what a run would do to each target, and reads no source row |
 | [`scoot run`](docs/reference/scoot-run.md) | Runs the selected pipelines, one at a time, against one environment |
 | [`scoot status`](docs/reference/scoot-status.md) | Shows how each pipeline's last run ended |
 | [`scoot preview`](docs/reference/scoot-preview.md) | Shows what a pipeline would read from one data file, and what became of each row, without loading it |
 | [`scoot suggest`](docs/reference/scoot-suggest.md) | Drafts a pipeline file from a workbook, for a person to check |
 | [`scoot files`](docs/reference/scoot-files.md) | Lists the data files recorded as loaded, forgets one, or accepts one without loading it |
 | [`scoot doctor`](docs/reference/scoot-doctor.md) | Checks that this machine or container can run the project |
-| `scoot --version` | Prints the engine and DuckDB versions |
+| [`scoot --version`](docs/reference/releases.md) | Prints the engine and DuckDB versions |
 
 Each command's page has its flags, its exit codes and the document it prints.
 
@@ -65,7 +65,7 @@ Each command's page has its flags, its exit codes and the document it prints.
 | Look up a key, a flag or a code | [The reference pages](docs/README.md#reference), and [the codes](docs/reference/codes.md) for a code from a log |
 | Know why a load is safe to run again | [How a run works](docs/explanation/how-a-run-works.md) |
 | Know what is tested | [What is tested](docs/reference/what-is-tested.md) and [what you may rely on](docs/reference/what-you-may-rely-on.md) |
-| Change scoot | [The step 1 spec](docs/specs/step-1-engine-cli.md), the [decision records](docs/adr/), and how to [test](docs/maintainers/testing.md), [benchmark](docs/maintainers/benchmarks.md), [change scoot's records](docs/maintainers/changing-the-records.md), [index the run record](docs/maintainers/run-record-indexes.md), [measure a merge](docs/maintainers/merge-on-a-large-target.md), [measure an Oracle fetch](docs/maintainers/oracle-rows-a-fetch.md), [load the docs' dataset](docs/maintainers/the-dataset.md) and [release](docs/maintainers/releasing.md), which also says how [the changed drivers](docs/maintainers/releasing.md#the-changed-drivers) are held |
+| Change scoot | [The step 1 spec](docs/specs/step-1-engine-cli.md), the [decision records](docs/adr/), and how to [test](docs/maintainers/testing.md), [benchmark](docs/maintainers/benchmarks.md), [change scoot's records](docs/maintainers/changing-the-records.md), [index the run record](docs/maintainers/run-record-indexes.md), [measure a merge](docs/maintainers/merge-on-a-large-target.md), [measure an Oracle fetch](docs/maintainers/oracle-rows-a-fetch.md), [load the docs' dataset](docs/maintainers/the-dataset.md), [have the docs read cold](docs/maintainers/the-cold-read.md) and [release](docs/maintainers/releasing.md), which also says how [the changed drivers](docs/maintainers/releasing.md#the-changed-drivers) are held |
 
 ## Licence
 

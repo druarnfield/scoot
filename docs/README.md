@@ -11,7 +11,7 @@ Scoot's own words, such as pipeline, target and strategy, are in the [glossary](
 
 ## What are you trying to do?
 
-New here? [Load your first CSV file](tutorials/load-your-first-csv-file.md) takes you from an empty folder to 500 sales orders in a table, and needs nothing but Docker.
+New here? [Load your first CSV file](tutorials/load-your-first-csv-file.md) takes you from an empty folder to 500 sales orders in a table, and needs Docker, Git and a bash or zsh terminal.
 
 ### Set scoot up
 
@@ -73,7 +73,7 @@ One goal a page, for a reader with real servers. Each opens with what you'll nee
 - [Find and load the rows a merge missed](how-to/find-and-load-the-rows-a-merge-missed.md): a wider overlap for one run, a sweep that finds and loads them, and a reread of every row or from a value.
 - [Find out why a pipeline began to fail](how-to/find-out-why-a-pipeline-began-to-fail.md): where `scoot status --history` says to look first.
 - [Get past a broken or changed data file](how-to/get-past-a-broken-or-changed-data-file.md): the `scoot files` commands for a broken file, a changed file, a file to load again and a target whose list is missing.
-- [Install scoot](how-to/install-scoot.md): the image, the binary, and a server that cannot reach the registry.
+- [Install scoot](how-to/install-scoot.md): the image, the binary, a server that cannot reach the registry, and a short name that gives the image the other pages' commands.
 - [Load a folder of CSV files, each once](how-to/load-a-folder-of-csv-files-each-once.md): an `append` pipeline over a folder that gains a file a day.
 - [Load a workbook](how-to/load-a-workbook.md): a draft from `scoot suggest`, a check with `scoot preview`, then a run.
 - [Load an encrypted workbook](how-to/load-an-encrypted-workbook.md): the key that gives scoot the password, and how to draft, preview and run with it.

@@ -16,7 +16,7 @@ A **late row** appears at the source with a value below the watermark. The usual
 
 An **overlap** is the cheap answer. Each extract starts that far below the watermark, so the next run finds the row. The rows in the overlap that the target already holds are read again, which loads nothing twice, because a merge replaces a row by its key. So the price of a long overlap is only the rows read again, and it is worth giving one longer than the longest transaction that writes to the source, with room to spare.
 
-An overlap is still a bet, with better odds. A row later than the overlap is lost as before. Scoot helps you set it: each run's closing line says how late its rows were, and a run warns when the furthest was over three quarters of the overlap, since others may have been later still.
+An overlap is still a bet, with better odds. A row later than the overlap is lost as before. Scoot helps you set it: the pipeline's closing line of each run says how late its rows were, and a run warns when the furthest was over three quarters of the overlap, since others may have been later still.
 
 A **sweep** is the answer that doesn't bet. A run with `--sweep` compares the key and the watermark column of every source row with the target, and reads again what is missing or different, however old. It costs a read of two or three columns of every row, so it suits a schedule such as weekly, and once after an outage at the source. [Choosing a strategy](choosing-a-strategy.md#when-a-sweep-is-worth-it-and-which-index-serves-it) has what it took on measured targets.
 
@@ -24,7 +24,7 @@ A **sweep** is the answer that doesn't bet. A run with `--sweep` compares the ke
 
 If a row changes at the source and its watermark column stays as it was, scoot never sees the change. No overlap catches it, and a sweep doesn't either: a sweep compares only the key and the watermark column, so two rows that agree in both are taken for the same row, whatever their other columns hold.
 
-This one is for the source to put right. Name a column that rises whenever a row changes, and have the source move it on every change. Where the source doesn't, only a reread loads the change, because a reread compares nothing and replaces every row it reads.
+This one is for the source to put right. Name a column that rises whenever a row changes, and have the source move it on every change. Where the source doesn't, only a reread or a full refresh loads the change: a reread compares nothing and replaces every row it reads, and a full refresh discards the target's rows and loads them all again.
 
 ## With a `rowversion`, any row that commits late
 
@@ -36,7 +36,7 @@ A `rowversion` takes no overlap, so the cheap answer isn't there. A sweep finds 
 
 Scoot protects a date from this mistake: a row dated more than a day ahead is never the watermark, so one date typed as 2062 hides nothing. It can't do the same for a number, because a number far too large can't be told from a good one.
 
-So a single row numbered 999999999 becomes the watermark, and hides every later row below it. The closing line of a run and `scoot plan` both show the watermark's value, which is where you would notice. The repair is at the source first, and then [a reread](../reference/reread.md).
+So a single row numbered 999999999 becomes the watermark, and hides every later row below it. The pipeline's closing line of a run and `scoot plan` both show the watermark's value, which is where you would notice. The repair is at the source first, and then [a reread](../reference/reread.md).
 
 ## Why scoot doesn't close these gaps itself
 

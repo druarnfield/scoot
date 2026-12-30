@@ -10,12 +10,12 @@ The reason is what a wrong guess costs. A guess that is wrong doesn't fail. It l
 
 This isn't caution for its own sake. Each rule below answers something that was seen to go wrong, without a word, when the reading was left to a guess. [The decision record](../adr/0025-csv-is-read-as-text-and-parquets-types-are-the-files.md) has the cases.
 
-- A reader that sniffed a CSV file's types and layout read a file with bad rows as one text column.
+- A format reader that sniffed a CSV file's types and layout read a file with bad rows as one text column.
 - A sniffed type was right for the rows sampled and wrong further down.
 - Columns matched by position loaded a reordered file under the wrong names.
 - Several Parquet files in one read took the first file's columns: `12345678.1234` became `12345678.12`, and an extra column vanished.
 
-So scoot sniffs nothing. For every format the columns you list are the whole table, and each file is matched to the list by its header's names, never by position.
+So scoot sniffs nothing. For every format the columns you list are the whole table, and each file is matched to the list by its header's names, and by position only where you declare that it has no header.
 
 ## A number is written many ways
 
@@ -27,9 +27,9 @@ A pipeline run converts every column of every file before it fails, so one run t
 
 ## A workbook is laid out for a person
 
-A sheet has a title above the table, a total below it and a note beside it. A person tells them apart at a glance. A program that tried would be guessing which rows are data, so scoot takes nothing for a row of data unasked: you say where the header is, which column every row of data has, and which rows to drop.
+A sheet has a title above the sheet table, a total below it and a note beside it. A person tells them apart at a glance. A program that tried would be guessing which rows are data, so scoot takes nothing for a row of data unasked: you say which columns the header holds, which column every row of data has, and which rows to drop.
 
-There is one place where scoot does guess, and it is kept apart on purpose. `scoot suggest` reads a workbook and drafts a pipeline file for it. The draft is a guess, it is the only one scoot makes, and a run never uses it: a run reads what the pipeline file declares. On the generated workbooks scoot is tested with, about half the drafts of a table read it wrongly, which is a fair measure of how far a guess can be trusted. The draft comes with a preview so that you can check it before you keep it.
+There is one place where scoot does guess, and it is kept apart on purpose. `scoot suggest` reads a workbook and drafts a pipeline file for it. The draft is a guess, it is the only one scoot makes, and a run never uses it: a run reads what the pipeline file declares. On the generated workbooks scoot is tested with, about half the drafts of a sheet table read it wrongly, which is a fair measure of how far a guess can be trusted. The draft comes with a preview so that you can check it before you keep it.
 
 ## A number is shown one fixed way
 
