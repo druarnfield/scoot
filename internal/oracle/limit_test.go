@@ -54,7 +54,7 @@ func TestAConnectNobodyCancelsEndsAtItsLimit(t *testing.T) {
 			t.Errorf("a refused login: %v", err)
 		}
 		// It is a server that could not be reached, and nobody's cancel: the
-		// engine tries it again, which it does not for a context that is done.
+		// error is no context's.
 		for _, done := range []error{context.DeadlineExceeded, context.Canceled} {
 			if errors.Is(err, done) {
 				t.Errorf("the error is %v: %v", done, err)
