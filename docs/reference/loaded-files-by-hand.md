@@ -26,7 +26,7 @@ For the operator: what `scoot files list`, `forget` and `accept` show and change
 
 ## What a run does with an accepted file
 
-- **The accepted file is left out as a loaded file is, and a later change to it is noticed.** When its supplier sends it again under the same name it is a changed file, and stops an `append` pipeline with `changed_file`.
+- **The accepted file is left out as a loaded file is, and a later change to it is noticed.** When its supplier sends it again under the same name it is a changed file, and stops an `append` pipeline with `changed_file`. Where it has no rows recorded, the message gives the command to forget it, for the case that the target holds no rows of it.
 - **An acceptance doesn't survive a run that reads every matching file:** any run of a `full` pipeline, and `--full-refresh` or `--reread` of any other. Such a run reads the accepted files too, and one that still can't be read fails it with the target untouched.
 - `plan` and the run warn first with their number (`accepted_files_read`). After a success the files it read are loaded files like any other.
 - **Under `group_replace` an accepted file is read when its group is read again,** with the same warning and the same end. Until another file of its group is new or changed it is left out.

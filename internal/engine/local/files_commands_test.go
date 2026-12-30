@@ -265,6 +265,28 @@ func (s share) accept(t *testing.T, dryRun bool, files ...string) (engine.FilesA
 // it.
 const brokenOrders = ordersHeader + "A-0009,1\n"
 
+// forgetAsPrinted runs the `scoot files forget` command that the block of a
+// changed file with no rows recorded prints, with the file's name for NAME.
+// The plan's block says the same as the run's failure.
+func (s share) forgetAsPrinted(t *testing.T, message, file string) {
+	t.Helper()
+	if !strings.Contains(message, file+"; scoot recorded no rows from it") || strings.Contains(message, "rows are in the target") {
+		t.Errorf("the run failed with %q; want it to say that no rows were recorded from %s, and not that its rows are in the target", message, file)
+	}
+	if said := s.ordersPlan(t).Block; said == nil || said.Message != message {
+		t.Errorf("the plan's block is %+v, and the run failed with %q", said, message)
+	}
+	_, command, found := strings.Cut(message, "run `")
+	command, _, closed := strings.Cut(command, "`")
+	words := strings.Fields(command)
+	if !found || !closed || len(words) != 6 || strings.Join(words[:3], " ") != "scoot files forget" || words[3] != "orders" || words[4] != "--file" || words[5] != "NAME" {
+		t.Fatalf("the run failed with %q; want it to give `scoot files forget orders --file NAME`", message)
+	}
+	if _, err := s.engine().ForgetFiles(within(t), engine.FilesChangeRequest{ProjectDir: s.dir, Pipeline: words[3], Files: []string{file}}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestAnAcceptedFileIsLeftOutAndALaterChangeToItIsNoticed(t *testing.T) {
 	t.Parallel()
 	f := testdb.New(t)
@@ -322,11 +344,12 @@ func TestAnAcceptedFileIsLeftOutAndALaterChangeToItIsNoticed(t *testing.T) {
 
 	// Its supplier sends it again whole: that is a changed file.
 	s.put(t, "in/orders-2.csv", tuesdayOrders)
-	fileRunFailed(t, first(s.run(t)), engine.BlockChangedFile)
-	if _, err := s.forget(t, false, "in/orders-2.csv"); err != nil {
-		t.Fatal(err)
+	// The message gives the command that forgets it, with the pipeline's
+	// name, and does not say that its rows are in the target.
+	s.forgetAsPrinted(t, fileRunFailed(t, first(s.run(t)), engine.BlockChangedFile), "in/orders-2.csv")
+	if p := loaded(t, first(s.run(t))); *p.RowsInserted != 1 {
+		t.Errorf("the run after the forget inserted %d rows, want the 1 of in/orders-2.csv", *p.RowsInserted)
 	}
-	loaded(t, first(s.run(t)))
 	if got, want := s.orderNumbers(t), "A-0001 A-0002 A-0003 A-0004 A-0005 A-0006"; got != want {
 		t.Errorf("the target holds %s, want each row once: %s", got, want)
 	}

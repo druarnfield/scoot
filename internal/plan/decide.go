@@ -754,6 +754,56 @@ func shown(names []string) string {
 	return named
 }
 
+// changedFiles is the block of an append whose loaded files changed. What it
+// says of a file goes by the rows its record has. One with rows has them in
+// the target. One with none, accepted or not, may have none there or rows
+// scoot did not count (GaveRows), which the record cannot tell apart: it is
+// told how to forget the file, for the case that the target holds none.
+func (in Input) changedFiles(changed []string) Decision {
+	var none, some []string
+	for _, name := range changed {
+		if in.Source.Files.List[name].Rows > 0 {
+			some = append(some, name)
+		} else {
+			none = append(none, name)
+		}
+	}
+	t := in.Target.Name
+	count := "1 loaded file"
+	if len(changed) > 1 {
+		count = numtext.Count(len(changed), "loaded file")
+	}
+	head := fmt.Sprintf("%s changed on the source %s since scoot loaded %s", count, in.Source.Name, t)
+	forget := fmt.Sprintf("if %s holds no rows of it, run `scoot files forget %s --file NAME`", t, in.Pipeline)
+	if len(none) > 1 {
+		forget = fmt.Sprintf("for each that %s holds no rows of, run `scoot files forget %s --file NAME`", t, in.Pipeline)
+	}
+	back := fmt.Sprintf("put back the bytes that were loaded, or run with --full-refresh to load %s again from the files that match now", t)
+	switch {
+	case len(none) == 0:
+		its := "its rows are"
+		if len(some) > 1 {
+			its = "their rows are"
+		}
+		return blocked(engine.BlockChangedFile, "%s: %s; %s in the target and an append pipeline cannot take them back, so nothing is loaded: %s",
+			head, shown(some), its, back)
+	case len(some) == 0:
+		from, otherwise := "it", "otherwise"
+		if len(none) > 1 {
+			from, otherwise = "them", "for any other"
+		}
+		return blocked(engine.BlockChangedFile, "%s: %s; scoot recorded no rows from %s, so nothing is loaded: %s and the next run loads it as new; %s %s",
+			head, shown(none), from, forget, otherwise, back)
+	}
+	other, them := "the other", "it"
+	if len(some) > 1 {
+		other, them = "the other "+numtext.Grouped(len(some)), "them"
+	}
+	return blocked(engine.BlockChangedFile,
+		"%s, so nothing is loaded; scoot recorded no rows from %s of them: %s; %s and a run loads it as new once no changed file blocks; the rows of %s are in the target and an append pipeline cannot take them back: %s; for %s, and for any file not forgotten, %s",
+		head, numtext.Grouped(len(none)), shown(none), forget, other, shown(some), them, back)
+}
+
 // files gives the decision made from the target its file set, where the
 // pipeline reads data files, and blocks for what the list of loaded files
 // shows: a loaded file that could not be hashed, a changed file under append
@@ -775,13 +825,7 @@ func (in Input) files(d Decision) Decision {
 		return blocked(engine.FailExtractFailed,
 			"a loaded file of %s whose listing has moved could not be read to see whether it changed: %s", in.Pipeline, files.Unhashed)
 	case len(changed) > 0 && in.Strategy == project.StrategyAppend:
-		count, its := "1 loaded file", "its rows are"
-		if len(changed) > 1 {
-			count, its = numtext.Count(len(changed), "loaded file"), "their rows are"
-		}
-		return blocked(engine.BlockChangedFile,
-			"%s changed on the source %s since scoot loaded %s: %s; %s in the target and an append pipeline cannot take them back, so nothing is loaded: put back the bytes that were loaded, or run with --full-refresh to load %s again from the files that match now",
-			count, in.Source.Name, t.Name, shown(changed), its, t.Name)
+		return in.changedFiles(changed)
 	case len(renamed) > 0:
 		return in.renamedFiles(renamed)
 	case len(changed) > 0 && in.Strategy == project.StrategyMerge:

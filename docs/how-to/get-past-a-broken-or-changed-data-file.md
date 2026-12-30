@@ -39,7 +39,7 @@ accepted sales-orders/sales-orders-2022-06-03.csv (962 bytes)
 
 The run then succeeds, and loads the files that waited behind the broken one.
 
-**The accepted file is left out as a loaded file is, and a later change to it is noticed.** When its supplier sends it again under the same name it is a changed file, and stops an `append` pipeline with `changed_file`. The message offers `--full-refresh`, which is more than an accepted file needs: forget it, and the next run loads it, since it gave the target no rows and none is there twice.
+**The accepted file is left out as a loaded file is, and a later change to it is noticed.** When its supplier sends it again under the same name it is a changed file, and stops an `append` pipeline with `changed_file`. The message says that scoot recorded no rows from it, and gives the command to forget it: run that, and the next run loads the file, since it gave the target no rows and none is there twice.
 
 ```sh
 scoot files forget sales_orders --file sales-orders/sales-orders-2022-06-03.csv
@@ -50,9 +50,14 @@ An acceptance doesn't survive a run that reads every matching file, such as a `-
 
 ## A changed file
 
-Under `append` a changed file stops the pipeline, because the rows of its old bytes are in the target. `plan` shows the pipeline as `BLOCKED`, and the run fails with `changed_file` before it touches the target. The message starts `1 loaded file changed on the source sales_share`, and names the file.
+Under `append` a changed file stops the pipeline, because the rows of its old bytes are in the target and an append can't take them back. `plan` shows the pipeline as `BLOCKED`, and the run fails with `changed_file` before it touches the target. The message starts `1 loaded file changed on the source sales_share`, and names the file.
 
-It gives two ways out: put back the bytes that were loaded, or run with `--full-refresh`. `scoot files` has two more.
+What it says next goes by the rows scoot recorded when the file was loaded:
+
+- **With rows recorded,** it says they are in the target, and gives two ways out: put back the bytes that were loaded, or run with `--full-refresh`. `scoot files` has two more, below.
+- **With none recorded,** scoot can't know whether the target holds rows of the file: a broken file you accepted gave none, and one you accepted for [a target whose list is missing](#a-target-whose-list-is-missing) gave rows that scoot didn't count. The message puts `scoot files forget` first, for when the target holds no rows of the file: the next run then loads it as new. Otherwise the two ways out above are yours too.
+
+When files of both kinds changed, one message names each kind apart. Forgetting the files with no rows recorded leaves the pipeline stopped by the others.
 
 The examples are of the file `sales-orders/sales-orders-2022-05-31.csv`, and you take one way or the other.
 
