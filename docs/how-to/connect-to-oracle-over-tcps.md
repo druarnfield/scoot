@@ -41,7 +41,7 @@ strategy: full
 
 2. Write `host` as the certificate names it: with the file above, that name is what `AW_ORACLE_HOST` holds. The certificate needs an alternative name equal to `host`, and Oracle has no `host_name_in_certificate`.
 
-3. Give scoot the CA, in one of the two ways under [Supply the CA](#supply-the-ca).
+3. Give scoot the CA, in one of the two ways under [Supply the CA](#supply-the-ca). One is enough. With both, a source that names a wallet is checked against the wallet's certificates.
 
 4. Run `scoot doctor` in the project's folder. It connects without a run, and `source_connects` passes:
 
@@ -61,7 +61,9 @@ With `tcps: true` the server's certificate is checked against the CAs scoot trus
 
 **In a file.** A private CA goes in the file `SSL_CERT_FILE` names, as in [Supply a CA bundle](connect-to-a-sql-server-whose-certificate-is-refused.md#supply-a-ca-bundle). The same file then serves every connection scoot makes.
 
-**In a wallet.** Mount a directory that holds an auto-login `cwallet.sso`, **readable by user 65532**, and name it in `wallet`. With the image the mount is one more `-v`, such as `-v /etc/scoot/oracle-wallet:/certs/oracle-wallet:ro`:
+**In a wallet.** Mount a directory that holds an auto-login `cwallet.sso`, **readable by user 65532**, and name it in `wallet`. That is the user the image runs as, and it is neither you nor root: if the refusal ends `permission denied`, `chmod o+rx` the directory and `chmod o+r` the file.
+
+With the image the mount is one more `-v`, such as `-v /etc/scoot/oracle-wallet:/certs/oracle-wallet:ro`:
 
 ```yaml
 # part of a source file
@@ -83,7 +85,7 @@ Each refusal starts `could not connect to the Oracle server at`, and then gives 
 | `x509: certificate is valid for <names>, not <host>`, or `doesn't contain any IP SANs` | **The name must match.** Write `host` as the certificate names it, with a wallet too |
 | `the server closed the connection during the handshake` | Most often `port` is the listener's TCP port. Set the TCPS port |
 | `read: connection reset by peer`, with `tcps` left out | `port` is the TCPS port, and the source does not have `tcps: true` |
-| `i/o timeout`, after a minute | Nothing answers at `port`: the listener has no address there, or a firewall is in the way |
+| `i/o timeout`, after a minute | Nothing answers at `port`: the host does not answer, or a firewall is in the way |
 | `connect: connection refused`, at once | The host answers and nothing listens at `port`: the listener has no address there |
 | `wallet: open ... no such file or directory` | `wallet` must be a directory that holds an auto-login `cwallet.sso` |
 

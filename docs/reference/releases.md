@@ -69,3 +69,16 @@ $env:SCOOT_DEV_HOST = "sql01"   # and every other variable the project refers to
 .\scoot.exe plan
 .\scoot.exe run --select tag:nightly
 ```
+
+## The version and the help
+
+`scoot --version` prints two lines, the engine's version and the version of the DuckDB it carries, and exits 0:
+
+```text
+scoot <version>
+duckdb v<DuckDB's version>
+```
+
+- It takes no argument: anything after it is a usage error, with one `ERROR` line on stderr and exit 2.
+- `scoot --help`, or `-h`, prints the usage of every command with its flags, and exits 0.
+- A command takes neither: `scoot run --help` is a usage error, and exits 2.

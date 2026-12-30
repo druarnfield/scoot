@@ -1,6 +1,6 @@
 # Install scoot
 
-For the operator who puts scoot on a server: how to install the image or the binary, carry the image to a server that can't reach the registry, and check that the server can run your project.
+For the operator who puts scoot on a server: how to install the image or the binary, carry the image to a server that can't reach the registry, check that the server can run your project, and give the image the commands the other pages write.
 
 Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
 
@@ -122,7 +122,7 @@ Tested in part: [what is tested](../reference/what-is-tested.md#the-windows-bina
 
 ## Check that the server can run your project
 
-A project is a folder with a file `scoot_project.yaml`, a folder `sources` and a folder `pipelines`: [the layout of a project](../reference/project-layout.md). Its `engine` key must equal the engine's version exactly, patch included, for the image and for a binary:
+A project is a folder with a file `scoot_project.yaml`, a folder `sources` and a folder `pipelines`: [the layout of a project](../reference/project-layout.md). To start a project, write this file in a new folder: `name` is the name scoot's records keep the project's runs under, and `database` is the database it loads into. Its `engine` key must equal the engine's version exactly, patch included, for the image and for a binary:
 
 ```yaml
 # scoot_project.yaml
@@ -157,13 +157,22 @@ environments:
 
 If `environment_connects` fails and says the server `presented a certificate scoot does not accept`, the message lists the ways out, and [Connect to a SQL Server whose certificate is refused](connect-to-a-sql-server-whose-certificate-is-refused.md) has each.
 
+If `engine` and the engine differ, every command but `validate` and `doctor` stops with exit code 2, and the refusal says where that version's release is. Install that release, or follow [Upgrade scoot](upgrade-scoot.md) to move the project to this one:
+
+```
+$ docker run --rm --env-file /etc/scoot/prod.env -v /srv/adventure_works:/project:ro ghcr.io/druarnfield/scoot:0.3.0 plan
+2026-12-29T10:19:08Z ERROR - engine_version_mismatch: the project is written for engine 0.1.0 and this is engine 0.3.0; they must be equal exactly. Release 0.1.0, as an image and as binaries, is at https://github.com/druarnfield/scoot/releases/tag/v0.1.0
+```
+
 ## Give the image the other pages' commands
 
-The commands of the binary are the image's: `scoot run` where the image takes `run`. The other pages write `scoot run`. To give the image those commands as they are written, make `scoot` a short name for the `docker run` line in your shell:
+The other pages write `scoot run`, as the binary takes it, where the image takes `run`: [calling the image and the binary](../reference/releases.md#calling-the-image-and-the-binary). To give the image those commands as they are written, make `scoot` a short name for the `docker run` line. The line is for bash or zsh:
 
 ```sh
 scoot() { docker run --rm --env-file /etc/scoot/prod.env -v /srv/adventure_works:/project:ro ghcr.io/druarnfield/scoot:0.3.0 "$@"; }
 ```
+
+A run writes nothing into the project, so `:ro` stays for every command.
 
 The image sees only what you mount. A folder that a [`local` source](../reference/local-source.md) reads needs a `-v` of its own, and the source's `root` is the path inside the container: a variable that `root` refers to goes in the env file with the others. Mount it at the path it has on the server, and one path serves both:
 
@@ -171,9 +180,6 @@ The image sees only what you mount. A folder that a [`local` source](../referenc
 scoot() { docker run --rm --env-file /etc/scoot/prod.env -v /srv/adventure_works:/project:ro -v /srv/sales_share:/srv/sales_share:ro ghcr.io/druarnfield/scoot:0.3.0 "$@"; }
 ```
 
-If `engine` and the engine differ, every command but `validate` and `doctor` stops with exit code 2, and the refusal says where that version's release is. Install that release, or follow [Upgrade scoot](upgrade-scoot.md) to move the project to this one:
+Whatever you mount must be readable by user 65532, the user the image runs as. A file or folder that only its owner can read gives `permission denied`: `chmod o+r` the file, and `chmod o+rx` the folder.
 
-```
-$ docker run --rm --env-file /etc/scoot/prod.env -v /srv/adventure_works:/project:ro ghcr.io/druarnfield/scoot:0.3.0 plan
-2026-12-29T10:19:08Z ERROR - engine_version_mismatch: the project is written for engine 0.1.0 and this is engine 0.3.0; they must be equal exactly. Release 0.1.0, as an image and as binaries, is at https://github.com/druarnfield/scoot/releases/tag/v0.1.0
-```
+An env file holds one line for each variable. A variable of several lines, such as the `private_key` of an [SFTP source](../reference/sftp-source.md), is set in your shell instead: add `-e NAME` to the line, and Docker passes the shell's value on.

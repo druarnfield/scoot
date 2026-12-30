@@ -51,7 +51,7 @@ SQL Server refuses to alter a column that an index holds, so the message tells y
    CREATE CLUSTERED INDEX scoot_clustered ON stg.orders ([SALES_ORDER_NUMBER]);
    ```
 
-   An ordinary run of the others builds it again, and its closing line says `added the clustered index on PRODUCT_NUMBER`.
+   An ordinary run of the others builds it again, and the pipeline's closing line says `added the clustered index on PRODUCT_NUMBER`.
 
 ## If the database's own default was changed
 

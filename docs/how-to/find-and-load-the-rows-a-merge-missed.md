@@ -43,7 +43,7 @@ Pick by what you know:
      orders    merge     landing_zone.stg.orders  merge   unchanged   one row for each SALES_ORDER_ID; reads MODIFIED_DATE from 2025-06-06 00:00 on (the watermark 2025-07-06 00:00 less 30 days)
    ```
 
-3. Read the closing line. It counts the rows that were late, and here the one row was 370 hours below the watermark.
+3. Read the pipeline's closing line. It counts the rows that were late, and here the one row was 370 hours below the watermark.
 
    ```
    2026-12-29T10:33:41Z INFO orders succeeded: merged 977 rows into landing_zone.stg.orders: replaced 977 rows, added 0 in 1.2 s; the watermark on MODIFIED_DATE is 2025-07-06 00:00; 1 row arrived below the watermark, the furthest by 370h0m

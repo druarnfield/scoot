@@ -27,6 +27,7 @@ For the person who writes a project's files or runs scoot: every flag of `scoot 
 - **Flags that `run` refuses before anything runs are refused the same way,** with the same code and exit 2: two of `--full-refresh`, `--reread`, `--reread-from` and `--sweep` together, `--reread` over an append pipeline, and `--reread-from` over anything but one merge of a table or a query that declares a watermark.
 - A value of `--reread-from` that a run would fail on blocks the pipeline in the plan (`reread_refused`, exit 1): one the watermark column cannot hold, one past where the run would start without it, or any value where the run would read every row without it, as a first run does.
 - The result goes to stdout. The text form is a header, a table with a row for each pipeline, the details of each pipeline marked `!` or `x`, and a closing line that counts those that would run, are blocked and are skipped, and the warnings.
+- `x` marks a pipeline that is blocked. `!` marks a pipeline with something to review: its first run, a schema to create, a definition change, a warning, a skip, grants that are lost, or a table that is replaced or whose rows are discarded and loaded again. A pipeline with no mark would run with nothing to review.
 - A code in brackets is the code of the error, or of the block or failure of a pipeline: [The codes](codes.md) has what each means and the way out.
 
 ## Exit codes
