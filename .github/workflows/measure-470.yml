@@ -13,53 +13,7 @@ env:
   PACKAGES: ./internal/engine/local ./internal/mssql
 
 jobs:
-  # SQL Server's waits and clock beside Go's, on each SQL Server of the suite:
-  # first with nothing else running, then beside the two packages' tests.
-  clock:
-    name: Clock probe ${{ matrix.runner }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [1, 2, 3]
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-      - name: The runner
-        run: |
-          echo "clock source: $(cat /sys/devices/system/clocksource/clocksource0/current_clocksource) of $(cat /sys/devices/system/clocksource/clocksource0/available_clocksource)"
-          uname -a
-          lscpu | grep -E 'Model name|^CPU\(s\)|Thread|Core|Hypervisor|Flags' | sed -E 's/(Flags:).*/\1 '"$(grep -o -w -E 'constant_tsc|nonstop_tsc|tsc_reliable|invtsc|rdtscp|tsc_known_freq' /proc/cpuinfo | sort -u | tr '\n' ' ')"'/'
-          timedatectl || true
-          chronyc tracking || true
-          docker version --format 'docker {{.Server.Version}}'
-      - name: Probe with nothing else running
-        run: make measure-clock OUT="$RUNNER_TEMP/clock" PHASE=idle
-      - name: Probe beside the two packages' tests
-        run: |
-          out="$RUNNER_TEMP/clock"
-          ( while [ ! -e "$out/over" ]; do make measure-tests COUNT=1 RUN=. PKG="$PACKAGES" || true; done ) > "$out/beside.log" 2>&1 &
-          make measure-clock OUT="$out" PHASE=beside || true
-          touch "$out/over"
-          wait
-          echo "the tests beside it:"
-          grep -E '^(--- FAIL|ok|FAIL|    [a-z_]+_test.go)' "$out/beside.log" || true
-      - name: Keep the readings and the test databases' logs
-        if: always()
-        run: |
-          docker images --digests | grep mssql || true
-          make databases-logs LOGS="$RUNNER_TEMP/clock/databases-logs"
-      - if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: clock-${{ matrix.runner }}
-          path: ${{ runner.temp }}/clock
-          if-no-files-found: ignore
-
-  # The two tests as they are on this branch: 20 times by themselves, then
+  # The two tests as they are on this branch, mended: 20 times by themselves, then
   # with the whole of their packages, plain and under the race detector. No
   # step fails: the counts are the result.
   tests:
@@ -70,28 +24,41 @@ jobs:
       fail-fast: false
       matrix:
         flags: ['', '-race']
-        runner: [1, 2, 3]
+        runner: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - name: The two tests, 20 times
+      # Whether this runner is one where the 2019 server's timer runs fast:
+      # the processor, what the kernel says of its clock, and a short pass of
+      # the probe, whose line "ms_ticks to a second" is the answer.
+      - name: The runner and its SQL Server's timer
         run: |
           mkdir -p "$RUNNER_TEMP/tests"
+          lscpu | grep -E 'Model name|Hypervisor' | sed 's/  */ /g'
+          echo "clock source: $(cat /sys/devices/system/clocksource/clocksource0/current_clocksource)"
+          sudo dmesg | grep -i -E 'tsc|MHz' | head -12 || true
+          echo "cpu MHz before the databases start: $(grep 'cpu MHz' /proc/cpuinfo | awk '{print $4}' | tr '\n' ' ')"
+          make databases
+          echo "cpu MHz after: $(grep 'cpu MHz' /proc/cpuinfo | awk '{print $4}' | tr '\n' ' ')"
+          docker exec scoot-test-mssql2019-1 sh -c "grep 'cpu MHz' /proc/cpuinfo" | awk '{print $4}' | tr '\n' ' ' || true
+          SCOOT_MEASURE_CLOCK_SHORT=1 make measure-clock OUT="$RUNNER_TEMP/tests/clock" PHASE=short 2>&1 | grep -E 'ms_ticks|WAITFOR DELAY 4 s|LockTimeout = 2000' -A1 | cut -c1-400
+      - name: The two tests, 20 times
+        run: |
           make measure-tests FLAGS="-v ${{ matrix.flags }}" COUNT=20 RUN="$TWO" PKG="$PACKAGES" > "$RUNNER_TEMP/tests/alone.log" 2>&1 || true
           grep -E '^(ok|FAIL)|^    [a-z_]+_test.go' "$RUNNER_TEMP/tests/alone.log" || true
-          for t in TestPruningStops TestALockIsWaited; do
+          for t in TestPruningStopsAtItsTimeLimit TestALockIsWaited; do
             echo "ALONE $t: passed $(grep -c -- "^--- PASS: $t" "$RUNNER_TEMP/tests/alone.log"), failed $(grep -c -- "^--- FAIL: $t" "$RUNNER_TEMP/tests/alone.log")"
           done
-      - name: Their whole packages, 5 times
+      - name: Their whole packages, twice
         run: |
-          for i in 1 2 3 4 5; do
+          for i in 1 2; do
             make measure-tests FLAGS="-v ${{ matrix.flags }}" COUNT=1 RUN=. PKG="$PACKAGES" > "$RUNNER_TEMP/tests/whole-$i.log" 2>&1 || true
             grep -E '^(ok|FAIL)|^--- FAIL' "$RUNNER_TEMP/tests/whole-$i.log" || true
             grep -A3 -E '^--- FAIL' "$RUNNER_TEMP/tests/whole-$i.log" | grep -E '^    [a-z_]+_test.go' || true
           done
-          for t in TestPruningStops TestALockIsWaited; do
+          for t in TestPruningStopsAtItsTimeLimit TestALockIsWaited; do
             echo "WHOLE $t: passed $(cat "$RUNNER_TEMP"/tests/whole-*.log | grep -c -- "^--- PASS: $t"), failed $(cat "$RUNNER_TEMP"/tests/whole-*.log | grep -c -- "^--- FAIL: $t")"
           done
       - name: Keep the test databases' logs
