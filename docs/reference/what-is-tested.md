@@ -24,7 +24,7 @@ Of [The number as shown](workbooks.md#the-number-as-shown):
 
 Of [Parquet files](parquet-files.md):
 
-- Not tested: a file written by Spark, and a Parquet file loaded by `scoot.exe`. Files written by DuckDB are read in the tests, on Windows too, and files written by pyarrow and pandas were loaded once, by hand. [What is tested of file sources](#what-is-tested-of-file-sources).
+- Not tested: a Parquet file loaded by `scoot.exe`. Files written by DuckDB and by Spark 4.3.0 are read in the tests, on Windows too, and files written by pyarrow and pandas were loaded once, by hand. [What is tested of file sources](#what-is-tested-of-file-sources).
 
 ## The Windows binary
 
@@ -73,7 +73,7 @@ Not tested:
 - **An FTP server on IIS or in an appliance.** The form of its listing is tested from made-up lines. The container's server has no `MLSD`: that listing, and with it `settled_for` on an `ftp` source, is tested in CI against a server in the tests' own process, and was tried once by hand against pure-ftpd.
 - **Most of Windows.** For every change `scoot.exe` loads CSV files and a workbook from a `local` root on the machine's own disk into SQL Server 2022, under `append`: only new files on a second run, names in subfolders and on paths with a space, and two runs at once, of which one loads. Not run through `scoot.exe`: a Parquet file, another strategy over data files, an encrypted workbook, an `sftp`, `ftp` or `s3` source, and a mapped or `\\server\share` root. The Go tests that need no server run on Windows besides: the readers of CSV files, Parquet files and workbooks, encrypted ones included, the faults of a fetch, and the lock of the fetched copies' folder, a killed process included.
 - **Excel itself. Nothing has been opened in Excel** to compare [the number as shown](workbooks.md#the-number-as-shown) with what Excel shows. Its expected texts are Excel's as the authors of another library recorded them in its tests, or worked out by hand from the rules. The reader of workbooks is compared cell by cell with an independent parser on 41 public workbooks, by hand and not in CI. A workbook from Google Sheets has not been tried.
-- **A Parquet file written by Spark.** Files written by DuckDB are read in CI, and files written by pyarrow and pandas were loaded once, by hand.
+- **A Parquet file written by a Spark other than 4.3.0, or by another writer.** Files written by DuckDB and by Spark 4.3.0 are read in CI, and files written by pyarrow and pandas were loaded once, by hand. Those written by Spark hold every type of [the type table](parquet-files.md) it can write, with timestamps as INT96, microseconds and milliseconds, and decimals in both of its forms; the reader's tests read them on Linux and on Windows, and two are loaded into SQL Server 2019. A timestamp stated by converted type only, as an old Spark writes it, is tested with a made-up footer that holds no row.
 - **The lock of the fetched copies' folder on a network file system,** and a private key's text carried to an `sftp` source through Airflow.
 
 ## Calling scoot from Airflow

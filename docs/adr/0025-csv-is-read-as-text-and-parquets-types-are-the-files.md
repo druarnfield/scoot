@@ -63,3 +63,9 @@ Turned down:
 *Added 28 December 2026. The last consequence of the decision says that nothing was run on a file written by Spark, pandas or pyarrow, or on Windows.*
 
 Files written by pyarrow and by pandas have since been loaded with the right types and values, INT96 timestamps among them: once, by hand, on #412. No test holds it, since the fixtures are written by the tests. The tests of the CSV and Parquet readers run on Windows in every full run. CSV files and a workbook are loaded by the `windows-amd64` binary in every full run, under `append` from a local root (`TestExeLoadsEachCSVFileOfAFolderOnce`, `TestExeLoadsAWorkbook`). Still not run: a file written by Spark, and a Parquet file read by that binary.
+
+## Amendment: files written by Spark are read in the tests
+
+*Added 30 December 2026 (#434). The amendment above says that a file written by Spark was still not run.*
+
+Six files written by Spark 4.3.0 are committed as test data, with the script that wrote them, and are read with the right types and values: every type of the type table that Spark can write, INT96 timestamps and both of Spark's forms of a decimal among them. `TestAParquetFileSparkWroteIsReadAsTheScriptWroteIt` reads each one, on Windows too, and `TestAParquetFileSparkWroteLoadsUnderTheTypesOfTheTypeTable` loads two into SQL Server. Still not run: a Parquet file read by the `windows-amd64` binary.
