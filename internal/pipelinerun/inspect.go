@@ -195,7 +195,7 @@ func Inspect(ctx context.Context, s Subject) (Facts, error) {
 		return Facts{}, err
 	}
 	facts.Input.Target = plan.Target{
-		Name: s.Target.String(), DatabaseExists: there.DatabaseExists, SchemaExists: there.SchemaExists, TableExists: there.TableExists,
+		Name: s.Target.String(), Table: s.Target, DatabaseExists: there.DatabaseExists, SchemaExists: there.SchemaExists, TableExists: there.TableExists,
 		Collation: there.Collation, CodePage: there.CodePage,
 	}
 	if s.StateSchemaExists {
