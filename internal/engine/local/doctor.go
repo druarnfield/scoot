@@ -298,9 +298,10 @@ func (d *doctor) environment() {
 }
 
 // stateSchema checks the state schema: it fails when it is newer than the
-// engine, or its version cannot be read. It returns whether the schema is
-// known to be missing, and whether it is there for this engine to read
-// scoot's records from, which a newer one is not.
+// engine, or its version cannot be read. It returns whether no state schema
+// was found, and whether one is there for this engine to read scoot's records
+// from, which a newer one is not. SQL Server shows a login only what it has
+// some right on, so one that was not found may be there and hidden.
 func (d *doctor) stateSchema(records mssql.Executor) (missing, readable bool) {
 	version, exists, err := state.ReadVersion(d.ctx, records)
 	switch {
@@ -308,7 +309,7 @@ func (d *doctor) stateSchema(records mssql.Executor) (missing, readable bool) {
 		d.check(engine.CheckStateSchema, d.envName, false, "the state schema's version could not be read: %v", err)
 		return false, false
 	case !exists:
-		d.check(engine.CheckStateSchema, d.envName, true, "missing; the first run creates it")
+		d.check(engine.CheckStateSchema, d.envName, true, "missing, or not visible to this login; the first run creates it if it is missing")
 		return true, false
 	case version > state.Version:
 		d.check(engine.CheckStateSchema, d.envName, false, "%s", state.Newer(version).Message)
@@ -385,8 +386,8 @@ func (d *doctor) createSchemaRight(metadata mssql.Executor, settings project.Res
 
 // orphanLoadTables lists the load tables no pipeline of the project owns,
 // and the key tables a sweep fills beside them, each with the statement that
-// drops it, and says of which database they could not be listed. Scoot drops
-// nothing itself.
+// drops it, and says of which database they could not be listed. A table the
+// login may not see is left out with no word. Scoot drops nothing itself.
 func (d *doctor) orphanLoadTables(metadata mssql.Executor, settings project.ResolvedEnvironment, existing []string) {
 	owned := map[string]bool{}
 	for _, target := range d.targets(settings) {
@@ -422,8 +423,8 @@ func (d *doctor) orphanLoadTables(metadata mssql.Executor, settings project.Reso
 // read at the most.
 const loadTableReads = 4
 
-// loadTables lists the load tables and key tables of a database, each its
-// schema and its name.
+// loadTables lists the load tables and key tables of a database that the
+// login may see, each its schema and its name.
 //
 // The list is read again when it was a deadlock victim. Listing sys.tables
 // locks the entries of every table of the database, in an order that is SQL
