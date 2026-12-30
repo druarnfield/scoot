@@ -85,7 +85,7 @@ Each refusal starts `could not connect to the Oracle server at`, and then gives 
 | `x509: certificate is valid for <names>, not <host>`, or `doesn't contain any IP SANs` | **The name must match.** Write `host` as the certificate names it, with a wallet too |
 | `the server closed the connection during the handshake` | Most often `port` is the listener's TCP port. Set the TCPS port |
 | `read: connection reset by peer`, with `tcps` left out | `port` is the TCPS port, and the source does not have `tcps: true` |
-| `i/o timeout`, after a minute | Nothing answers at `port`: the host does not answer, or a firewall is in the way |
+| `the server did not answer within 30s`, after 30 seconds | Nothing answers at `port`: the host does not answer, or a firewall is in the way |
 | `connect: connection refused`, at once | The host answers and nothing listens at `port`: the listener has no address there |
 | `wallet: open ... no such file or directory` | `wallet` must be a directory that holds an auto-login `cwallet.sso` |
 
