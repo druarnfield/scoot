@@ -100,7 +100,7 @@ A statement that stands inside a sentence about something else stays in its sent
 
 | Page | Run |
 |---|---|
-| [Load your first CSV file](../tutorials/load-your-first-csv-file.md) | Walked on 29 December 2026 on the dev machine (Linux), with an image built from the branch and stamped 0.3.0, since 0.3.0 was not published, and the SQL Server 2022 container the page starts. A database test of scoot's runs the page's commands on the page's project and holds the output the page shows. Read cold twice on 30 December 2026, in the same place. Not run: the pull of the image, macOS, Docker Desktop, PowerShell, and the page's `docker rm -f` for a container name already in use |
+| [Load your first CSV file](../tutorials/load-your-first-csv-file.md) | Walked on 29 December 2026 on the dev machine (Linux), with an image built from the branch and stamped 0.3.0, since 0.3.0 was not published, and the SQL Server 2022 container the page starts. A database test of scoot's runs the page's commands on the page's project and holds the output the page shows. Read cold twice on 30 December 2026, in the same place. The page's `docker rm -f scoot-tutorial-sql`, for a container name already in use, was run that day on a container left from an earlier walk, and removed it. Not run: the pull of the image, macOS, Docker Desktop and PowerShell |
 
 ## The how-to pages
 

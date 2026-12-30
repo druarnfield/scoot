@@ -24,11 +24,12 @@ Everything that identifies or unlocks the servers is in `~/dev-servers/` on the 
 
 Read these files to connect. Never copy a value from them anywhere.
 
-Three scripts read the file themselves, so that no address or password is on a command line or in what they print:
+Four scripts read the file themselves, so that no address or password is on a command line or in what they print:
 
 - **To run SQL on one server,** as when you make a table to measure with: `scripts/dev-servers-sql.sh target|mssql|oracle`, with the statements on standard input.
 - **To run the test harness against all three,** as a measurement does: `scripts/dev-servers-harness.sh COMMAND`. It sets the harness's variables for the command and hides the addresses and passwords in what that prints. `make measure-sweep-dev-servers` runs through it.
 - **To make the dataset of the how-to guides,** `scripts/adventure-works-dataset.sh FOLDER`. It reads the file through the two above, and is the one script that connects over SSH.
+- **To give a `docker run` the variables the how-to pages name,** as a cold reader's commands need: `scripts/dev-servers-docker-run.sh ARGUMENT-OF-DOCKER-RUN...`. It sets `WAREHOUSE_*`, `AW_SQLSERVER_*` and `AW_ORACLE_*` in the container and hides the addresses, the logins and the passwords in what that prints: [the cold read](../maintainers/the-cold-read.md#the-pages-that-need-a-server).
 
 A scoot project that points at these servers takes each value as `{env: NAME}`, so the project itself can be kept.
 

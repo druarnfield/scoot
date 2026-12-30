@@ -39,10 +39,18 @@ Say this, and no more. Do not say what the page is meant to teach, or what you e
 Three pages are read with the dev servers standing in for the reader's own (`docs/agents/dev-servers.md`): starting them needs the owner's yes, and they are deallocated when the last reader is done.
 
 - **The reader never sees a server's value:** no address, login or password of a dev server may be in the reader's note, in what it is told, in what a command prints for it, or in a file it writes. An agent's transcript is a log that is kept.
-- **Give the reader a wrapper,** kept outside the repository, to run its commands through. It sets the variables the page names from `~/dev-servers/connection.env` and hides the values in what is printed, as `scripts/dev-servers-harness.sh` does. Tell the reader to run `docker run` through it and not to print its environment.
-- **Prove the wrapper first.** Run it with a command that prints its whole environment, and search what comes out for every value of the file.
+- **Give the reader the wrapper:** a copy of `scripts/dev-servers-docker-run.sh` in its folder, which takes the arguments of `docker run`. It sets the variables the pages name (`WAREHOUSE_*`, `AW_SQLSERVER_*` and `AW_ORACLE_*`) in the container from `~/dev-servers/connection.env`. In what is printed an address reads as the server's name, a password as `(hidden)` and a login as `(login)`.
+- **Tell the reader** to run `docker run` through it and not to print its environment. Say too that a login is hidden wherever it stands as a word, so that an ordinary sentence may read "the (login) CAs".
+- **Prove the wrapper first.** `make test-cold-read` holds it with made-up values. On the real file, run it with a command that prints its whole environment, and search what comes out for every value of the file.
+- **What part two does not prove:** the wrapper sets every host, login and password, so no reader of part two chooses one or writes an env file. Part one's readers do: each is given its own server's address in its note, and writes it in.
 - **Oracle over TCPS** is read against the dev machine's container Oracle, whose listener has a TCPS address and whose CA and wallet are in `internal/testdb/testdata/oracle-tcps/`. The dev server `oracle` has none.
-- **Airflow** is the dev machine's (`docs/agents/airflow.md`), started with a DAGs folder of the reader's own in place of `infra/airflow/dags`, which holds the page's DAG file already.
+- **Airflow** is the dev machine's (`docs/agents/airflow.md`), started with a DAGs folder of the reader's own in place of `infra/airflow/dags`, which holds the page's DAG file already. The override `infra/airflow/compose.dags.yaml` mounts the folder that `SCOOT_AIRFLOW_DAGS` names, by its full path:
+
+  ```
+  COMPOSE_FILE=compose.yaml:compose.dags.yaml SCOOT_AIRFLOW_DAGS=/the/readers/dags infra/airflow/up.sh
+  ```
+
+  When the reader is done, `infra/airflow/up.sh` by itself puts the repository's folder back, and `infra/airflow/down.sh` stops Airflow either way.
 - Make a database on `target` for each reader, and drop it when the reader is done.
 - **Tell the Airflow reader to clear, trigger and mark only its own runs.** The Airflow holds the runs of earlier work under the same DAG names. In December 2026 a reader cleared the failed tasks of a DAG with no run named, and a failed task of an older run ran again and now reads `success`.
 

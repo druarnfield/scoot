@@ -7,6 +7,7 @@ An Airflow 3.1.7 that schedules scoot against the dev servers (`docs/agents/dev-
 - **Runs scoot as**: the image `scoot:dev-servers` through the `DockerOperator`, with `infra/airflow/project/` mounted at `/project`. Build the image with `make image TAG=dev-servers`.
 - **The DAG**: `scoot_dev_servers`: `validate`, then `run --run-key {{ run_id }}` with two retries. Nightly at 02:00 UTC, and paused.
 - **A second DAG and project**: `adventure_works`, in `infra/airflow/` beside the first. They are the files of the how-to page [Call scoot from Airflow](../how-to/call-scoot-from-airflow.md), and `run` needs the database its project file names on the target.
+- **Another DAGs folder**: `infra/airflow/compose.dags.yaml` mounts the folder `SCOOT_AIRFLOW_DAGS` names in place of `infra/airflow/dags`, when `up.sh` is run with `COMPOSE_FILE=compose.yaml:compose.dags.yaml`; `up.sh` by itself puts `infra/airflow/dags` back. It is for [the cold read](../maintainers/the-cold-read.md#the-pages-that-need-a-server).
 - **UI**: `127.0.0.1:8080` on the dev machine only.
 - **Memory**: about 1 GB while idle.
 
