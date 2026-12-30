@@ -207,6 +207,8 @@ func (s Source) kind() string {
 type Target struct {
 	// Name is the target as one three-part name.
 	Name string
+	// Table is the same table in its parts, for a statement a message gives.
+	Table definition.Table
 	// DatabaseExists, SchemaExists and TableExists say what the instance
 	// holds.
 	DatabaseExists, SchemaExists, TableExists bool
@@ -1459,7 +1461,7 @@ func collationChanged(in Input, switches bool) Decision {
 		if c.Nullable {
 			null = "NULL"
 		}
-		alter = append(alter, fmt.Sprintf("ALTER COLUMN %s %s COLLATE %s %s", sqltext.Bracket(c.Name), c.Type, t.Collation, null))
+		alter = append(alter, fmt.Sprintf("ALTER TABLE %s ALTER COLUMN %s %s COLLATE %s %s", t.Table.Quoted(), sqltext.Bracket(c.Name), c.Type, t.Collation, null))
 	}
 	what, collations := "column "+names[0], strings.Join(has, ", ")
 	if len(changed) > 1 {
@@ -1468,14 +1470,11 @@ func collationChanged(in Input, switches bool) Decision {
 			collations = "all have " + changed[0].Collation
 		}
 	}
-	do := strings.Join(alter, ", ")
-	switch {
-	case more > 0:
+	do := strings.Join(alter, "; ")
+	if more > 0 {
 		// One statement shows how; every one of them would bury the rest.
 		what += fmt.Sprintf(" and %d more", more)
 		do = fmt.Sprintf("%s, and the other %d in the same way, each with its own type and nullability", alter[0], len(changed)-1)
-	case len(alter) > 1:
-		do += ", each in a statement of its own"
 	}
 	problem, reason := "the extract cannot be switched into "+t.Name+" because of "+what, "a switch takes one collation on both sides"
 	if !switches {
@@ -1491,19 +1490,17 @@ func collationChanged(in Input, switches bool) Decision {
 	first, last := "", ""
 	switch index := t.ClusteredIndex; {
 	case indexed && switches:
-		// Without its index the table differs from its definition, and the
-		// run would replace it.
-		key := make([]string, len(index.Columns))
-		for i, name := range index.Columns {
-			key[i] = sqltext.Bracket(name)
-		}
-		first = fmt.Sprintf("drop its clustered index %s, and then ", index.Name)
-		last = fmt.Sprintf("; then create the clustered index again on (%s), or the run replaces the table and the grants made on it are lost", strings.Join(key, ", "))
+		// Without its index, or with a unique one, the table differs from
+		// its definition, and the run would replace it.
+		first = definition.DropClusteredIndex(t.Table, *index) + "; then "
+		last = "; then " + definition.CreateClusteredIndex(t.Table, index.Columns) +
+			", the index as it was, not unique: a unique one or none is a change of the table's definition, and the run replaces the table and loses the grants made on it"
 	case indexed:
-		first = fmt.Sprintf("drop its clustered index %s, which the next run builds again as the pipeline declares it, and then ", index.Name)
+		first = definition.DropClusteredIndex(t.Table, *index) + "; then "
+		last = "; the next run builds the clustered index again as the pipeline declares it"
 	}
 	return blocked(engine.BlockCollationChanged,
-		"%s: %s there, and the extract is loaded with the default collation of the database, %s, and %s; give the table that collation again: %salter it with %s%s",
+		"%s: %s there, and the extract is loaded with the default collation of the database, %s, and %s; give the table that collation again: run %s%s%s",
 		problem, collations, t.Collation, reason, first, do, last)
 }
 
