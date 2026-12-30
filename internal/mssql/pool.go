@@ -94,6 +94,37 @@ func (s *socket) cut() {
 	}
 }
 
+// cutUnconfirmed closes the socket under a statement whose context is done,
+// once the server has had wait to confirm the cancel, at which the driver
+// returns: by itself the driver waits 5 seconds for the confirmation, and
+// then 5 more. It is on until the function it returns is called, when the
+// statement has ended, and that says whether the socket was closed: the
+// connection is then of no more use, whatever the statement returned.
+func cutUnconfirmed(ctx context.Context, socket *socket, wait time.Duration) (ended func() (cut bool)) {
+	done, finished := make(chan struct{}), make(chan struct{})
+	var cut bool
+	stop := context.AfterFunc(ctx, func() {
+		defer close(finished)
+		grace := time.NewTimer(wait)
+		defer grace.Stop()
+		select {
+		case <-done:
+		case <-grace.C:
+			socket.cut()
+			cut = true
+		}
+	})
+	return func() bool {
+		close(done)
+		if stop() {
+			// The context was never done.
+			return false
+		}
+		<-finished
+		return cut
+	}
+}
+
 // loginWait bounds the time from a socket being dialled to the login being
 // answered. The driver bounds the dial alone and reads the server's side of
 // the login with no limit and no regard for the context, so a server that

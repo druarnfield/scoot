@@ -125,16 +125,10 @@ func (s *Server) failed(ctx context.Context, err error, at doing) error {
 // answers opens the first connection and proves the instance answers a
 // trivial query on it.
 func (s *Server) answers(ctx context.Context) error {
-	conn, err := s.conn(ctx)
-	if err != nil {
+	return s.run(ctx, connecting, func(conn *sql.Conn) (err error) {
+		_, err = queryOn(ctx, conn, "SELECT 1 AS ok")
 		return err
-	}
-	_, err = queryOn(ctx, conn, "SELECT 1 AS ok")
-	s.release(conn, err)
-	if err != nil {
-		return s.failed(ctx, err, connecting)
-	}
-	return nil
+	})
 }
 
 // Close closes the instance's connections. Transactions begun on it must be
@@ -174,32 +168,51 @@ func discard(conn *sql.Conn) {
 	_ = conn.Raw(func(any) error { return driver.ErrBadConn })
 }
 
-// Exec runs a statement that returns no rows, on a pooled connection.
-func (s *Server) Exec(ctx context.Context, tsql string) (int64, error) {
-	duck.Trace(ctx, tsql)
+// run pins a connection for one statement, which do sends on it, and words
+// the statement's error. A caller who is cancelled is not kept waiting for
+// the server to confirm the cancel: after cancelGrace the socket is closed,
+// and the connection with it (cutUnconfirmed).
+func (s *Server) run(ctx context.Context, at doing, do func(conn *sql.Conn) error) error {
 	conn, err := s.conn(ctx)
 	if err != nil {
-		return 0, err
+		return err
 	}
-	n, err := execOn(ctx, conn, tsql)
+	// The socket is found now: while a statement runs on the connection
+	// nothing else can ask the connection for it.
+	ended := cutUnconfirmed(ctx, s.sockets.under(conn), cancelGrace)
+	err = do(conn)
+	if ended() {
+		discard(conn)
+	}
 	s.release(conn, err)
 	if err != nil {
-		return 0, s.failed(ctx, err, reading)
+		return s.failed(ctx, err, at)
+	}
+	return nil
+}
+
+// Exec runs a statement that returns no rows, on a pooled connection.
+func (s *Server) Exec(ctx context.Context, tsql string) (n int64, err error) {
+	duck.Trace(ctx, tsql)
+	err = s.run(ctx, reading, func(conn *sql.Conn) (err error) {
+		n, err = execOn(ctx, conn, tsql)
+		return err
+	})
+	if err != nil {
+		return 0, err
 	}
 	return n, nil
 }
 
 // Query runs a statement and returns all its rows, on a pooled connection.
-func (s *Server) Query(ctx context.Context, tsql string) ([][]any, error) {
+func (s *Server) Query(ctx context.Context, tsql string) (rows [][]any, err error) {
 	duck.Trace(ctx, tsql)
-	conn, err := s.conn(ctx)
+	err = s.run(ctx, reading, func(conn *sql.Conn) (err error) {
+		rows, err = queryOn(ctx, conn, tsql)
+		return err
+	})
 	if err != nil {
 		return nil, err
-	}
-	rows, err := queryOn(ctx, conn, tsql)
-	s.release(conn, err)
-	if err != nil {
-		return nil, s.failed(ctx, err, reading)
 	}
 	return rows, nil
 }

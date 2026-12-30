@@ -41,6 +41,20 @@ type Tx struct {
 	stop   chan struct{}
 }
 
+// sent runs do, which sends one statement of the transaction, and notes how
+// it ended (ran). A caller who is cancelled is not kept waiting for the
+// server to confirm the cancel: after cancelGrace the socket is closed
+// (cutUnconfirmed), at which the server rolls the transaction back, and the
+// transaction is dead whatever the statement returned.
+func (tx *Tx) sent(ctx context.Context, do func() error) error {
+	ended := cutUnconfirmed(ctx, tx.socket, cancelGrace)
+	err := do()
+	if ended() && err == nil {
+		err = errUnanswered
+	}
+	return tx.ran(ctx, err)
+}
+
 // ran notes how a statement ended, and words its error: any error kills the
 // transaction.
 func (tx *Tx) ran(ctx context.Context, err error) error {
@@ -94,8 +108,10 @@ func (s *Server) Begin(ctx context.Context) (*Tx, error) {
 	// First, before any lock: no statement of the transaction runs without
 	// it. Sent as a batch with no parameters, or it is undone when the
 	// statement returns.
-	if _, err := execOn(ctx, begun, "SET XACT_ABORT ON"); err != nil {
-		err = tx.ran(ctx, err)
+	if err := tx.sent(ctx, func() (err error) {
+		_, err = execOn(ctx, begun, "SET XACT_ABORT ON")
+		return err
+	}); err != nil {
 		tx.finish()
 		return nil, err
 	}
@@ -103,12 +119,14 @@ func (s *Server) Begin(ctx context.Context) (*Tx, error) {
 	return tx, nil
 }
 
-// cancelGrace is how long a Commit, a Rollback or a begin in flight is given
-// to be answered once its caller is cancelled.
+// cancelGrace is how long a statement, a Commit, a Rollback or a begin in
+// flight is given to be answered once its caller is cancelled. A stopped run
+// is promised about 5 seconds, which the driver's own wait for a cancel to be
+// confirmed would use up.
 const cancelGrace = 500 * time.Millisecond
 
-// errUnanswered is the error of a Commit, a Rollback or a begin the server
-// did not answer in the time scoot waits.
+// errUnanswered is the error of a statement, a Commit, a Rollback or a begin
+// the server did not answer in the time scoot waits.
 var errUnanswered = errors.New("the server did not answer, and scoot closed the connection")
 
 // ended runs do, which begins or ends a transaction on the connection the
@@ -200,13 +218,16 @@ func (tx *Tx) Lock(ctx context.Context, resource string, wait time.Duration) (bo
 	// Called as a procedure, and read from its return status: a plain EXEC
 	// reports success whether the lock was granted or not.
 	var status mssqldb.ReturnStatus
-	_, err := tx.tx.ExecContext(ctx, "sp_getapplock",
-		sql.Named("Resource", resource), sql.Named("LockMode", "Exclusive"),
-		sql.Named("LockOwner", "Transaction"), sql.Named("LockTimeout", wait.Milliseconds()), &status)
+	err := tx.sent(ctx, func() error {
+		_, err := tx.tx.ExecContext(ctx, "sp_getapplock",
+			sql.Named("Resource", resource), sql.Named("LockMode", "Exclusive"),
+			sql.Named("LockOwner", "Transaction"), sql.Named("LockTimeout", wait.Milliseconds()), &status)
+		return err
+	})
 	// The error is read before the status: a cancelled lock wait leaves the
 	// status at 0, which would read as a lock granted.
 	if err != nil {
-		return false, tx.ran(ctx, err)
+		return false, err
 	}
 	granted, err := lockResult(int64(status))
 	if err != nil {
@@ -266,27 +287,33 @@ func (tx *Tx) SetLockTimeout(ctx context.Context, wait time.Duration) error {
 }
 
 // Exec runs a statement that returns no rows, in the transaction.
-func (tx *Tx) Exec(ctx context.Context, tsql string) (int64, error) {
+func (tx *Tx) Exec(ctx context.Context, tsql string) (n int64, err error) {
 	tx.mu.Lock()
 	defer tx.mu.Unlock()
 	if err := tx.ready(); err != nil {
 		return 0, err
 	}
 	duck.Trace(ctx, tsql)
-	n, err := execOn(ctx, tx.tx, tsql)
-	return n, tx.ran(ctx, err)
+	err = tx.sent(ctx, func() (err error) {
+		n, err = execOn(ctx, tx.tx, tsql)
+		return err
+	})
+	return n, err
 }
 
 // Query runs a statement and returns all its rows, in the transaction.
-func (tx *Tx) Query(ctx context.Context, tsql string) ([][]any, error) {
+func (tx *Tx) Query(ctx context.Context, tsql string) (rows [][]any, err error) {
 	tx.mu.Lock()
 	defer tx.mu.Unlock()
 	if err := tx.ready(); err != nil {
 		return nil, err
 	}
 	duck.Trace(ctx, tsql)
-	rows, err := queryOn(ctx, tx.tx, tsql)
-	return rows, tx.ran(ctx, err)
+	err = tx.sent(ctx, func() (err error) {
+		rows, err = queryOn(ctx, tx.tx, tsql)
+		return err
+	})
+	return rows, err
 }
 
 // Alive runs a trivial statement and reports whether the transaction, and so
@@ -297,8 +324,10 @@ func (tx *Tx) Alive(ctx context.Context) error {
 	if err := tx.ready(); err != nil {
 		return err
 	}
-	_, err := queryOn(ctx, tx.tx, "SELECT 1 AS alive")
-	return tx.ran(ctx, err)
+	return tx.sent(ctx, func() (err error) {
+		_, err = queryOn(ctx, tx.tx, "SELECT 1 AS alive")
+		return err
+	})
 }
 
 // Commit commits. After a statement error it rolls back and returns that
