@@ -86,3 +86,44 @@ func TestAPlanWhoseValuesStatementWasRefusedSaysNoneRan(t *testing.T) {
 		t.Error("the plan says the values statement ran, and the server refused it")
 	}
 }
+
+// A values statement scoot refused on seeing its columns, more than one or
+// one that cannot hold chunk values, was not run to its end: no row of it was
+// read, and the plan does not say that one was.
+func TestAPlanThatRefusedAValuesStatementAtItsColumnsSaysNoneRan(t *testing.T) {
+	t.Parallel()
+	for name, document := range map[string]string{
+		"two columns": cubeRowset([]xmlatest.Field{{Name: "Sales[Month]", Type: "xsd:long"}, {Name: "Sales[Region]", Type: "xsd:string"}},
+			[]string{"7", "north"}),
+		"a column of a type no chunk value has": cubeRowset([]xmlatest.Field{{Name: "Sales[Month]", Type: "xsd:double"}}, []string{"7.5"}),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			c := newValuesCube(t, "strategy: full\n")
+			c.srv.Reply(monthsStatement, document)
+			if p := blockedBy(t, c.plan(t), "sales", engine.BlockInvalidChunkValues); p.ValuesStatementRan {
+				t.Errorf("the plan says it ran the values statement to its end, and read no row of it: %s", p.Block.Message)
+			}
+		})
+	}
+}
+
+// One read whole was run to its end, whatever is wrong with its values.
+func TestAPlanThatReadAValuesStatementOfBadValuesSaysItRan(t *testing.T) {
+	t.Parallel()
+	for name, answer := range map[string]func(c *cube){
+		"a value twice":               func(c *cube) { c.months("xsd:long", "1", "1") },
+		"a NULL":                      func(c *cube) { c.months("xsd:long", "1", "") },
+		"a date with a time":          func(c *cube) { c.months("xsd:dateTime", "2026-07-01T09:30:00") },
+		"no value, for it has no row": func(c *cube) { c.months("xsd:long") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			c := newValuesCube(t, "strategy: full\n")
+			answer(c)
+			if p := blockedBy(t, c.plan(t), "sales", engine.BlockInvalidChunkValues); !p.ValuesStatementRan {
+				t.Error("the plan read every row of the values statement, and its result does not say that it ran")
+			}
+		})
+	}
+}

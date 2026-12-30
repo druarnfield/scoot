@@ -138,8 +138,11 @@ func connectBy(ctx context.Context, db *duck.DB, cfg Config, open opener) (*Data
 		_, err := d.conn.ExecContext(ctx, statement, nil)
 		ended()
 		if err != nil {
+			// Worded before the connection is let go of, which is what says
+			// that the login is through.
+			err = d.failed(ctx, err, connecting)
 			d.Close()
-			return nil, d.failed(ctx, err, connecting)
+			return nil, err
 		}
 	}
 	if _, err := d.Query(ctx, "SELECT 1 AS OK FROM DUAL"); err != nil {

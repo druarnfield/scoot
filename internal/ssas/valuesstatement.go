@@ -14,12 +14,21 @@ import (
 // a pipeline's chunk values: no value, a NULL, a value twice, a value that
 // has no literal, or not the one column they come from. The statement
 // itself did not fail.
-type InvalidChunkValuesError struct{ text string }
+type InvalidChunkValuesError struct {
+	text string
+	// Unread says the answer was refused at its columns, with none of its
+	// rows read. Otherwise it was read to its end.
+	Unread bool
+}
 
 func (e *InvalidChunkValuesError) Error() string { return e.text }
 
 func invalidChunkValues(format string, args ...any) error {
 	return &InvalidChunkValuesError{text: fmt.Sprintf(format, args...)}
+}
+
+func refusedAtColumns(format string, args ...any) error {
+	return &InvalidChunkValuesError{text: fmt.Sprintf(format, args...), Unread: true}
 }
 
 // ChunkValues runs a values statement to its end and returns the chunk
@@ -45,13 +54,13 @@ func (c *Connection) ChunkValues(ctx context.Context, statement string, limit ti
 		for i, col := range columns {
 			names[i] = col.Name
 		}
-		return nil, invalidChunkValues("it returned %d columns (%s), and chunk values come from a statement of one column", len(columns), strings.Join(names, ", "))
+		return nil, refusedAtColumns("it returned %d columns (%s), and chunk values come from a statement of one column", len(columns), strings.Join(names, ", "))
 	}
 	column := columns[0]
 	switch column.Type {
 	case xmla.Int, xmla.String, xmla.Time:
 	default:
-		return nil, invalidChunkValues("its column %s is %s, and a chunk value is text, a whole number or a date: convert the column in the statement", column.Name, declared(column))
+		return nil, refusedAtColumns("its column %s is %s, and a chunk value is text, a whole number or a date: convert the column in the statement", column.Name, declared(column))
 	}
 
 	var values []ChunkValue

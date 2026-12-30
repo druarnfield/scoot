@@ -59,7 +59,7 @@ const (
 // failed words an error of the driver's. Any error under a context that is
 // done is the cancel, whatever the driver made of it, or the limit of the
 // connect running out: that is a server scoot could not connect to, and is
-// no context's error, so that it is tried again as any other is.
+// no context's error, because nobody cancelled it.
 func (d *Database) failed(ctx context.Context, err error, at doing) error {
 	if ctx.Err() != nil {
 		cause := context.Cause(ctx)

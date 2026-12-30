@@ -120,7 +120,8 @@ type PipelinePlan struct {
 	// ValuesStatementRan says this plan ran the pipeline's values statement
 	// to its end for its chunk values: the one read of source rows a plan
 	// makes. False when the pipeline has none, when it is skipped, when its
-	// source could not be reached, and when the statement failed.
+	// source could not be reached, when the statement failed, and when scoot
+	// refused it at its columns, with no row of it read.
 	ValuesStatementRan bool `json:"values_statement_ran"`
 }
 
