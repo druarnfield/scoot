@@ -26,6 +26,12 @@ FROM sys.dm_exec_sessions s WHERE s.session_id = %d`, spid))
 	return mssql.Int(rows[0][0]), mssql.Int(rows[0][1])
 }
 
+// waitsForALock says whether the server has the session waiting for a lock
+// another session holds.
+func waitsForALock(f *testdb.Fixture, spid int64) bool {
+	return len(f.Query(fmt.Sprintf("SELECT 1 AS waits FROM sys.dm_tran_locks WHERE request_session_id = %d AND resource_type = 'APPLICATION' AND request_status = 'WAIT'", spid))) > 0
+}
+
 // A statement of the control transaction that waits on another session is
 // stopped by its context, in the time a cancelled run has to stop in. The
 // transaction runs with XACT_ABORT ON, so the server has then rolled it back
@@ -178,12 +184,46 @@ func TestALockIsWaitedForAndGrantedWhenItsHolderEnds(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer other.Rollback()
-	started := time.Now()
-	if granted, err := other.Lock(ctx, resource, 400*time.Millisecond); err != nil || granted {
-		t.Fatalf("a lock waited 400 ms for while held: granted %v, %v; want refused", granted, err)
+	rows, err := other.Query(ctx, "SELECT @@SPID AS spid")
+	if err != nil {
+		t.Fatal(err)
 	}
-	if waited := time.Since(started); waited < 300*time.Millisecond {
-		t.Errorf("the wait of 400 ms was given up after %s", waited)
+	spid := mssql.Int(rows[0][0])
+
+	// That it waited is what the server says, not what the wait took: the
+	// server counts the wait by its own clock, which need not agree with the
+	// machine's that the test runs on (issue #470).
+	const wait = 3 * time.Second
+	type answer struct {
+		granted bool
+		err     error
+		after   time.Duration
+	}
+	answered := make(chan answer, 1)
+	started := time.Now()
+	go func() {
+		granted, err := other.Lock(ctx, resource, wait)
+		answered <- answer{granted, err, time.Since(started)}
+	}()
+	var a answer
+	seen := false
+	for waiting := true; waiting; {
+		select {
+		case a = <-answered:
+			waiting = false
+		case <-time.After(20 * time.Millisecond):
+			seen = seen || waitsForALock(f, spid)
+		}
+	}
+	if a.err != nil || a.granted {
+		t.Fatalf("a lock waited %s for while held: granted %v, %v; want refused", wait, a.granted, a.err)
+	}
+	if !seen {
+		t.Errorf("the lock was refused after %s, and the server never had the session waiting for it", a.after)
+	}
+	// Half of it, and not all: the server may count its wait short.
+	if a.after < wait/2 {
+		t.Errorf("the wait of %s was given up after %s", wait, a.after)
 	}
 	// A refusal is no error: the transaction goes on.
 	time.AfterFunc(300*time.Millisecond, holder.Rollback)

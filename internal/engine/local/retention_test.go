@@ -579,14 +579,40 @@ SELECT r.run_id, p.name, N'db.s.t', N'full', r.started_at, N'succeeded' FROM _sc
 	}
 }
 
+// The limit is scoot's own, by scoot's clock, so nothing here is timed by the
+// server: a server's clock and its waits need not agree with the machine's
+// that scoot runs on (issue #470). The first transaction goes through and
+// every later one waits behind a lock this test holds, so that when the limit
+// comes exactly one has been deleted, however long the server takes.
 func TestPruningStopsAtItsTimeLimitAndLeavesTheRestToTheNextRun(t *testing.T) {
 	t.Parallel()
+	const limit = 7 * time.Second
 	o := newOwnRecords(t)
 	o.manyOld(2500)
-	o.exec("CREATE TRIGGER _scoot.slow ON _scoot.runs AFTER DELETE AS WAITFOR DELAY '00:00:04'")
+	o.exec("CREATE TABLE dbo.gate (held int NOT NULL)")
+	o.exec("INSERT INTO dbo.gate VALUES (0)")
+	o.exec("CREATE TABLE dbo.passed (rows int NOT NULL)")
+	o.exec(`CREATE TRIGGER _scoot.gated ON _scoot.runs AFTER DELETE AS
+BEGIN
+	SET NOCOUNT ON
+	DECLARE @rows int = (SELECT COUNT(*) FROM deleted)
+	IF @rows = 0 RETURN
+	-- Pruning gives up on a lock after five seconds, by the server's clock.
+	SET LOCK_TIMEOUT -1
+	IF EXISTS (SELECT * FROM dbo.passed)
+		SELECT @rows = COUNT(*) FROM dbo.gate WITH (READCOMMITTEDLOCK)
+	INSERT INTO dbo.passed VALUES (@rows)
+END`)
+	holder, _ := session(t, o.OwnDatabase)
+	in(t, holder, "UPDATE dbo.gate SET held = 1")
+	// A pruning that went on past its limit would wait for ever: the gate
+	// opens long after the limit, and what it then deletes fails the test.
+	late := time.AfterFunc(limit+20*time.Second, holder.Rollback)
+	defer late.Stop()
+
 	sink := &events{}
 	began := time.Now()
-	result, err := local.NewPruneFor(engine.Options{LookupEnv: env(o.f.Env()), Sink: sink, MinLevel: engine.LevelInfo}, 7*time.Second).Run(context.Background(), engine.RunRequest{ProjectDir: o.dir})
+	result, err := local.NewPruneFor(engine.Options{LookupEnv: env(o.f.Env()), Sink: sink, MinLevel: engine.LevelInfo}, limit).Run(context.Background(), engine.RunRequest{ProjectDir: o.dir})
 	took := time.Since(began)
 	o.ended(result, sink, err, engine.OutcomeSucceeded)
 	if said := warned(sink); len(said) != 0 {
@@ -598,11 +624,17 @@ func TestPruningStopsAtItsTimeLimitAndLeavesTheRestToTheNextRun(t *testing.T) {
 	if said := sink.list[len(sink.list)-2].Message; !strings.Contains(said, "1,000 runs") || !strings.Contains(said, "stopped after 7 seconds") || !strings.Contains(said, "the next run") {
 		t.Errorf("the line before the closing one: %q", said)
 	}
-	if recorded := time.Duration(result.DurationMS) * time.Millisecond; recorded > took-6*time.Second {
+	// Both by scoot's clock.
+	if took < limit {
+		t.Errorf("the run returned after %s, before its limit of %s for pruning", took, limit)
+	}
+	if recorded := time.Duration(result.DurationMS) * time.Millisecond; recorded > took-limit+time.Second {
 		t.Errorf("the run is said to have taken %s of %s: that counts the pruning", recorded, took)
 	}
 
-	o.exec("DROP TRIGGER _scoot.slow")
+	late.Stop()
+	holder.Rollback()
+	o.exec("DROP TRIGGER _scoot.gated")
 	pruning(t, o.f, o.dir)
 	if left := o.oldRuns(); left != 0 {
 		t.Errorf("%d old runs are left after the next run", left)
