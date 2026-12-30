@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf16"
 	"unicode/utf8"
 
 	"github.com/druarnfield/scoot/internal/definition"
@@ -53,6 +54,9 @@ func (l *loader) validateProjectFile() {
 	file := &l.project.File
 
 	c.notEmpty(&file.Fields, "name", file.Name)
+	if n := len(utf16.Encode([]rune(file.Name))); n > maxProjectName {
+		c.add(file.At("name"), "name: at most %d characters are allowed, found %d as SQL Server counts them", maxProjectName, n)
+	}
 	c.notEmpty(&file.Fields, "engine", file.Engine)
 
 	given := slices.Sorted(slices.Values(file.entries["environments"]))
@@ -89,6 +93,10 @@ func (l *loader) validateProjectFile() {
 		}
 	}
 }
+
+// maxProjectName is the longest project name the records hold, in UTF-16
+// code units: every table of the state schema keeps it in an nvarchar(128).
+const maxProjectName = 128
 
 // minRetentionDays is the shortest retention period. Pruning forgets run
 // keys, and a retry that comes after its key is gone loads again.
