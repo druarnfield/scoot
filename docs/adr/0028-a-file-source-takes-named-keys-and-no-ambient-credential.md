@@ -61,3 +61,13 @@ When this was decided nothing had been run against an SFTP, FTP or S3 server. Wh
 The three cases left untried were then run against servers in containers (issue #386; `docs/research/location-test-servers.md` on branch `research/location-test-servers`), and this record was amended on 27 December 2026 with what they showed: the host key types scoot asks for, the session cache and server name for FTPS, the checksum setting for S3, and `region` required always, since one store refused a region it does not use. Each works only with a setting scoot adds itself, and none changes a key an author writes but `region`.
 
 Not established: anything in GitHub Actions; real AWS S3; a private key's text carried in an environment variable through Airflow.
+
+## Amendment: Windows authentication is pointed at, not found
+
+*Added 30 December 2026.*
+
+An environment or a SQL Server source may ask for Windows authentication, and scoot then logs in as the Windows account it is running as. That account is a credential no variable holds, which is what this record refused for S3 and SFTP. It is allowed because the project file asks for it by name: scoot never tries it when a password fails or is missing, and no chain looks for it. What was refused above is a credential nobody chose.
+
+ADR 0006 keeps environments apart by which variables are set where. An environment under Windows authentication has no such variable, so what guards it is what that account may do on the server. That is outside scoot and has to be managed there.
+
+Only the Windows binary can do it. Kerberos from Linux is not offered.
