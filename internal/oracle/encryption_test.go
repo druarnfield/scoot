@@ -54,7 +54,7 @@ func TestARefusalOverTCPSAdvisesOnlyWhatCanHelp(t *testing.T) {
 		"tcps asked of the TCP port": {func(c *oracle.Config) { c.Port, c.TrustServerCertificate = plain.Port, true },
 			[]string{"tcps: true", "port"}, []string{ca}},
 		"TCP asked of the TCPS port": {func(c *oracle.Config) { c.TCPS = false },
-			nil, []string{ca}},
+			[]string{"the port may be the listener's TCPS port", "set tcps: true"}, []string{ca, "certificate", "wallet"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := connect(t, func(cfg *oracle.Config) {
