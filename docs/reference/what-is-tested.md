@@ -112,7 +112,9 @@ Each how-to page was followed against real servers, and its row says which.
 
 The output a page shows is from those runs, with the page's own names in place of theirs: the database, the host and the login are the ones the page's files give, and nothing else of a line is changed.
 
-Seven pages were read cold on 30 December 2026, each by a reader who had the pages and nothing else: the tutorial, and the how-to pages for a folder of CSV files, a workbook, a broken or changed data file, Oracle over TCPS, changed rows and Airflow. The first four were read on the dev machine's containers, with SQL Server 2022, and the last three with `target`, `mssql` and `oracle`, the Oracle page's TCPS steps on the dev machine's container Oracle. What those reads corrected on a page, and the output that came with it, was run that day in the same places, with an image built from the branch. The clauses added to those pages and to Install scoot after the reads were run that day on the dev machine's containers. The rows keep the date of each page's first run.
+Seven pages were read cold on 30 December 2026, each by a reader who had the pages and nothing else: the tutorial, and the how-to pages for a folder of CSV files, a workbook, a broken or changed data file, Oracle over TCPS, changed rows and Airflow. The first four were read on the dev machine's containers, with SQL Server 2022, and the last three with `target`, `mssql` and `oracle`, the Oracle page's TCPS steps on the dev machine's container Oracle.
+
+What those reads corrected on a page, and the output that came with it, was run that day in the same places, with an image built from the branch. The clauses added to those pages and to Install scoot after the reads were run that day on the dev machine's containers. The rows keep the date of each page's first run.
 
 | Page | Run |
 |---|---|
