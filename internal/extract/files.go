@@ -126,7 +126,8 @@ type Listing struct {
 	// CaseOnly is how many listed names fit the pattern only when case is
 	// ignored, and CaseOnlyNames the first of them. None matches. Where the
 	// pattern reads folders below its start, or the source is s3, only the
-	// names under the start as written are seen.
+	// names under the start as written are seen. None is said where the
+	// start's folder could not be listed whole.
 	CaseOnly      int
 	CaseOnlyNames []string
 	// WithSlashes is how many names on the source would fit the pattern with
@@ -366,6 +367,14 @@ func (s *fileSource) open(ctx context.Context, q Query, o Options) (opened, erro
 		wide = under[:strings.LastIndex(under, "/")+1]
 	}
 	every, err := s.driver.List(ctx, wide, deep)
+	whole := err == nil
+	if !whole && wide != under && !errors.Is(err, filesource.ErrLost) {
+		// It may have failed over an entry the pattern never asked for,
+		// which is no reason to fail the run. One it did ask for fails this
+		// listing too.
+		wide = under
+		every, err = s.driver.List(ctx, under, deep)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -383,7 +392,9 @@ func (s *fileSource) open(ctx context.Context, q Query, o Options) (opened, erro
 		return nil, err
 	}
 	out := &listedFiles{source: s, query: *q.Files, pattern: pattern, parts: parts, progress: o.Progress, found: pick(files, pattern, parts, except)}
-	out.found.CaseOnly, out.found.CaseOnlyNames = butForCase(every, *q.Files)
+	if whole { // of a part of the names a count would be wrong
+		out.found.CaseOnly, out.found.CaseOnlyNames = butForCase(every, *q.Files)
+	}
 	out.found.WithSlashes = s.withSlashes(ctx, *q.Files)
 	if name := q.Files.PasswordVar; name != "" && s.lookup != nil {
 		out.query.Excel.Password, _ = s.lookup(name)
