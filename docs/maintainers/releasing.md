@@ -210,6 +210,23 @@ For migration 4, first in the release that brings sweep. It adds columns, builds
 > - **It builds no index on scoot's records.** Coming from v0.1.0 it does: see the notes of the first release after it.
 > - **`plan` and `status` refuse until that first run is done,** and say that the next run will migrate the state schema.
 
+For migration 5, first in the release that brings file sources. It adds nullable columns to `pipeline_runs`, makes the table of loaded files, which starts empty, and lets `load_state.run_id` be empty. It builds no index on a table that has rows, and stops no target. How long it takes was not measured.
+
+**When one release is the first to hold migration 5 and an earlier one,** as 0.3.0 is, which holds 2 to 5, use the text for the earlier ones, as above, and add this:
+
+> - **The same run makes room for file sources:** a table for the list of loaded files, and columns for what a pipeline that reads data files listed, read and left out. Existing pipelines load as before. `status` shows no files for the runs made before, because no earlier version could read one.
+
+**When a release with migration 4 is out already,** use this, with that version in place of `<version>`:
+
+> ## Upgrading from <version>
+>
+> The first `scoot run` with this version changes the tables in which scoot keeps its records (`_scoot`), once in each environment, to make room for file sources. Every pipeline then loads on from where it was: nothing needs a full refresh, watermarks, run keys and past runs are kept, and nothing in a project has to change but its `engine` key.
+>
+> - **Run nothing during the upgrade.** Let every run in the environment's database end first, those of other projects included, and start no other until the first run with this version has ended. A run of the older version that is overtaken stops with its target as it was.
+> - **There is no going back.** After that first run the older version refuses the environment. Projects whose environments use the same database share these tables, so upgrade them together.
+> - **It builds no index on scoot's records.** Coming from v0.1.0 it does: see the notes of the first release after it.
+> - **`plan` and `status` refuse until that first run is done,** and say that the next run will migrate the state schema.
+
 ## Saving a release's records
 
 Every later engine must load on from what a released one left in the state schema. So the repo holds, for each release, a database that its own published scoot left, and `TestARunGoesOnFromTheRecordsOfEveryRelease` (`internal/engine/local/records_test.go`) restores each, runs every strategy over it with today's engine and reads it with `status`. It runs on every pull request.
