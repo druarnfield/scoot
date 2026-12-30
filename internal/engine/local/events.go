@@ -310,11 +310,13 @@ func watermarkText(w engine.RunWatermark) string {
 	return text
 }
 
-// recap is a failed pipeline said again, just before the closing line.
+// recap is a failed pipeline said again, just before the closing line. Its
+// words are not those of the outcome line: where the two sit together they
+// would read as one line printed twice.
 func recap(runID string, pr engine.PipelineResult) engine.Event {
 	return engine.Event{
 		Event: engine.EventLog, Level: engine.LevelError, RunID: &runID, Pipeline: &pr.Pipeline, Error: pr.Error,
-		Message: fmt.Sprintf("failed: %s: %s", pr.Error.Code, pr.Error.Message),
+		Message: fmt.Sprintf("failed in this run: %s: %s", pr.Error.Code, pr.Error.Message),
 	}
 }
 

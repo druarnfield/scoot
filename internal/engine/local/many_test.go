@@ -279,7 +279,8 @@ func TestAFailedPipelineRunDoesNotStopTheOthers(t *testing.T) {
 	}
 
 	// The end of the log: each failed pipeline on one line with its error,
-	// then the closing line.
+	// worded so that it does not read as its outcome line said twice, then
+	// the closing line.
 	if len(sink.list) < 3 {
 		t.Fatalf("%d events", len(sink.list))
 	}
@@ -288,7 +289,7 @@ func TestAFailedPipelineRunDoesNotStopTheOthers(t *testing.T) {
 		ev := tail[i]
 		p := result.Pipelines[i+1]
 		if !is(ev, engine.EventLog, name) || ev.Level != engine.LevelError || ev.Error == nil || *ev.Error != *p.Error ||
-			!strings.Contains(ev.Message, string(p.Error.Code)) || !strings.Contains(ev.Message, p.Error.Message) {
+			ev.Message != fmt.Sprintf("failed in this run: %s: %s", p.Error.Code, p.Error.Message) {
 			t.Errorf("recap %d: %+v, want an error-level log event about %s with its error %+v", i, ev, name, p.Error)
 		}
 	}
