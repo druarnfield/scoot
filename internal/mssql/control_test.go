@@ -221,8 +221,9 @@ func TestALockIsWaitedForAndGrantedWhenItsHolderEnds(t *testing.T) {
 	if !seen {
 		t.Errorf("the lock was refused after %s, and the server never had the session waiting for it", a.after)
 	}
-	// Half of it, and not all: the server may count its wait short.
-	if a.after < wait/2 {
+	// A quarter of it, and not all: a server whose timer runs fast gives the
+	// wait up early, and one was measured at nearly twice the speed.
+	if a.after < wait/4 {
 		t.Errorf("the wait of %s was given up after %s", wait, a.after)
 	}
 	// A refusal is no error: the transaction goes on.
