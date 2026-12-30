@@ -5,11 +5,14 @@ package local_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -117,6 +120,10 @@ type left struct {
 	// marked is what the next run says it marked interrupted; empty when it
 	// should mark nothing.
 	marked string
+	// free says that neither row is held by the dead run's own control
+	// transaction once its run lock is free, so that the next run must mark
+	// at least one of them.
+	free bool
 	// retry is the pipeline's outcome in the next run under the same key.
 	retry engine.Outcome
 }
@@ -130,6 +137,32 @@ func rolledBack(outcome string) left {
 // committed is a run whose commit landed.
 func committed(run string) left {
 	return left{changed: true, pipelineRun: "succeeded", run: run, retry: engine.OutcomeSkipped}
+}
+
+// killedAt is what a run leaves whose process is killed at a stage point.
+func killedAt(strategy string, point engine.StagePoint) left {
+	want := left{pipelineRun: "running", run: "running", marked: "1 earlier run and 1 pipeline run", retry: engine.OutcomeSucceeded}
+	switch point {
+	case engine.StagePointAfterStaging:
+		want.free = true
+	case engine.StagePointAfterLoad:
+		want.loadTable, want.free = true, true
+	case engine.StagePointBeforeCommit:
+		// The server may still be rolling back the control transaction, which
+		// holds the row of the pipeline run
+		// (TestCrashWhatTheDeadRunsOwnControlTransactionKeepsFromBeingMarked).
+		want.loadTable = true
+	case engine.StagePointAfterCommit:
+		want = committed("running")
+		want.marked = "1 earlier run and 0 pipeline runs"
+		// The swap of full drops its emptied load table after the
+		// commit; the others drop theirs in it.
+		want.loadTable = strategy == "full"
+	}
+	// The key table of a sweep is there from the first stage point
+	// on, and is dropped only once the commit is over.
+	want.keyTable = strategy == swept
+	return want
 }
 
 // lastRecorded is the id and the recorded outcome of the project's latest
@@ -146,16 +179,17 @@ WHERE r.project = N'` + f.Project + `' ORDER BY r.run_id DESC`)
 }
 
 // checkLeft checks what the dead run left against want, then runs again
-// under the same run key and checks what it marked and the end state.
-func checkLeft(t *testing.T, f *testdb.Fixture, dir, strategy string, want left) {
+// under the same run key and checks what it marked and the end state. again
+// says that marking the dead run's rows took a second later run (settle).
+func checkLeft(t *testing.T, f *testdb.Fixture, dir, strategy string, want left) (again bool) {
 	t.Helper()
-	checkLeftBy(t, f, dir, strategy, want, func() (engine.RunResult, *events, error) {
+	return checkLeftBy(t, f, dir, strategy, want, func() (engine.RunResult, *events, error) {
 		return keyed(t, f, dir, crashKey, sweeping(strategy))
 	})
 }
 
 // checkLeftBy is checkLeft with the later runs made by later.
-func checkLeftBy(t *testing.T, f *testdb.Fixture, dir, strategy string, want left, later func() (engine.RunResult, *events, error)) {
+func checkLeftBy(t *testing.T, f *testdb.Fixture, dir, strategy string, want left, later func() (engine.RunResult, *events, error)) (again bool) {
 	t.Helper()
 	// The target.
 	wantTarget := untouched
@@ -174,7 +208,7 @@ func checkLeftBy(t *testing.T, f *testdb.Fixture, dir, strategy string, want lef
 	checkTablesLeft(t, f, want)
 
 	// The next run, under the same run key: what it marks, and the retry.
-	next, faults := settle(t, f, dead, want, later)
+	next, again, faults := settle(t, f, dead, want, later)
 	for _, fault := range faults {
 		t.Error(fault)
 	}
@@ -187,6 +221,7 @@ func checkLeftBy(t *testing.T, f *testdb.Fixture, dir, strategy string, want lef
 	}
 	checkWatermark(t, f, strategy, true)
 	checkTablesGone(t, f, dir, want)
+	return again
 }
 
 // settle makes the next run and says what is wrong with what it marked of the
@@ -194,8 +229,11 @@ func checkLeftBy(t *testing.T, f *testdb.Fixture, dir, strategy string, want lef
 // very words, but for one case: marking passes over a row that another
 // session holds at that moment and leaves it to the run after. So when the
 // next run marked fewer rows than the dead run had running, settle makes one
-// more, and judges what the two marked between them.
-func settle(t *testing.T, f *testdb.Fixture, dead string, want left, later func() (engine.RunResult, *events, error)) (next engine.RunResult, faults []string) {
+// more, says so by again, and judges what the two marked between them. A next
+// run that marked nothing at all of a dead run whose two rows were both free
+// to mark is a fault whatever the run after it marks: one row may be held for
+// a moment, and a marking that takes the run for a live one passes over both.
+func settle(t *testing.T, f *testdb.Fixture, dead string, want left, later func() (engine.RunResult, *events, error)) (next engine.RunResult, again bool, faults []string) {
 	t.Helper()
 	fault := func(format string, args ...any) { faults = append(faults, fmt.Sprintf(format, args...)) }
 	next, sink, err := later()
@@ -207,12 +245,16 @@ func settle(t *testing.T, f *testdb.Fixture, dead string, want left, later func(
 	first := markedCounts(t, marked)
 	switch {
 	case first.Runs < running.Runs || first.PipelineRuns < running.PipelineRuns:
+		again = true
 		_, sink, err := later()
 		if err != nil {
 			t.Fatalf("the run after the next: %v", err)
 		}
 		after := markedSaid(sink)
 		t.Logf("the next run says %q, which is not all of the dead run's rows; the run after it says %q", marked, after)
+		if want.free && first == (state.MarkedInterrupted{}) {
+			fault("the next run marked nothing at all of the dead run, whose rows were both free to mark; want %s", want.marked)
+		}
 		second := markedCounts(t, after)
 		if both := (state.MarkedInterrupted{Runs: first.Runs + second.Runs, PipelineRuns: first.PipelineRuns + second.PipelineRuns}); both != running {
 			fault("the next run says %q and the run after it %q, want %s between them", marked, after, want.marked)
@@ -239,7 +281,7 @@ func settle(t *testing.T, f *testdb.Fixture, dead string, want left, later func(
 	+ (SELECT COUNT(*) FROM _scoot.pipeline_runs pr JOIN _scoot.runs r ON r.run_id = pr.run_id WHERE r.project = N'`+f.Project+`' AND pr.outcome = N'running')`)); n != 0 {
 		fault("%d rows of the project are still running after the later runs", n)
 	}
-	return next, faults
+	return next, again, faults
 }
 
 // running is how many rows of each kind the dead run left running.
@@ -588,6 +630,71 @@ func plural(n int) string {
 	return "s"
 }
 
+// allowance counts the subtests in which a check let pass what it allows for
+// now and then, and bounds them: what every subtest needs is no longer an
+// exception but a fault of scoot.
+type allowance struct {
+	// what says, of a subtest, what was let pass.
+	what  string
+	limit int
+
+	mu    sync.Mutex
+	asked int
+	used  []string
+}
+
+// note counts a subtest, and whether it used the allowance.
+func (a *allowance) note(subtest string, used bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.asked++
+	if used {
+		a.used = append(a.used, subtest)
+	}
+}
+
+// count words how often the allowance was used, and over says it was used
+// more often than its limit.
+func (a *allowance) count() (said string, over bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	said = fmt.Sprintf("in %d of %d subtests %s; at most %d may", len(a.used), a.asked, a.what, a.limit)
+	if len(a.used) > 0 {
+		slices.Sort(a.used)
+		said += ": " + strings.Join(a.used, ", ")
+	}
+	return said, len(a.used) > a.limit
+}
+
+// report fails the test when an allowance was used too often, and logs each
+// count when not. go test shows no log of a test that passed, so on GitHub
+// Actions the counts are written to the summary of the job as well.
+func report(t *testing.T, allowances ...*allowance) {
+	t.Helper()
+	var lines strings.Builder
+	for _, a := range allowances {
+		said, over := a.count()
+		if over {
+			t.Error(said)
+		} else {
+			t.Log(said)
+		}
+		fmt.Fprintf(&lines, "- %s: %s\n", t.Name(), said)
+	}
+	path := os.Getenv("GITHUB_STEP_SUMMARY")
+	if path == "" {
+		return
+	}
+	summary, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err == nil {
+		_, err = summary.WriteString(lines.String())
+		err = errors.Join(err, summary.Close())
+	}
+	if err != nil {
+		t.Errorf("write the job's summary: %v", err)
+	}
+}
+
 // tell prints, for a subtest that failed, what only the process knows: how it
 // ended, how long after the signal, and all it wrote to stderr. A process
 // that could not record its outcome in the time it had says so there, and one
@@ -704,6 +811,14 @@ func TestCrashTheProcessSignalledAtAStagePoint(t *testing.T) {
 		t.Skip("needs the test databases")
 	}
 	bin := scootBinary(t)
+	// What the two groups of subtests may let pass, and how often. A stopped
+	// run that did not record itself in time was seen once, and then in none
+	// of 120 (issue 471). A second later run was needed twice in three whole
+	// runs of the suite (issue 503), and in none of the six after them. At
+	// two in three runs, more than three in one run come about once in 200.
+	names := strings.NewReplacer(t.Name()+"/", "")
+	unrecordedRuns := &allowance{what: "the stopped process said it could not record a row in time", limit: 2}
+	secondRuns := &allowance{what: "the next run marked fewer rows than the dead run had running, and the run after it the rest", limit: 3}
 
 	t.Run("SIGKILL", func(t *testing.T) {
 		each(t, func(t *testing.T, strategy string, point engine.StagePoint) {
@@ -713,21 +828,7 @@ func TestCrashTheProcessSignalledAtAStagePoint(t *testing.T) {
 			if ws, ok := r.state.Sys().(syscall.WaitStatus); !ok || !ws.Signaled() || ws.Signal() != syscall.SIGKILL {
 				t.Errorf("the process ended as %s, want killed", r.state)
 			}
-			want := left{pipelineRun: "running", run: "running", marked: "1 earlier run and 1 pipeline run", retry: engine.OutcomeSucceeded}
-			switch point {
-			case engine.StagePointAfterLoad, engine.StagePointBeforeCommit:
-				want.loadTable = true
-			case engine.StagePointAfterCommit:
-				want = committed("running")
-				want.marked = "1 earlier run and 0 pipeline runs"
-				// The swap of full drops its emptied load table after the
-				// commit; the others drop theirs in it.
-				want.loadTable = strategy == "full"
-			}
-			// The key table of a sweep is there from the first stage point
-			// on, and is dropped only once the commit is over.
-			want.keyTable = strategy == swept
-			checkLeft(t, f, dir, strategy, want)
+			secondRuns.note(names.Replace(t.Name()), checkLeft(t, f, dir, strategy, killedAt(strategy, point)))
 		})
 	})
 
@@ -752,9 +853,37 @@ func TestCrashTheProcessSignalledAtAStagePoint(t *testing.T) {
 			if unrecorded != "" {
 				t.Logf("the process said it could not record %s in the time it had: left running for the next run to mark", unrecorded)
 			}
-			checkLeft(t, f, dir, strategy, want)
+			unrecordedRuns.note(names.Replace(t.Name()), unrecorded != "")
+			again := checkLeft(t, f, dir, strategy, want)
+			if want.running() != (state.MarkedInterrupted{}) {
+				secondRuns.note(names.Replace(t.Name()), again)
+			}
 		})
 	})
+
+	report(t, unrecordedRuns, secondRuns)
+}
+
+// An allowance is over its limit from the first use past it, and its count
+// names the subtests that used it.
+func TestCrashAnAllowanceUsedTooOftenIsAFault(t *testing.T) {
+	a := &allowance{what: "it rained", limit: 2}
+	for _, c := range []struct {
+		subtest string
+		used    bool
+		said    string
+		over    bool
+	}{
+		{"mon", false, "in 0 of 1 subtests it rained; at most 2 may", false},
+		{"wed", true, "in 1 of 2 subtests it rained; at most 2 may: wed", false},
+		{"tue", true, "in 2 of 3 subtests it rained; at most 2 may: tue, wed", false},
+		{"thu", true, "in 3 of 4 subtests it rained; at most 2 may: thu, tue, wed", true},
+	} {
+		a.note(c.subtest, c.used)
+		if said, over := a.count(); said != c.said || over != c.over {
+			t.Errorf("after %s: %q and over %v, want %q and %v", c.subtest, said, over, c.said, c.over)
+		}
+	}
 }
 
 // The check of what a dead run left allows for one thing: marking passes over
@@ -773,7 +902,7 @@ func TestCrashAPipelineRunPassedOverIsMarkedByTheRunAfter(t *testing.T) {
 	checkLeftBy(t, f, dir, "full", want, func() (engine.RunResult, *events, error) {
 		runs++
 		if runs == 1 {
-			return runPastAHeldRow(t, f, dir, dead)
+			return runPastHeldRows(t, f, dir, dead, "pipeline_runs")
 		}
 		return keyed(t, f, dir, crashKey)
 	})
@@ -790,9 +919,9 @@ func TestCrashAPipelineRunLeftRunningByTwoLaterRunsIsAFault(t *testing.T) {
 	want := left{pipelineRun: "running", run: "running", marked: "1 earlier run and 1 pipeline run", loadTable: true, retry: engine.OutcomeSucceeded}
 
 	runs := 0
-	_, faults := settle(t, f, dead, want, func() (engine.RunResult, *events, error) {
+	_, _, faults := settle(t, f, dead, want, func() (engine.RunResult, *events, error) {
 		runs++
-		return runPastAHeldRow(t, f, dir, dead)
+		return runPastHeldRows(t, f, dir, dead, "pipeline_runs")
 	})
 	if runs != 2 {
 		t.Errorf("the check made %d later runs, want 2", runs)
@@ -805,6 +934,122 @@ func TestCrashAPipelineRunLeftRunningByTwoLaterRunsIsAFault(t *testing.T) {
 	} {
 		if !strings.Contains(said, fault) {
 			t.Errorf("the faults do not say %q:\n%s", fault, said)
+		}
+	}
+}
+
+// A next run that marks nothing at all of a dead run is a fault where both
+// rows were there to be marked, and not where the dead run's own control
+// transaction may still hold one of them.
+func TestCrashALaterRunThatMarksNothingAtAllIsAFaultWhereBothRowsAreFree(t *testing.T) {
+	bin := ""
+	if _, have := testdb.MSSQL(""); have {
+		bin = scootBinary(t)
+	}
+	for _, c := range []struct {
+		point engine.StagePoint
+		fault bool
+	}{
+		{engine.StagePointAfterLoad, true},
+		{engine.StagePointBeforeCommit, false},
+	} {
+		t.Run(string(c.point), func(t *testing.T) {
+			t.Parallel()
+			f, dir := crashProject(t, "full")
+			signalAt(t, bin, f, dir, c.point, syscall.SIGKILL)
+			dead, _, _ := lastRecorded(t, f)
+
+			runs := 0
+			_, _, faults := settle(t, f, dead, killedAt("full", c.point), func() (engine.RunResult, *events, error) {
+				runs++
+				if runs == 1 {
+					return runPastHeldRows(t, f, dir, dead, "pipeline_runs", "runs")
+				}
+				return keyed(t, f, dir, crashKey)
+			})
+			if runs != 2 {
+				t.Errorf("the check made %d later runs, want 2", runs)
+			}
+			said := strings.Join(faults, "\n")
+			if c.fault && (len(faults) != 1 || !strings.Contains(said, "marked nothing at all")) || !c.fault && len(faults) != 0 {
+				t.Errorf("the faults are %q, want one that says the next run marked nothing at all: %v", said, c.fault)
+			}
+		})
+	}
+}
+
+// What the next run finds when the server has noticed the end of a dead
+// process's run lock connection and not yet that of its control connection.
+// The two are connections of their own, so the run is dead by its lock while
+// its control transaction is still there. Before the commit that transaction
+// holds the row of the pipeline run, whose success it wrote, and only the
+// run's own row can be marked; at the points before it, it holds neither.
+func TestCrashWhatTheDeadRunsOwnControlTransactionKeepsFromBeingMarked(t *testing.T) {
+	bin := ""
+	if _, have := testdb.MSSQL(""); have {
+		bin = scootBinary(t)
+	}
+	for _, c := range []struct {
+		point        engine.StagePoint
+		pipelineRuns int64
+	}{
+		{engine.StagePointAfterStaging, 1},
+		{engine.StagePointAfterLoad, 1},
+		{engine.StagePointBeforeCommit, 0},
+	} {
+		t.Run(string(c.point), func(t *testing.T) {
+			t.Parallel()
+			f, dir := crashProject(t, "full")
+			ctx := context.Background()
+			// markUntil marks until as many rows are marked as wanted: another
+			// test's session may hold a row for a moment.
+			markUntil := func(want state.MarkedInterrupted) (marked state.MarkedInterrupted) {
+				for end := time.Now().Add(20 * time.Second); marked != want && time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+					n, err := state.MarkDeadRunsInterrupted(ctx, f.Server(), f.Project, "test")
+					if err != nil {
+						t.Fatal(err)
+					}
+					marked.Runs += n.Runs
+					marked.PipelineRuns += n.PipelineRuns
+				}
+				return marked
+			}
+			signalOnce(t, bin, f, f.Env(), dir, c.point, syscall.SIGKILL, func(runID string) {
+				endRunLock(t, f, runID)
+				want := state.MarkedInterrupted{Runs: 1, PipelineRuns: c.pipelineRuns}
+				if marked := markUntil(want); marked != want {
+					t.Errorf("with the run lock gone and the control transaction there, marking reached %+v, want %+v", marked, want)
+				}
+				// Looked at again after a moment, what the transaction holds is
+				// still passed over.
+				time.Sleep(200 * time.Millisecond)
+				if n, err := state.MarkDeadRunsInterrupted(ctx, f.Server(), f.Project, "test"); err != nil || n != (state.MarkedInterrupted{}) {
+					t.Errorf("marking again reached %+v, %v; want nothing more", n, err)
+				}
+			}, sweepOption("full")...)
+			rest := state.MarkedInterrupted{PipelineRuns: 1 - c.pipelineRuns}
+			if marked := markUntil(rest); marked != rest {
+				t.Errorf("once the process was gone, marking reached %+v, want %+v", marked, rest)
+			}
+		})
+	}
+}
+
+// endRunLock kills the session that holds a run's lock, from the server, and
+// waits until the lock is free. SQL Server shows the first 32 characters of a
+// lock's name.
+func endRunLock(t *testing.T, f *testdb.Fixture, runID string) {
+	t.Helper()
+	name := "scoot:run:" + runID
+	holders := f.Query("SELECT request_session_id FROM sys.dm_tran_locks WHERE resource_type = 'APPLICATION' AND request_status = 'GRANT' AND CHARINDEX(N'[" + name[:32] + "]', resource_description) > 0")
+	if len(holders) != 1 {
+		t.Fatalf("%d sessions hold the run lock, want 1", len(holders))
+	}
+	f.Exec(fmt.Sprintf("KILL %d", mssql.Int(holders[0][0])))
+	free := "SELECT APPLOCK_TEST(N'public', N'" + name + "', N'Exclusive', N'Session')"
+	for end := time.Now().Add(30 * time.Second); mssql.Int(one(t, f, free)) != 1; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the run lock is still held 30 seconds after its session was killed")
 		}
 	}
 }
@@ -893,11 +1138,11 @@ func TestCrashOnlyARowTheStoppedProcessSpokeOfMayBeLeftRunning(t *testing.T) {
 	}
 }
 
-// runPastAHeldRow runs the project again under the crash run key while
-// another session holds the row of the dead run's pipeline run. It lets go
+// runPastHeldRows runs the project again under the crash run key while
+// another session holds the dead run's row in each of the tables. It lets go
 // once the run has started, which is after it marked the dead runs: held for
-// longer, the row could stop another test's clean-up that this run waits for.
-func runPastAHeldRow(t *testing.T, f *testdb.Fixture, dir, dead string) (engine.RunResult, *events, error) {
+// longer, a row could stop another test's clean-up that this run waits for.
+func runPastHeldRows(t *testing.T, f *testdb.Fixture, dir, dead string, tables ...string) (engine.RunResult, *events, error) {
 	t.Helper()
 	ctx := context.Background()
 	other, err := f.Begin(ctx)
@@ -905,8 +1150,10 @@ func runPastAHeldRow(t *testing.T, f *testdb.Fixture, dir, dead string) (engine.
 		t.Fatal(err)
 	}
 	defer other.Rollback()
-	if rows, err := other.Query(ctx, "SELECT outcome FROM _scoot.pipeline_runs WITH (UPDLOCK, ROWLOCK, INDEX(1)) WHERE run_id = N'"+dead+"'"); err != nil || len(rows) != 1 {
-		t.Fatalf("hold the row of the dead run's pipeline run: %v, %v", rows, err)
+	for _, table := range tables {
+		if rows, err := other.Query(ctx, "SELECT outcome FROM _scoot."+table+" WITH (UPDLOCK, ROWLOCK, INDEX(1)) WHERE run_id = N'"+dead+"'"); err != nil || len(rows) != 1 {
+			t.Fatalf("hold the dead run's row of %s: %v, %v", table, rows, err)
+		}
 	}
 	return runWith(t, env(f.Env()), engine.RunRequest{ProjectDir: dir, RunKey: crashKey}, func(ev engine.Event) {
 		if ev.Event == engine.EventRunStarted {
