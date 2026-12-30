@@ -550,6 +550,55 @@ type signalled struct {
 	stderr string
 }
 
+// butUnrecorded is what a run stopped by a signal leaves when it should have
+// left l, given what the process wrote to stderr. A stopped run has about a
+// second and a half to record that it was interrupted. On a busy server a
+// row is now and then not written in that time: the process then says so of
+// that row, and the row stays running for the next run to mark (issue 471).
+// A row left running that the process did not say so of is still a fault.
+// unrecorded names the rows it said so of, and is empty when it said none.
+func (l left) butUnrecorded(stderr string) (_ left, unrecorded string) {
+	const stays = "the row stays running until the next run marks it interrupted"
+	var rows []string
+	runs, pipelineRuns := 0, 0
+	for _, line := range strings.Split(stderr, "\n") {
+		if !strings.Contains(line, stays) {
+			continue
+		}
+		switch {
+		case strings.Contains(line, "could not record p as interrupted in _scoot.pipeline_runs"):
+			l.pipelineRun, pipelineRuns = "running", 1
+			rows = append(rows, "its pipeline run")
+		case strings.Contains(line, "could not close the run's record in _scoot.runs"):
+			l.run, runs = "running", 1
+			rows = append(rows, "the run")
+		}
+	}
+	if len(rows) == 0 {
+		return l, ""
+	}
+	l.marked = fmt.Sprintf("%d earlier run%s and %d pipeline run%s", runs, plural(runs), pipelineRuns, plural(pipelineRuns))
+	return l, strings.Join(rows, " and ")
+}
+
+func plural(n int) string {
+	if n == 1 {
+		return ""
+	}
+	return "s"
+}
+
+// tell prints, for a subtest that failed, what only the process knows: how it
+// ended, how long after the signal, and all it wrote to stderr. A process
+// that could not record its outcome in the time it had says so there, and one
+// that was ended for not stopping in time says that (issue 471). Defer it.
+func (r signalled) tell(t *testing.T) {
+	t.Helper()
+	if t.Failed() {
+		t.Logf("the process ended as %s, %s after the signal, and wrote to stderr:\n%s", r.state, r.took.Round(time.Millisecond), r.stderr)
+	}
+}
+
 // signalAt starts `scoot run` under the crash run key as a process of its
 // own, waits until it stands at the stage point, sends it the signal and
 // waits for it to end.
@@ -561,6 +610,13 @@ func signalAt(t *testing.T, bin string, f *testdb.Fixture, dir string, point eng
 // signalWith is signalAt for a project that reads more variables than the
 // fixture's.
 func signalWith(t *testing.T, bin string, f *testdb.Fixture, variables map[string]string, dir string, point engine.StagePoint, signal syscall.Signal, options ...string) signalled {
+	t.Helper()
+	return signalOnce(t, bin, f, variables, dir, point, signal, nil, options...)
+}
+
+// signalOnce is signalWith, and calls standing with the run id once the
+// process stands at the stage point, before it sends the signal.
+func signalOnce(t *testing.T, bin string, f *testdb.Fixture, variables map[string]string, dir string, point engine.StagePoint, signal syscall.Signal, standing func(runID string), options ...string) signalled {
 	t.Helper()
 	reached := filepath.Join(t.TempDir(), "reached")
 	cmd := exec.Command(bin, append([]string{"run", "--project-dir", dir, "--run-key", crashKey}, options...)...)
@@ -604,6 +660,9 @@ func signalWith(t *testing.T, bin string, f *testdb.Fixture, variables map[strin
 			t.Fatalf("the run never reached %s:\n%s", point, stderr.String())
 		}
 		time.Sleep(20 * time.Millisecond)
+	}
+	if standing != nil {
+		standing(string(runID))
 	}
 	if err := cmd.Process.Signal(signal); err != nil {
 		t.Fatalf("signal the process: %v", err)
@@ -650,6 +709,7 @@ func TestCrashTheProcessSignalledAtAStagePoint(t *testing.T) {
 		each(t, func(t *testing.T, strategy string, point engine.StagePoint) {
 			f, dir := crashProject(t, strategy)
 			r := signalAt(t, bin, f, dir, point, syscall.SIGKILL, sweepOption(strategy)...)
+			defer r.tell(t)
 			if ws, ok := r.state.Sys().(syscall.WaitStatus); !ok || !ws.Signaled() || ws.Signal() != syscall.SIGKILL {
 				t.Errorf("the process ended as %s, want killed", r.state)
 			}
@@ -675,6 +735,8 @@ func TestCrashTheProcessSignalledAtAStagePoint(t *testing.T) {
 		each(t, func(t *testing.T, strategy string, point engine.StagePoint) {
 			f, dir := crashProject(t, strategy)
 			r := signalAt(t, bin, f, dir, point, syscall.SIGTERM, sweepOption(strategy)...)
+			defer r.tell(t)
+			t.Logf("the process ended %s after SIGTERM", r.took.Round(time.Millisecond))
 			if r.state.ExitCode() != 143 {
 				t.Errorf("exit %d, want 143:\n%s", r.state.ExitCode(), r.stderr)
 			}
@@ -685,6 +747,10 @@ func TestCrashTheProcessSignalledAtAStagePoint(t *testing.T) {
 			want := rolledBack("interrupted")
 			if point == engine.StagePointAfterCommit {
 				want = committed("interrupted")
+			}
+			want, unrecorded := want.butUnrecorded(r.stderr)
+			if unrecorded != "" {
+				t.Logf("the process said it could not record %s in the time it had: left running for the next run to mark", unrecorded)
 			}
 			checkLeft(t, f, dir, strategy, want)
 		})
@@ -739,6 +805,90 @@ func TestCrashAPipelineRunLeftRunningByTwoLaterRunsIsAFault(t *testing.T) {
 	} {
 		if !strings.Contains(said, fault) {
 			t.Errorf("the faults do not say %q:\n%s", fault, said)
+		}
+	}
+}
+
+// A run stopped by SIGTERM has a moment to record that it was interrupted. On
+// a server that does not answer in that moment, here because another session
+// holds the run's two rows, it says of each row that it could not record it,
+// exits 143 in time all the same, and leaves both rows running; the next run
+// marks them, as it does a dead run's. This is what issue 471 saw once, by
+// itself, on a loaded machine.
+func TestCrashARunStoppedBySIGTERMThatCannotRecordItInTimeLeavesItsRowsToTheNextRun(t *testing.T) {
+	t.Parallel()
+	f, dir := crashProject(t, "full")
+	ctx := context.Background()
+	other, err := f.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Rollback()
+	r := signalOnce(t, scootBinary(t), f, f.Env(), dir, engine.StagePointAfterLoad, syscall.SIGTERM, func(runID string) {
+		for _, table := range []string{"pipeline_runs", "runs"} {
+			hold, cancel := context.WithTimeout(ctx, 30*time.Second)
+			rows, err := other.Query(hold, "SELECT outcome FROM _scoot."+table+" WITH (UPDLOCK, ROWLOCK, INDEX(1)) WHERE run_id = N'"+runID+"'")
+			cancel()
+			if err != nil || len(rows) != 1 {
+				t.Fatalf("hold the run's row of %s: %v, %v", table, rows, err)
+			}
+		}
+	})
+	other.Rollback()
+	defer r.tell(t)
+
+	if r.state.ExitCode() != 143 {
+		t.Errorf("exit %d, want 143", r.state.ExitCode())
+	}
+	if r.took > 8*time.Second {
+		t.Errorf("the process ended %s after SIGTERM, want within about 5 seconds", r.took)
+	}
+	for _, said := range []string{
+		"could not record p as interrupted in _scoot.pipeline_runs",
+		"could not close the run's record in _scoot.runs",
+	} {
+		if !strings.Contains(r.stderr, said) || strings.Count(r.stderr, "the row stays running until the next run marks it interrupted") != 2 {
+			t.Errorf("stderr does not say %q and, twice, that the row stays running", said)
+		}
+	}
+	// The SIGTERM subtests read the process's words the same way.
+	want, unrecorded := rolledBack("interrupted").butUnrecorded(r.stderr)
+	if unrecorded != "its pipeline run and the run" {
+		t.Errorf("the process is read as saying it could not record %q, want its pipeline run and the run", unrecorded)
+	}
+	if held := (left{pipelineRun: "running", run: "running", marked: "1 earlier run and 1 pipeline run", retry: engine.OutcomeSucceeded}); want != held {
+		t.Errorf("the run is expected to leave %+v, want %+v", want, held)
+	}
+	checkLeft(t, f, dir, "full", want)
+}
+
+// A row is expected to be left running only where the process said it could
+// not record that row: a stopped run that says nothing must have recorded
+// both, and one that speaks of one row must have recorded the other.
+func TestCrashOnlyARowTheStoppedProcessSpokeOfMayBeLeftRunning(t *testing.T) {
+	const (
+		pipelineRun = "WARN - state_unwritable: could not record p as interrupted in _scoot.pipeline_runs: context deadline exceeded; the row stays running until the next run marks it interrupted\n"
+		run         = "WARN - state_unwritable: could not close the run's record in _scoot.runs: context deadline exceeded; the row stays running until the next run marks it interrupted\n"
+		other       = "WARN - received SIGTERM: stopping\nWARN p interrupted after 8.3 s\n"
+	)
+	for _, c := range []struct {
+		name, stderr string
+		from, want   left
+		unrecorded   string
+	}{
+		{"nothing said", other, rolledBack("interrupted"), rolledBack("interrupted"), ""},
+		{"the pipeline run", other + pipelineRun, rolledBack("interrupted"),
+			left{pipelineRun: "running", run: "interrupted", marked: "0 earlier runs and 1 pipeline run", retry: engine.OutcomeSucceeded}, "its pipeline run"},
+		{"the run", other + run, rolledBack("interrupted"),
+			left{pipelineRun: "interrupted", run: "running", marked: "1 earlier run and 0 pipeline runs", retry: engine.OutcomeSucceeded}, "the run"},
+		{"both", pipelineRun + other + run, rolledBack("interrupted"),
+			left{pipelineRun: "running", run: "running", marked: "1 earlier run and 1 pipeline run", retry: engine.OutcomeSucceeded}, "its pipeline run and the run"},
+		{"the run, after the commit", other + run, committed("interrupted"),
+			left{changed: true, pipelineRun: "succeeded", run: "running", marked: "1 earlier run and 0 pipeline runs", retry: engine.OutcomeSkipped}, "the run"},
+	} {
+		got, unrecorded := c.from.butUnrecorded(c.stderr)
+		if got != c.want || unrecorded != c.unrecorded {
+			t.Errorf("%s: left %+v and %q, want %+v and %q", c.name, got, unrecorded, c.want, c.unrecorded)
 		}
 	}
 }
