@@ -584,7 +584,7 @@ func TestTheExplanationPagesSayNoMoreThanTheirSources(t *testing.T) {
 		}},
 		// The retries as internal/ssas and internal/extract have them.
 		{run, []string{"it tries two things up to three times", "a statement sent to an SSAS source"}, []string{
-			"a chunk or an unchunked extract", "the fetch of a remote data file", "the listing of a remote source", "lost connection",
+			"a chunk or an unchunked extract", "the fetch of a remote data file", "the second listing of a remote source", "lost connection",
 		}},
 		// The drop of a load table is tried, and the next run that loads makes it.
 		{run, []string{"is left, which scoot drops. "}, []string{"which scoot drops then or at the pipeline's next run that loads"}},
