@@ -51,6 +51,11 @@ type Source struct {
 	Columns []source.Column
 	// Chunked says the pipeline reads its query in chunks.
 	Chunked bool
+	// ValuesStatementRan says the pipeline's values statement was run to its
+	// end while the source was read: its rows are the source rows a plan
+	// reads. False for chunk values that are listed, and for a statement
+	// that failed or was never sent.
+	ValuesStatementRan bool
 	// NoRow says the query is an MDX statement with no row, in any of its
 	// chunks. The server names the columns of an axis only when it has a
 	// member, so the first FromTarget of Columns are the target's, which the

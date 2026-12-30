@@ -37,7 +37,8 @@
       "skip": null,
       "watermark": null,
       "sweep": null,
-      "files": null
+      "files": null,
+      "values_statement_ran": false
     },
     {
       "pipeline": "fact_activity",
@@ -89,7 +90,8 @@
       "skip": null,
       "watermark": null,
       "sweep": null,
-      "files": null
+      "files": null,
+      "values_statement_ran": false
     },
     {
       "pipeline": "fact_ledger",
@@ -113,7 +115,8 @@
       "skip": null,
       "watermark": null,
       "sweep": null,
-      "files": null
+      "files": null,
+      "values_statement_ran": false
     },
     {
       "pipeline": "hist_account",
@@ -140,7 +143,8 @@
       },
       "watermark": null,
       "sweep": null,
-      "files": null
+      "files": null,
+      "values_statement_ran": false
     },
     {
       "pipeline": "hist_customers",
@@ -167,7 +171,8 @@
       "skip": null,
       "watermark": null,
       "sweep": null,
-      "files": null
+      "files": null,
+      "values_statement_ran": false
     },
     {
       "pipeline": "hist_notes",
@@ -194,7 +199,8 @@
       },
       "watermark": null,
       "sweep": null,
-      "files": null
+      "files": null,
+      "values_statement_ran": false
     },
     {
       "pipeline": "new_notes",
@@ -229,7 +235,8 @@
       "skip": null,
       "watermark": null,
       "sweep": null,
-      "files": null
+      "files": null,
+      "values_statement_ran": false
     }
   ]
 }

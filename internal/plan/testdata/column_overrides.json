@@ -37,7 +37,8 @@
       "skip": null,
       "watermark": null,
       "sweep": null,
-      "files": null
+      "files": null,
+      "values_statement_ran": false
     },
     {
       "pipeline": "products_jp",
@@ -64,7 +65,8 @@
       "skip": null,
       "watermark": null,
       "sweep": null,
-      "files": null
+      "files": null,
+      "values_statement_ran": false
     },
     {
       "pipeline": "products_new",
@@ -114,7 +116,8 @@
       "skip": null,
       "watermark": null,
       "sweep": null,
-      "files": null
+      "files": null,
+      "values_statement_ran": false
     },
     {
       "pipeline": "products_old",
@@ -181,7 +184,8 @@
       "skip": null,
       "watermark": null,
       "sweep": null,
-      "files": null
+      "files": null,
+      "values_statement_ran": false
     },
     {
       "pipeline": "products_typo",
@@ -208,7 +212,8 @@
       "skip": null,
       "watermark": null,
       "sweep": null,
-      "files": null
+      "files": null,
+      "values_statement_ran": false
     }
   ]
 }

@@ -7,7 +7,7 @@ For the person who writes a project's files or runs scoot: what `validate`, `pla
 - `scoot plan`: connects to the environment and each selected source, reads metadata only (no source row), and never writes.
 - For an SSAS source the metadata is the schema block at the head of the statement's response, so `plan` sends the pipeline's statement, reads that block and closes the connection; it waits as long as the server takes to start answering.
 - A clean plan of an SSAS pipeline does not prove the account may read the rows: a permission error can arrive after the schema block and is met only by a run, and the header of such a plan says so.
-- When chunk values come from a values statement, `plan` runs that statement to its end to get the first chunk value: its rows are the only source rows `plan` reads, though its header still says no source rows were read.
+- When chunk values come from a values statement, `plan` runs that statement to its end to get the first chunk value: its rows are the only source rows `plan` reads. The header of such a plan names the pipelines whose values statement it ran and says that no other source row was read, and the JSON document has `values_statement_ran` on each pipeline.
 - It shows each pipeline's action, definition changes, warnings, and any block with what to do.
 - A column added in place, or a clustered index changed in place, under append or group replace is made by a run that extracts rows: an empty extract leaves the target as it is and the change waits.
 - A pipeline is blocked in `plan` for the same reasons it would fail in `run`.

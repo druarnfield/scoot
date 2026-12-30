@@ -37,7 +37,8 @@
       "skip": null,
       "watermark": null,
       "sweep": null,
-      "files": null
+      "files": null,
+      "values_statement_ran": false
     },
     {
       "pipeline": "orders",
@@ -69,7 +70,8 @@
         "reason": "reread"
       },
       "sweep": null,
-      "files": null
+      "files": null,
+      "values_statement_ran": false
     },
     {
       "pipeline": "plain",
@@ -95,7 +97,8 @@
       "skip": null,
       "watermark": null,
       "sweep": null,
-      "files": null
+      "files": null,
+      "values_statement_ran": false
     },
     {
       "pipeline": "unrecorded",
@@ -127,7 +130,8 @@
         "reason": "watermark_missing"
       },
       "sweep": null,
-      "files": null
+      "files": null,
+      "values_statement_ran": false
     }
   ]
 }

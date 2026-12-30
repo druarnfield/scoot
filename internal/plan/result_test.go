@@ -657,7 +657,8 @@ func TestEveryPlanFieldIsAlwaysPresentAndNoListIsNull(t *testing.T) {
 	}
 	entry := keys(pipelines[0])
 	want("a pipeline", entry, "pipeline", "source", "source_type", "target", "strategy", "group_by", "key", "clustered_index", "outcome", "action",
-		"first_run", "grants_lost", "creates_schema", "target_rows", "definition", "definition_changes", "warnings", "block", "skip", "watermark", "sweep", "files")
+		"first_run", "grants_lost", "creates_schema", "target_rows", "definition", "definition_changes", "warnings", "block", "skip", "watermark", "sweep", "files",
+		"values_statement_ran")
 	for _, list := range []string{"group_by", "key", "definition_changes", "warnings"} {
 		if string(entry[list]) != "[]" {
 			t.Errorf("%s is %s, want []", list, entry[list])

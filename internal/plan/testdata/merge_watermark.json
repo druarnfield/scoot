@@ -45,7 +45,8 @@
         "reason": "no_value_recorded"
       },
       "sweep": null,
-      "files": null
+      "files": null,
+      "values_statement_ran": false
     },
     {
       "pipeline": "fresh",
@@ -98,7 +99,8 @@
         "reason": "first_run"
       },
       "sweep": null,
-      "files": null
+      "files": null,
+      "values_statement_ran": false
     },
     {
       "pipeline": "late",
@@ -130,7 +132,8 @@
         "reason": "record"
       },
       "sweep": null,
-      "files": null
+      "files": null,
+      "values_statement_ran": false
     },
     {
       "pipeline": "late_numbers",
@@ -162,7 +165,8 @@
         "reason": "record"
       },
       "sweep": null,
-      "files": null
+      "files": null,
+      "values_statement_ran": false
     },
     {
       "pipeline": "misfit",
@@ -191,7 +195,8 @@
       "skip": null,
       "watermark": null,
       "sweep": null,
-      "files": null
+      "files": null,
+      "values_statement_ran": false
     },
     {
       "pipeline": "numbers",
@@ -223,7 +228,8 @@
         "reason": "record"
       },
       "sweep": null,
-      "files": null
+      "files": null,
+      "values_statement_ran": false
     },
     {
       "pipeline": "orders",
@@ -255,7 +261,8 @@
         "reason": "record"
       },
       "sweep": null,
-      "files": null
+      "files": null,
+      "values_statement_ran": false
     },
     {
       "pipeline": "plain",
@@ -281,7 +288,8 @@
       "skip": null,
       "watermark": null,
       "sweep": null,
-      "files": null
+      "files": null,
+      "values_statement_ran": false
     },
     {
       "pipeline": "text",
@@ -310,7 +318,8 @@
       "skip": null,
       "watermark": null,
       "sweep": null,
-      "files": null
+      "files": null,
+      "values_statement_ran": false
     },
     {
       "pipeline": "unrecorded",
@@ -348,7 +357,8 @@
         "reason": "watermark_missing"
       },
       "sweep": null,
-      "files": null
+      "files": null,
+      "values_statement_ran": false
     }
   ]
 }

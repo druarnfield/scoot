@@ -117,6 +117,11 @@ type PipelinePlan struct {
 	// them; nil for any other source, when the pipeline is skipped, and
 	// when its source could not be listed.
 	Files *PlanFiles `json:"files"`
+	// ValuesStatementRan says this plan ran the pipeline's values statement
+	// to its end for its chunk values: the one read of source rows a plan
+	// makes. False when the pipeline has none, when it is skipped, when its
+	// source could not be reached, and when the statement failed.
+	ValuesStatementRan bool `json:"values_statement_ran"`
 }
 
 // PlanFiles is the listing a plan made for a pipeline that reads data

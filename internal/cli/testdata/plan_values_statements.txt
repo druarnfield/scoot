@@ -1,0 +1,31 @@
+scoot plan   project finance_dw   environment prod   5 pipelines selected
+Metadata only, but for the values statements of forecast, sales and stock: each was run to its end, and no other source row was read. A clean plan does not prove the account may read the rows.
+
+  PIPELINE  STRATEGY  TARGET           ACTION        DEFINITION  NOTES
+! budget    full      dw.stg.budget    CREATE TABLE  new
+! forecast  full      dw.stg.forecast  CREATE TABLE  new
+! sales     full      dw.stg.sales     CREATE TABLE  new
+x stock     full      dw.stg.stock     BLOCKED       -           invalid chunk values
+! totals    full      dw.stg.totals    CREATE TABLE  new
+
+Details (only pipelines marked ! or x)
+
+! budget   first run: creates the table dw.stg.budget
+    + Month   bigint
+    + Amount  decimal(19,4)
+
+! forecast   first run: creates the table dw.stg.forecast
+    + Month   bigint
+    + Amount  decimal(19,4)
+
+! sales   first run: creates the table dw.stg.sales
+    + Month   bigint
+    + Amount  decimal(19,4)
+
+x stock   invalid_chunk_values: the chunk values of the query file queries/stock.dax could not be taken from its values statement on the source cube: it returned 1 twice, in rows 1 and 3
+
+! totals   first run: creates the table dw.stg.totals
+    + Month   bigint
+    + Amount  decimal(19,4)
+
+Plan: 4 would run, 1 blocked, 0 skipped, 0 warnings.

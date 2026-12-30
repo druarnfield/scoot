@@ -125,6 +125,11 @@ func (s *ssasSource) open(ctx context.Context, q Query, o Options) (_ opened, er
 	// cannot be chunk values is a fault of its own.
 	values, err := s.chunkValues(ctx, q.Chunks, limit)
 	var invalid *ssas.InvalidChunkValuesError
+	// The statement ran to its end where it gave values, and where what it
+	// gave cannot be chunk values: the source did not fail.
+	if told := o.Progress.ValuesStatementRan; told != nil && q.Chunks != nil && q.Chunks.Statement != "" && (err == nil || errors.As(err, &invalid)) {
+		told()
+	}
 	switch {
 	case errors.As(err, &invalid):
 		return nil, &InvalidChunkValuesError{err: invalid}

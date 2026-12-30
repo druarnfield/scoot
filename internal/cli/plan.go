@@ -99,6 +99,26 @@ func readsFiles(p engine.PipelinePlan) bool {
 	return p.Files != nil || slices.Contains(fileSourceTypes, p.SourceType)
 }
 
+// valuesStatementsRun says which pipelines' values statements the plan ran to
+// their end, as the header's exception to "no source rows were read"; empty
+// when it ran none.
+func valuesStatementsRun(pipelines []engine.PipelinePlan) string {
+	var names []string
+	for _, p := range pipelines {
+		if p.ValuesStatementRan {
+			names = append(names, p.Pipeline)
+		}
+	}
+	switch len(names) {
+	case 0:
+		return ""
+	case 1:
+		return "the values statement of " + names[0] + ": it was run to its end"
+	}
+	last := len(names) - 1
+	return "the values statements of " + strings.Join(names[:last], ", ") + " and " + names[last] + ": each was run to its end"
+}
+
 // planText is the text form of a Plan result: a header, one line per
 // pipeline, the details of the marked pipelines, and a one-line summary. It
 // adds no fact to the result.
@@ -124,11 +144,19 @@ func planText(result engine.PlanResult) string {
 	// A file pipeline's promise is its own: a plan lists its data files and
 	// opens none.
 	files := slices.ContainsFunc(result.Pipelines, readsFiles)
-	if files {
-		b.WriteString("\nMetadata only: no source rows were read, no row of a data file was read into a table, and nothing was written.")
-	} else {
-		b.WriteString("\nMetadata only: no source rows were read.")
+	// The rows of a values statement are source rows, and a plan that ran
+	// one read them: it says of which pipelines, and that it read no other.
+	read := "Metadata only: no source rows were read"
+	if ran := valuesStatementsRun(result.Pipelines); ran != "" {
+		read = "Metadata only, but for " + ran + ", and no other source row was read"
+		if files {
+			read = "Metadata only, but for " + ran + ", no other source row was read"
+		}
 	}
+	if files {
+		read += ", no row of a data file was read into a table, and nothing was written"
+	}
+	b.WriteString("\n" + read + ".")
 	// Plan stops at an SSAS statement's schema block, and a permission
 	// error can come after it.
 	if slices.ContainsFunc(result.Pipelines, func(p engine.PipelinePlan) bool { return p.SourceType == sourceTypeSSAS }) {
