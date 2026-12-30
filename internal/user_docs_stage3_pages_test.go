@@ -109,7 +109,7 @@ func TestClaimsCorrectedInOnePlaceAreCorrectedInTheOther(t *testing.T) {
 // workbook's page (3E).
 func TestTheEncryptedWorkbookPageHasItsSiblingsCorrections(t *testing.T) {
 	pageHas(t, encryptedWorkbookPage, "",
-		"Here it is the folder that holds `people`.",
+		"Here it is the folder that holds `workbooks`.",
 		"a title, a line and an empty row above the header",
 		"Your shell fills in `SALES_SHARE_ROOT` here",
 		"With the image, `PAY_RATES_PASSWORD` goes in the env file",
