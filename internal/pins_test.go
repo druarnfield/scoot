@@ -5,7 +5,6 @@ package internal_test
 
 import (
 	"fmt"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -24,7 +23,15 @@ var driverLine = regexp.MustCompile(`(?m)^(?:require |\t)github\.com/duckdb/duck
 // anything a build reads spells it a second time. Documents and tests may
 // name the version; they do not choose it.
 func TestDuckDBIsPinnedOnlyByTheDriverLine(t *testing.T) {
-	root := ".."
+	for _, problem := range secondDuckDBPins(t, "..") {
+		t.Error(problem)
+	}
+}
+
+// secondDuckDBPins says which lines of the checkout at root spell the DuckDB
+// version its go.mod pins.
+func secondDuckDBPins(t *testing.T, root string) (problems []string) {
+	t.Helper()
 	mod, err := os.ReadFile(filepath.Join(root, "go.mod"))
 	if err != nil {
 		t.Fatal(err)
@@ -37,41 +44,33 @@ func TestDuckDBIsPinnedOnlyByTheDriverLine(t *testing.T) {
 	version := fmt.Sprintf("%d.%d.%d", encoded/10000, encoded/100%100, encoded%100)
 	pins := []string{version, string(m[1])}
 
-	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+	for _, rel := range trackedFiles(t, root) {
+		// docs are documents; testdata is the tests', whose recorded values may
+		// hold the digits of a version by chance; and third_party is the changed
+		// drivers, other people's code whose tables hold them too.
+		if strings.HasPrefix(rel, "docs/") || strings.HasPrefix(rel, "third_party/") || strings.Contains("/"+rel, "/testdata/") {
+			continue
+		}
+		if rel == "go.mod" || rel == "go.sum" || strings.HasSuffix(rel, ".md") || strings.HasSuffix(rel, "_test.go") {
+			continue
+		}
+		file := filepath.Join(root, filepath.FromSlash(rel))
+		if info, err := os.Lstat(file); err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		data, err := os.ReadFile(file)
 		if err != nil {
-			return err
-		}
-		rel, _ := filepath.Rel(root, path)
-		name := d.Name()
-		if d.IsDir() {
-			// .cache holds downloaded tools; docs are documents;
-			// testdata is the tests', whose recorded values may hold the
-			// digits of a version by chance; and third_party is the changed
-			// drivers, other people's code whose tables hold them too.
-			if rel == ".git" || rel == ".cache" || rel == "docs" || rel == "third_party" || name == "testdata" {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if rel == "go.mod" || rel == "go.sum" || strings.HasSuffix(name, ".md") || strings.HasSuffix(name, "_test.go") || !d.Type().IsRegular() {
-			return nil
-		}
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return err
+			t.Fatal(err)
 		}
 		for n, line := range strings.Split(string(data), "\n") {
 			for _, pin := range pins {
 				if strings.Contains(line, pin) {
-					t.Errorf("%s:%d names DuckDB %s (%q); the driver line in go.mod is the only pin", rel, n+1, version, strings.TrimSpace(line))
+					problems = append(problems, fmt.Sprintf("%s:%d names DuckDB %s (%q); the driver line in go.mod is the only pin", rel, n+1, version, strings.TrimSpace(line)))
 				}
 			}
 		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
 	}
+	return problems
 }
 
 // TestDependabotCoversEverythingButTheDuckDBDriver reads .github/dependabot.yml
