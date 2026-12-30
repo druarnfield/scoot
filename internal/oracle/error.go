@@ -93,7 +93,9 @@ func (d *Database) failed(ctx context.Context, err error, at doing) error {
 		if d.cfg.TCPS {
 			text += "; with tcps: true the port must be the listener's TCPS port"
 		}
-		return &Error{Text: text, Cause: err}
+		return &Error{Text: text + d.mayBeTCPS(), Cause: err}
+	case at == connecting && errors.Is(err, brokenByPeer) && errors.As(err, &dial):
+		return &Error{Text: fmt.Sprintf("could not connect to the Oracle server at %s: %v", d.address(), dial.Err) + d.mayBeTCPS(), Cause: err}
 	case at == connecting && errors.As(err, &dial):
 		return &Error{Text: fmt.Sprintf("could not connect to the Oracle server at %s: %v", d.address(), dial.Err), Cause: err}
 	case at == connecting:
@@ -104,6 +106,17 @@ func (d *Database) failed(ctx context.Context, err error, at doing) error {
 		return &Error{Text: text, Cause: err}
 	}
 	return &Error{Text: withoutPosition(err.Error()), Cause: err}
+}
+
+// mayBeTCPS is the advice for a handshake the server ended by resetting or
+// closing the connection, as a TCPS port does when it is asked for TCP. It
+// is "may be": a firewall does the same. There is none with tcps on, nor
+// once the login is through, when the port has shown that it speaks TCP.
+func (d *Database) mayBeTCPS() string {
+	if d.cfg.TCPS || d.conn != nil {
+		return ""
+	}
+	return "; the port may be the listener's TCPS port: if it is, set tcps: true"
 }
 
 // lost says the error is the connection going away under a statement: the
