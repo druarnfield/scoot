@@ -214,49 +214,9 @@ func TestARunStoppedInItsApplyOnAServerThatSaysNothingLeavesTheTargetAsItWas(t *
 	if now := objectID(t, f, "dst"); now != before {
 		t.Errorf("the target was replaced: object id %d, was %d", now, before)
 	}
-	// The rows: interrupted, or left running and said so.
 	where := "run_id = N'" + run.result.RunID + "'"
-	leftRunning := 0
-	for table, could := range map[string]string{"pipeline_runs": "could not record dst as interrupted", "runs": "could not close the run's record"} {
-		outcome, _ := stateOutcome(t, f, table, where)
-		switch outcome {
-		case "interrupted":
-		case "running":
-			leftRunning++
-			said := false
-			for _, ev := range run.sink.list {
-				said = said || (ev.Level == engine.LevelWarn || ev.Level == engine.LevelError) && strings.Contains(ev.Message, could)
-			}
-			if !said {
-				t.Errorf("the row of the stopped run in %s is left running, and the run never said %q; after the cancellation:\n%s", table, could, strings.Join(run.after, "\n"))
-			}
-		default:
-			t.Errorf("the row of the stopped run in %s is recorded as %q, want interrupted or running", table, outcome)
-		}
-	}
-
-	// The next run takes the target's lock once the server has rolled the
-	// stopped run back; one that comes before that fails and says so. What
-	// the stopped run left running is marked by the first run after it.
-	var marked []string
-	deadline := time.Now().Add(time.Minute)
-	for {
-		next, sink, err := straight()
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, ev := range sink.list {
-			if ev.Event == engine.EventLog && ev.Level == engine.LevelWarn && strings.HasPrefix(ev.Message, "marked ") {
-				marked = append(marked, ev.Message)
-			}
-		}
-		if p := next.Pipelines[0]; p.Error != nil && p.Error.Code == engine.FailTargetLockHeld && time.Now().Before(deadline) {
-			time.Sleep(500 * time.Millisecond)
-			continue
-		}
-		succeeded(t, next, err)
-		break
-	}
+	leftRunning := stoppedRows(t, f, run)
+	marked := runsUntilTheLockIsFree(t, straight)
 	wantMarked := []string{"marked 1 earlier run and 1 pipeline run as interrupted: their process ended without recording an outcome"}
 	if leftRunning == 0 {
 		wantMarked = nil
@@ -278,5 +238,57 @@ func TestARunStoppedInItsApplyOnAServerThatSaysNothingLeavesTheTargetAsItWas(t *
 	}
 	if exists(t, f, "scoot_load_dst") {
 		t.Error("the load table is still there after the next run")
+	}
+}
+
+// stoppedRows checks the rows of a stopped run: each is recorded as
+// interrupted, or is left running and the run said it could not record it.
+// It gives how many are left running.
+func stoppedRows(t *testing.T, f *testdb.Fixture, run cancelled) (leftRunning int) {
+	t.Helper()
+	where := "run_id = N'" + run.result.RunID + "'"
+	for table, could := range map[string]string{"pipeline_runs": "could not record dst as interrupted", "runs": "could not close the run's record"} {
+		outcome, _ := stateOutcome(t, f, table, where)
+		switch outcome {
+		case "interrupted":
+		case "running":
+			leftRunning++
+			said := false
+			for _, ev := range run.sink.list {
+				said = said || (ev.Level == engine.LevelWarn || ev.Level == engine.LevelError) && strings.Contains(ev.Message, could)
+			}
+			if !said {
+				t.Errorf("the row of the stopped run in %s is left running, and the run never said %q; after the cancellation:\n%s", table, could, strings.Join(run.after, "\n"))
+			}
+		default:
+			t.Errorf("the row of the stopped run in %s is recorded as %q, want interrupted or running", table, outcome)
+		}
+	}
+	return leftRunning
+}
+
+// runsUntilTheLockIsFree makes the next run, and again while it fails because
+// the target's lock is held: the server holds it until it has rolled the
+// stopped run back. The last must succeed. It gives what the runs said they
+// marked as interrupted.
+func runsUntilTheLockIsFree(t *testing.T, run func() (engine.RunResult, *events, error)) (marked []string) {
+	t.Helper()
+	deadline := time.Now().Add(time.Minute)
+	for {
+		next, sink, err := run()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, ev := range sink.list {
+			if ev.Event == engine.EventLog && ev.Level == engine.LevelWarn && strings.HasPrefix(ev.Message, "marked ") {
+				marked = append(marked, ev.Message)
+			}
+		}
+		if p := next.Pipelines[0]; p.Error != nil && p.Error.Code == engine.FailTargetLockHeld && time.Now().Before(deadline) {
+			time.Sleep(500 * time.Millisecond)
+			continue
+		}
+		succeeded(t, next, err)
+		return marked
 	}
 }
