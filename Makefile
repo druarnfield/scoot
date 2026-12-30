@@ -510,3 +510,13 @@ bench-ssas-profile:
 proof-workbooks:
 	@test -n "$(WORKBOOKS)" || { echo "usage: make proof-workbooks WORKBOOKS=<a folder outside the repo>"; exit 2; }
 	scripts/workbook-proof.sh "$(WORKBOOKS)"
+
+## measure-clock: issue #470's measurement of SQL Server's waits and clock beside Go's, its readings in OUT; PHASE names them
+PHASE ?= idle
+measure-clock: databases
+	$(DATABASE_ENV) SCOOT_MEASURE_CLOCK='$(OUT)' SCOOT_MEASURE_CLOCK_PHASE=$(PHASE) go test -count=1 -v -timeout 30m -run '^TestMeasureTheServersClock$$' ./internal/testdb
+
+## measure-tests: issue #470's two tests, or what RUN and PKG name, COUNT times with FLAGS
+COUNT ?= 20
+measure-tests: databases
+	$(DATABASE_ENV) go test $(FLAGS) -count=$(COUNT) -timeout 60m -run '$(value RUN)' $(PKG)
