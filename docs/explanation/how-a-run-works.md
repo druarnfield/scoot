@@ -4,7 +4,7 @@ For anyone who runs scoot or reads what `scoot status` shows: why a load happens
 
 Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
 
-A **run** is one call of `scoot run`. It takes the pipelines you selected, one at a time, against one environment, and each of them is a **pipeline run** with an outcome of its own. A pipeline run that fails doesn't stop the ones after it. Every pipeline run goes through the same four **stages**, in the same order, and only the last one touches your target.
+A **run** is one call of `scoot run`. It takes the pipelines you selected, one at a time, against one environment, and each of them is a **pipeline run** with an outcome of its own. An ordinary failure of a pipeline run doesn't stop the ones after it: a run stops half way when scoot can no longer use its own records or has lost the run's lock. Every pipeline run goes through the same four **stages**, in the same order, and only the last one touches your target.
 
 ```mermaid
 flowchart LR
@@ -29,7 +29,7 @@ Writing every row twice looks wasteful, and for `append`, `group_replace` and `m
 
 The quick way to load is over several connections, and a load over several connections can't be one transaction. If scoot loaded straight into the target that way, a load that failed half way would leave the target half loaded, and the rows could never commit together with scoot's record of them. With a load table, the part that can fail slowly happens off to the side. The part that changes your target is one transaction on one connection, and it holds the rows and the record together.
 
-So a pipeline run is all or nothing, under every strategy. If it fails or is cancelled during the extract, the check or the load, the target is as it was and at most a load table is left, which scoot drops. If it stops during the apply, SQL Server rolls the transaction back. Readers never see a target that is half loaded.
+So a pipeline run is all or nothing, under every strategy. If it fails or is cancelled during the extract, the check or the load, the target is as it was and at most a load table is left, which scoot drops then or at the pipeline's next run that loads. If it stops during the apply, SQL Server rolls the transaction back. Readers never see a target that is half loaded.
 
 There is a price beyond the second write. Under `append`, `group_replace` and `merge` the apply locks the whole target while it moves the rows, so readers wait for that long. Under `full` they wait only for the swap. [Choosing a strategy](choosing-a-strategy.md) has how long that was on measured targets, and [the decision record](../adr/0004-every-strategy-fills-a-load-table-first.md) has the alternative that was turned down.
 
@@ -39,29 +39,29 @@ A run that is stopped by a signal rolls back, records the pipeline run in flight
 
 The locks work the same way. A run holds a lock for its whole length and each pipeline run holds one on its target, and both belong to a transaction, so SQL Server frees them when the connection ends. There is no stale lock to find and remove. A pipeline run that finds its target's lock held by another run fails at once, and the run carries on with the next pipeline.
 
-Two cases are less tidy, and scoot says so when it meets them. If the process ends after the commit but before the run closes its own record, the pipeline run is recorded as succeeded and only the run still shows as running. And if a commit's answer never arrives, scoot reads the pipeline run's record again to find out whether it landed. Where that can't be read either, the pipeline run fails as `outcome_unknown`, and it may have changed its target. [Recover from a failed or interrupted run](../how-to/recover-from-a-failed-run.md) has what to check then.
+Two cases are less tidy. If the process ends after the commit but before the run closes its own record, the pipeline run is recorded as succeeded and only the run still shows as running. And if a commit's answer never arrives, scoot reads the pipeline run's record again to find out whether it landed. Where that can't be read either, the pipeline run fails as `outcome_unknown`, which is scoot saying that it may have changed its target. [Recover from a failed or interrupted run](../how-to/recover-from-a-failed-run.md) has what to check then.
 
 ## Why scoot doesn't try again by itself
 
-A failed pipeline run is never run again by scoot. Within a pipeline run it tries two things up to three times, a statement sent to an SSAS source and the fetch of a remote data file, and that is all. When a run fails you find out why, and you or your scheduler run it again.
+A failed pipeline run is never run again by scoot. Within a pipeline run it makes up to three attempts at three things, and only after a lost connection: a chunk or an unchunked extract read from an SSAS source, the fetch of a remote data file, and the listing of a remote source. An SSAS source gets the same after one kind of lock conflict, which [Operating an SSAS source](../reference/operating-an-ssas-source.md) names. That is all. When a run fails you find out why, and you or your scheduler run it again.
 
 That is safe because of the stages above, with one exception that you should know. A second successful `append` of the same rows from a table or a query loads them twice, and scoot can't detect it. So when two pipelines are selected and one fails, running the same command again would append the other one's rows a second time.
 
-The **run key** is the answer to that. It is a label you give a run with `--run-key`, the same for every attempt at one piece of work. A pipeline that has already succeeded under the key is skipped, and the failed, interrupted and never-started ones run. Two other designs were turned down: running everything every time, which loads `append` pipelines twice after every partial failure, and a flag to resume a run by its id, which a retried Airflow task has no way to know. [The decision record](../adr/0005-a-run-key-makes-retries-safe.md) has the consequences, and [Call scoot from Airflow](../how-to/call-scoot-from-airflow.md) shows a key in use.
+The **run key** is the answer to that. It is a label you give a run with `--run-key`, the same for every attempt at one piece of work. A pipeline that has already succeeded under the key is skipped, and the failed, interrupted and never-started ones run. Two other designs were turned down: running everything every time, which loads `append` pipelines that read a table or a query twice after every partial failure, and a flag to resume a run by its id, which a retried Airflow task has no way to know. [The decision record](../adr/0005-a-run-key-makes-retries-safe.md) has the consequences, and [Call scoot from Airflow](../how-to/call-scoot-from-airflow.md) shows a key in use.
 
 ## Only targets scoot created
 
-A first run creates the target and loads the extract. From then on it is a **managed target**, and scoot writes only to those. If a pipeline names a table that exists and that scoot didn't create, the pipeline run fails. Scoot can't adopt a table, so it can't harm one you made by hand.
+A first run creates the target and loads the extract. From then on it is a **managed target**, and scoot writes only to those. If a pipeline names a table that exists and that scoot didn't create, the pipeline run fails. Scoot can't adopt a table, so it can't harm one you made by hand, with one exception. Table names that start `scoot_load_` are scoot's own in every schema it loads into: a pipeline run that loads drops the table named `scoot_load_` and its target's table name, whoever made it.
 
 ## What scoot records
 
 Scoot keeps its records in the environment it loads, in a schema of its own named `_scoot`. There are three kinds, and they do different jobs.
 
 - **Load state** is what the next pipeline run into a target needs in order to load correctly: a merge's watermark, the list of data files a target's rows came from. It is written in the commit that changes the target, so the two can't disagree. When the target's rows are discarded, it is replaced.
-- The **run record** is the account of each run and pipeline run: what was asked, what happened and how it ended. It is what `scoot status` reads. It is history, and only one thing in it changes what a later run loads: the run key's skip.
+- The **run record** is the account of each run and pipeline run: what was asked, what happened and how it ended. It is what `scoot status` reads. It is an account of the past, and only one thing in it changes what a later run loads: the run key's skip.
 - The **target record** says that scoot created a target, and what its columns have been over time.
 
-Two limits follow from this. The records are true only while scoot is the target's only writer: it doesn't see rows that something else adds, changes or deletes. And because a run key lives in the run record, it lasts only as long as the runs that carried it. Where an environment sets a retention period, a retry that comes after those runs are pruned loads an `append` pipeline again.
+Two limits follow from this. The records are true only while scoot is the target's only writer: it doesn't see rows that something else adds, changes or deletes. And because a run key lives in the run record, it lasts only as long as the runs that carried it. Where an environment sets a retention period, a retry that comes after those runs are pruned loads an `append` pipeline that reads a table or a query again.
 
 An **outcome** is one of four words: succeeded, failed, skipped or interrupted. A pipeline run is skipped when it has already succeeded under the run key, or when its pipeline is protected and the run is a full refresh. A run in which every pipeline is skipped succeeds.
 

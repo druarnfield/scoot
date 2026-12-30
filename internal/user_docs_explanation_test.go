@@ -35,6 +35,8 @@ var (
 	// The words the brand leaves out of a page written new.
 	docSellingWord = regexp.MustCompile(`(?i)\b(simply|just|easy|easily|powerful|seamless|seamlessly|robust|blazing)\b`)
 	docGerund      = regexp.MustCompile(`^[A-Z][a-z]+ing\b`)
+	// The figures of the strategy page that the watermark page says again.
+	docRestatedFigures = regexp.MustCompile("took (\\d+ to \\d+) seconds as a merge and (\\d+ to \\d+) as `full`")
 )
 
 func TestThereAreFiveExplanationPagesAndNoMore(t *testing.T) {
@@ -160,6 +162,27 @@ func TestTheMeasuredFiguresStayTiedToTheDocumentsThatMeasureThemAgain(t *testing
 		if !strings.Contains(readDoc(t, doc), command) {
 			t.Errorf("%s does not name a command that measures again (%q)", doc, command)
 		}
+	}
+	// The watermark page says two of the figures again in a sentence: they
+	// are those of the table's first row, which is where a measurement made
+	// again is written.
+	const restated = "docs/explanation/what-a-watermark-loses-in-silence.md"
+	var row []string
+	for _, line := range strings.Split(docSection(t, page, "## When merge is worth it, and which indexes to have"), "\n") {
+		if strings.HasPrefix(line, "| 0.1% |") {
+			row = strings.Split(line, "|")
+		}
+	}
+	if len(row) < 5 {
+		t.Fatalf("%s: the table of a merge against full has no row for 0.1%%", page)
+	}
+	merge, full := strings.TrimSpace(row[2]), strings.TrimSpace(row[4])
+	m := docRestatedFigures.FindStringSubmatch(readDoc(t, restated))
+	if m == nil {
+		t.Fatalf("%s no longer says how long a merge and a full load took in one sentence", restated)
+	}
+	if m[1]+" seconds" != merge || m[2]+" seconds" != full {
+		t.Errorf("%s says a merge took %s seconds and full %s, and the table of %s has %q and %q", restated, m[1], m[2], page, merge, full)
 	}
 }
 
@@ -395,10 +418,46 @@ func TestEveryPageOpensWithOneSentenceThatSaysWhoItIsFor(t *testing.T) {
 	}
 }
 
-// A run that ended without recording an outcome is interrupted, and the
-// glossary says to avoid "killed" and has no "dead run".
+// interruptedRunPhrases are the ways a page could call an interrupted run by
+// a word the glossary says to avoid: each word of the entry's own list, and
+// "dead", as a run, of a run, or as what a run is or was. A lock, a process
+// and a test may still be called by such a word: the entry is the outcome's.
+func interruptedRunPhrases(t *testing.T) []string {
+	t.Helper()
+	_, entry, found := strings.Cut(readDoc(t, "GLOSSARY.md"), "\n**Interrupted**:\n")
+	if !found {
+		t.Fatalf("GLOSSARY.md has no entry \"Interrupted\"")
+	}
+	entry, _, _ = strings.Cut(entry, "\n\n")
+	_, avoid, found := strings.Cut(entry, "\n_Avoid_: ")
+	if !found {
+		t.Fatalf("GLOSSARY.md: the entry \"Interrupted\" has no list of words to avoid")
+	}
+	words := []string{"dead"}
+	for _, word := range strings.Split(avoid, ",") {
+		words = append(words, strings.ToLower(strings.TrimSpace(word)))
+	}
+	if len(words) < 5 {
+		t.Fatalf("GLOSSARY.md: the entry \"Interrupted\" names %d words to avoid, and it had four", len(words)-1)
+	}
+	var phrases []string
+	for _, word := range words {
+		phrases = append(phrases, word+" run", word+" pipeline run", "run "+word, "is "+word, "was "+word, "runs "+word)
+	}
+	return phrases
+}
+
+// A run that ended without recording an outcome is interrupted. The glossary
+// says to avoid crashed, killed, stale and abandoned for it, and has no "dead
+// run".
 func TestNoPageCallsAnInterruptedRunKilledOrDead(t *testing.T) {
-	noPageSays(t, "dead run", "killed run", "run killed", "is killed", "was killed")
+	phrases := interruptedRunPhrases(t)
+	for _, want := range []string{"dead run", "killed run", "run killed", "is killed", "was killed", "crashed run", "stale run", "abandoned run", "was abandoned"} {
+		if !slices.Contains(phrases, want) {
+			t.Errorf("the phrases looked for do not have %q", want)
+		}
+	}
+	noPageSays(t, phrases...)
 }
 
 // A heading of a how-to page is an instruction or names a case. None is a
@@ -496,6 +555,167 @@ func TestEveryHowToPageIsLinkedFromAReferencePage(t *testing.T) {
 	} {
 		if !strings.Contains(readDoc(t, c.page), c.link) {
 			t.Errorf("%s does not link %s", c.page, c.link)
+		}
+	}
+}
+
+// What the stage 3 audits found on the explanation pages: sentences that said
+// more than the code, the decision record or the reference page they were
+// written from. Each is held as corrected, and the wider sentence stays out.
+func TestTheExplanationPagesSayNoMoreThanTheirSources(t *testing.T) {
+	const (
+		run       = "docs/explanation/how-a-run-works.md"
+		knows     = "docs/explanation/how-scoot-knows-a-data-file.md"
+		guesses   = "docs/explanation/why-scoot-never-guesses-a-data-file.md"
+		watermark = "docs/explanation/what-a-watermark-loses-in-silence.md"
+	)
+	for _, c := range []struct {
+		page   string
+		gone   []string
+		stands []string
+	}{
+		// A table named for a load table is dropped whoever made it (ADR
+		// 0004; internal/pipelinerun, the drop of the leftover load table).
+		{run, []string{"so it can't harm one you made by hand."}, []string{"with one exception", "`scoot_load_`", "whoever made it"}},
+		// An append of data files loads nothing twice (the owner's ruling 50).
+		{run, []string{"loads `append` pipelines twice", "loads an `append` pipeline again"}, []string{
+			"which loads `append` pipelines that read a table or a query twice",
+			"loads an `append` pipeline that reads a table or a query again",
+		}},
+		// The retries as internal/ssas and internal/extract have them.
+		{run, []string{"it tries two things up to three times", "a statement sent to an SSAS source"}, []string{
+			"a chunk or an unchunked extract", "the fetch of a remote data file", "the listing of a remote source", "lost connection",
+		}},
+		// The drop of a load table is tried, and the next run that loads makes it.
+		{run, []string{"is left, which scoot drops. "}, []string{"which scoot drops then or at the pipeline's next run that loads"}},
+		// Nothing is printed for a run that ended after its commit.
+		{run, []string{"and scoot says so when it meets them"}, nil},
+		// Three failures stop a run half way (docs/reference/codes.md).
+		{run, []string{"A pipeline run that fails doesn't stop the ones after it. "}, []string{"An ordinary failure"}},
+		// The glossary: a run record is an account of the past, never history.
+		{run, []string{"history"}, []string{"It is an account of the past"}},
+		// The warning of the same content is an append's only.
+		{knows, []string{"and scoot loads it with a warning"}, []string{"under `append` with a warning that gives both names"}},
+		// The author lists columns, and scoot finds the header that holds them.
+		{guesses, []string{"you say where the header is"}, []string{"you say which columns the header holds"}},
+		// header_rows: 0 reads a file by position.
+		{guesses, []string{"by its header's names, never by position."}, []string{"by position only where you declare that it has no header"}},
+		// The glossary: a sheet table is never "table" alone, a format
+		// reader never "reader" alone.
+		{guesses, []string{"above the table", "drafts of a table", "A reader that"}, []string{"sheet table", "A format reader that"}},
+		// A full refresh loads such a change too.
+		{watermark, []string{"only a reread loads the change"}, []string{"only a reread or a full refresh loads the change"}},
+		// The line with a pipeline's figures is the pipeline's, and the run's
+		// own line follows it.
+		{watermark, []string{"each run's closing line", "The closing line of a run"}, []string{"pipeline's closing line"}},
+	} {
+		text := readDoc(t, c.page)
+		says(t, c.page, text, c.gone...)
+		for _, s := range c.stands {
+			if !strings.Contains(text, s) {
+				t.Errorf("%s does not say %q", c.page, s)
+			}
+		}
+	}
+}
+
+// The names scoot keeps for its load tables are said where an author names a
+// target: a table of such a name beside a target is dropped by a run.
+func TestTheReferenceSaysWhichTableNamesAreScootsOwn(t *testing.T) {
+	const page = "docs/reference/pipeline-file.md"
+	text := readDoc(t, page)
+	for _, s := range []string{"`scoot_load_<target table>`", "`scoot_load_<target table>$keys`", "reserved", "whoever made it"} {
+		if !strings.Contains(text, s) {
+			t.Errorf("%s does not say %q", page, s)
+		}
+	}
+}
+
+// The README and the index send a newcomer to the tutorial with what the
+// tutorial's own list asks for, and no less.
+func TestTheFrontDoorNamesWhatTheTutorialNeeds(t *testing.T) {
+	const tutorial = "docs/tutorials/load-your-first-csv-file.md"
+	needs := docSection(t, tutorial, "## Before you start")
+	for _, need := range []string{"Docker", "Git", "bash or zsh"} {
+		if !strings.Contains(needs, need) {
+			t.Fatalf("%s: \"Before you start\" no longer names %q, and this test reads it from there", tutorial, need)
+		}
+		for _, page := range []string{"README.md", docsIndex} {
+			sentence := ""
+			for _, line := range strings.Split(readDoc(t, page), "\n") {
+				if strings.HasPrefix(line, "New here?") {
+					sentence = line
+				}
+			}
+			if !strings.Contains(sentence, need) {
+				t.Errorf("%s: the line that starts \"New here?\" does not name %q, which the tutorial needs", page, need)
+			}
+		}
+	}
+	for _, page := range []string{"README.md", docsIndex} {
+		says(t, page, readDoc(t, page), "nothing but Docker")
+	}
+}
+
+// The README promises no more than the pages it sends its reader to: a
+// project has .sql files too, a plan reads data files and a values statement,
+// and a run key skips what succeeded, which is less than "nothing twice".
+func TestTheReadmePromisesNoMoreThanThePages(t *testing.T) {
+	readme := readDoc(t, "README.md")
+	says(t, "README.md", readme, "reads nothing else", "metadata only", "load nothing twice")
+	for _, s := range []string{
+		"with the `.sql` files they refer to",
+		"and reads no source row |",
+		"skip what already succeeded",
+		"| [`scoot --version`](docs/reference/releases.md) |",
+	} {
+		if !strings.Contains(readme, s) {
+			t.Errorf("README.md does not say %q", s)
+		}
+	}
+}
+
+// The README's row for whoever changes scoot links every page of the
+// maintainers' folder but the build notes of step 1, which are a record of a
+// finished step and are reached from the spec.
+func TestTheReadmeLinksEveryMaintainersPage(t *testing.T) {
+	pages, err := filepath.Glob(filepath.Join("..", "docs", "maintainers", "*.md"))
+	if err != nil || len(pages) < 9 {
+		t.Fatalf("found %d maintainers' pages (%v)", len(pages), err)
+	}
+	row := ""
+	for _, line := range strings.Split(readDoc(t, "README.md"), "\n") {
+		if strings.HasPrefix(line, "| Change scoot |") {
+			row = line
+		}
+	}
+	for _, page := range pages {
+		name := filepath.Base(page)
+		if name == "step-1-build-notes.md" {
+			continue
+		}
+		if !strings.Contains(row, "](docs/maintainers/"+name+")") {
+			t.Errorf("README.md: the row \"Change scoot\" does not link docs/maintainers/%s", name)
+		}
+	}
+}
+
+// The index's line for the install page names the section the other how-to
+// pages send their reader to.
+func TestTheIndexSaysTheInstallPageGivesTheImageAShortName(t *testing.T) {
+	const page, heading = "docs/how-to/install-scoot.md", "## Give the image the other pages' commands"
+	if !strings.Contains(readDoc(t, page), "\n"+heading+"\n") {
+		t.Fatalf("%s has no heading %q, and this test reads the section's name from it", page, heading)
+	}
+	line := ""
+	for _, l := range strings.Split(readDoc(t, docsIndex), "\n") {
+		if strings.HasPrefix(l, "- [Install scoot](how-to/install-scoot.md)") {
+			line = l
+		}
+	}
+	for _, s := range []string{"short name", "the other pages' commands"} {
+		if !strings.Contains(line, s) {
+			t.Errorf("%s: the line for the install page does not say %q", docsIndex, s)
 		}
 	}
 }
