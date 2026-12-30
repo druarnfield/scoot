@@ -108,10 +108,27 @@ func Connect(ctx context.Context, db *duck.DB, cfg Config) (*Database, error) {
 	return connectBy(ctx, db, cfg, open)
 }
 
+// connectLimit bounds a connect: the dial, the login and the statements
+// scoot sends before the connection is handed on, together. Without it a
+// server that takes the connection and says nothing holds scoot for good:
+// the driver bounds its dial alone. It is no setting, and a variable only so
+// that a test shortens it.
+var connectLimit = 30 * time.Second
+
+// unanswered is the cause of a connect's context when connectLimit ran out,
+// which is the server's failure and nobody's cancel.
+type unanswered struct{ within time.Duration }
+
+func (u *unanswered) Error() string {
+	return fmt.Sprintf("the server did not answer within %s", u.within)
+}
+
 // connectBy is Connect through a connect of the driver's: a test gives one
 // of its own.
 func connectBy(ctx context.Context, db *duck.DB, cfg Config, open opener) (*Database, error) {
 	d := &Database{db: db, cfg: cfg}
+	ctx, done := context.WithTimeoutCause(ctx, connectLimit, &unanswered{within: connectLimit})
+	defer done()
 	if err := d.connect(ctx, open); err != nil {
 		return nil, err
 	}
@@ -137,9 +154,9 @@ func connectBy(ctx context.Context, db *duck.DB, cfg Config, open opener) (*Data
 // panics while it sets up its cipher. That is a server scoot could not
 // connect to, not a crash.
 //
-// A cancel closes the socket under it at once: the driver waits for a TLS
-// handshake with no regard for the context, and there is no session yet to
-// end.
+// A cancel closes the socket under it at once, and so does the limit of a
+// connect running out: the driver waits for a TLS handshake with no regard
+// for the context, and there is no session yet to end.
 func (d *Database) connect(ctx context.Context, open opener) (err error) {
 	defer context.AfterFunc(ctx, d.socket.cut)()
 	c, err := settings(d.cfg)
@@ -147,7 +164,6 @@ func (d *Database) connect(ctx context.Context, open opener) (err error) {
 		return &Error{Text: fmt.Sprintf("could not connect to the Oracle server at %s: %v", d.address(), err), Cause: err}
 	}
 	d.walletIsEmpty = c.Wallet != nil && len(c.Wallet.Certificates) == 0
-	d.socket.timeout = c.ConnectTimeout
 	c.Dialer = &d.socket
 	defer func() {
 		if r := recover(); r != nil {
@@ -190,20 +206,18 @@ func (d *Database) Close() {
 	}
 }
 
-// socket dials the connection's socket for the driver, as the driver's own
-// dialer would, and keeps the last it dialled.
+// socket dials the connection's socket for the driver and keeps the last it
+// dialled. The dial has no timer of its own, where the driver's has 60
+// seconds: it ends with the context, which holds the limit of the connect.
 type socket struct {
-	// timeout is the driver's connect timeout.
-	timeout time.Duration
-	mu      sync.Mutex
-	conn    net.Conn
+	mu   sync.Mutex
+	conn net.Conn
 	// gone says it was cut: a socket dialled after that is closed at once.
 	gone bool
 }
 
-// DialContext dials as the driver does when it is given no dialer.
 func (s *socket) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
-	conn, err := (&net.Dialer{Timeout: s.timeout}).DialContext(ctx, network, address)
+	conn, err := (&net.Dialer{}).DialContext(ctx, network, address)
 	if err != nil {
 		return nil, err
 	}

@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"sync"
 	"testing"
 	"time"
 
@@ -87,26 +88,38 @@ const (
 	// silentAfter is how many bytes the server sends of a read before it goes
 	// silent under it: some of the rows of every kind, and all of none.
 	silentAfter = 256 << 10
+	// limit is how long every kind gives a connect that nobody cancels: its
+	// dial and its login together.
+	limit = 30 * time.Second
 )
 
 // The faults, by name.
 const (
-	silentAtTheLogin      = "the server is silent from the first byte of the login, and the connect is cancelled"
-	silentUnderTheLogin   = "the server goes silent part way through the login, and the connect is cancelled"
-	silentAtTheOpen       = "the server goes silent as the source query is opened, and the read is cancelled"
-	silentBeforeTheRows   = "the server goes silent before the first row of the extract, and the read is cancelled"
-	silentUnderTheRow     = "the server goes silent while rows arrive, and the read is cancelled"
-	atWork                = "the server is at work and has sent no row, and the read is cancelled"
-	silentAndNothingAsked = "the server goes silent with nothing asked of it, and the connection is closed"
+	silentAtTheLogin       = "the server is silent from the first byte of the login, and the connect is cancelled"
+	silentUnderTheLogin    = "the server goes silent part way through the login, and the connect is cancelled"
+	silentAtTheOpen        = "the server goes silent as the source query is opened, and the read is cancelled"
+	silentBeforeTheRows    = "the server goes silent before the first row of the extract, and the read is cancelled"
+	silentUnderTheRow      = "the server goes silent while rows arrive, and the read is cancelled"
+	atWork                 = "the server is at work and has sent no row, and the read is cancelled"
+	silentAndNothingAsked  = "the server goes silent with nothing asked of it, and the connection is closed"
+	silentAndNobodyCancels = "the server is silent from the first byte of the login, and nobody cancels the connect"
 )
+
+// fault is one of them.
+type fault struct {
+	name string
+	run  func(*attempt)
+}
+
+// beside are the faults that wait for as long as a kind's limit. Each is run
+// beside the kind's other faults and not after them, so that the test is
+// seconds longer for it and not minutes.
+var beside = map[string]bool{silentAndNobodyCancels: true}
 
 // faults are what each kind is put through. For a kind whose data files are
 // fetched, the rows arrive in the fetch: the extract reads them from this
 // machine.
-var faults = []struct {
-	name string
-	run  func(*attempt)
-}{
+var faults = []fault{
 	{silentAtTheLogin, func(a *attempt) {
 		a.relay.Hold()
 		a.connectCancelled()
@@ -169,6 +182,34 @@ var faults = []struct {
 		a.relay.Hold()
 		a.over(conn)
 	}},
+	{silentAndNobodyCancels, func(a *attempt) {
+		// A scheduled run has nobody to cancel it (issue #436). It is tried
+		// once: a kind that tries again has the limit for each try.
+		a.relay.Hold()
+		started := time.Now()
+		returned := make(chan error, 1)
+		go func() {
+			conn, err := extract.Connect(context.Background(), a.db, a.server.through(a.relay), noVariables, extract.ConnectOptions{})
+			if err == nil {
+				conn.Close()
+			}
+			returned <- err
+		}()
+		select {
+		case err := <-returned:
+			a.t.Logf("Connect returned after %s: %v", time.Since(started).Round(time.Millisecond), err)
+			if !errors.Is(err, extract.ErrUnreachable) {
+				a.t.Errorf("Connect gave %v, want one that is %q", err, extract.ErrUnreachable)
+			}
+		case <-time.After(limit + bound):
+			a.relay.Close() // or the clean-up waits as the connect does
+			a.t.Fatalf("Connect had not returned after %s, which is %s past the limit of a connect", limit+bound, bound)
+		}
+		if made, _ := a.relay.Counts(); made == 0 {
+			a.t.Error("the connect ended before it reached the server")
+		}
+		a.nothingLeft()
+	}},
 }
 
 func TestEverySourceKindEndsWhenItsServerIsSilentOrItsCallerCancels(t *testing.T) {
@@ -186,25 +227,29 @@ func TestEverySourceKindEndsWhenItsServerIsSilentOrItsCallerCancels(t *testing.T
 	}
 	for _, source := range overConnection {
 		for name := range source.not {
-			if !slices.ContainsFunc(faults, func(f struct {
-				name string
-				run  func(*attempt)
-			}) bool {
-				return f.name == name
-			}) {
+			if !slices.ContainsFunc(faults, func(f fault) bool { return f.name == name }) {
 				t.Errorf("%s over %s says why it is not put through %q, which is no fault here", source.kind, source.over, name)
 			}
 		}
 		t.Run(source.kind+" over "+source.over, func(t *testing.T) {
 			t.Parallel()
 			found := source.find(t)
-			for _, fault := range faults {
-				if _, not := source.not[fault.name]; not {
-					continue
-				}
-				t.Run(fault.name, func(t *testing.T) {
-					fault.run(&attempt{t: t, server: found, relay: testdb.NewRelay(t, found.address), db: duckDB(t)})
+			run := func(f fault) {
+				t.Run(f.name, func(t *testing.T) {
+					f.run(&attempt{t: t, server: found, relay: testdb.NewRelay(t, found.address), db: duckDB(t)})
 				})
+			}
+			var long sync.WaitGroup
+			defer long.Wait()
+			for _, fault := range faults {
+				if _, not := source.not[fault.name]; !not && beside[fault.name] {
+					long.Go(func() { run(fault) })
+				}
+			}
+			for _, fault := range faults {
+				if _, not := source.not[fault.name]; !not && !beside[fault.name] {
+					run(fault)
+				}
 			}
 		})
 	}

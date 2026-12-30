@@ -102,10 +102,21 @@ func TestClaimsCorrectedInOnePlaceAreCorrectedInTheOther(t *testing.T) {
 	pageHas(t, "docs/reference/watermark.md", "## Catch late rows with an overlap", "shows both for each past run that counted them")
 	pageHas(t, airflowPage, "### The operator", "and that schedule has not run")
 	pageHas(t, "docs/reference/validate-plan-and-run.md", "", "for a pipeline it shows in full")
+	// The row is found by the words scoot gives when a connect's 30 seconds
+	// run out (issue #436), and a page with no such row fails.
+	const unanswered = "| `the server did not answer within 30s`"
+	rows := 0
 	for _, line := range strings.Split(readDoc(t, oracleTCPSPage), "\n") {
-		if strings.HasPrefix(line, "| `i/o timeout`") && !strings.Contains(line, "the host does not answer, or a firewall is in the way") {
+		if !strings.HasPrefix(line, unanswered) {
+			continue
+		}
+		rows++
+		if !strings.Contains(line, "the host does not answer, or a firewall is in the way") {
 			t.Errorf("%s: the row of a timeout still gives the cause of the row below it: %q", oracleTCPSPage, line)
 		}
+	}
+	if rows != 1 {
+		t.Errorf("%s: %d rows begin %q, want one: the row of a server that does not answer", oracleTCPSPage, rows, unanswered)
 	}
 }
 

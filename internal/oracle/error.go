@@ -57,10 +57,15 @@ const (
 )
 
 // failed words an error of the driver's. Any error under a context that is
-// done is the cancel, whatever the driver made of it.
+// done is the cancel, whatever the driver made of it, or the limit of the
+// connect running out: that is a server scoot could not connect to, and is
+// no context's error, so that it is tried again as any other is.
 func (d *Database) failed(ctx context.Context, err error, at doing) error {
 	if ctx.Err() != nil {
 		cause := context.Cause(ctx)
+		if limit, ok := cause.(*unanswered); ok {
+			return &Error{Text: fmt.Sprintf("could not connect to the Oracle server at %s: %v", d.address(), limit), Cause: limit}
+		}
 		return &Error{Text: cause.Error(), Cause: fmt.Errorf("%w: %w", ctx.Err(), err)}
 	}
 	var (
