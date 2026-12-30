@@ -38,6 +38,18 @@ For the operator, and for whoever calls scoot from a scheduler: every flag of `s
 scoot run --select tag:nightly --run-key nightly-2026-12-29
 ```
 
+## The lines of a failed pipeline run
+
+A pipeline run that fails says so twice: on its own outcome line when it ends, and again in a recap just before the closing line, so that what failed is at the bottom of a long log. The recap is one line for each failed pipeline, in the order they ran, and its message begins `failed in this run:`. A run with no failure has none. A run of one pipeline, `regions`, whose table is not on its source ends:
+
+```text
+2026-12-30T09:17:29Z ERROR regions failed: source_metadata_failed: the columns of dbo.regions could not be read from the source erp: [dbo].[regions] does not exist on the source, or the login cannot see it
+2026-12-30T09:17:29Z ERROR regions failed in this run: source_metadata_failed: the columns of dbo.regions could not be read from the source erp: [dbo].[regions] does not exist on the source, or the login cannot see it
+2026-12-30T09:17:29Z ERROR - run 01a2c63d-4a61-7959-bb6b-9f123c47ed0e failed in 10.7 s: 0 succeeded, 1 failed
+```
+
+In the JSON log the first of the two is the `pipeline_finished` event, with `outcome`, and the recap is a `log` event. Both carry `pipeline` and `error`.
+
 ## The run key
 
 - **`--run-key <string>`** makes a retry redo only what did not succeed: a pipeline that already succeeded under the same project, environment and run key is skipped, and failed, interrupted and never-started pipelines run.
