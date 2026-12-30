@@ -255,9 +255,14 @@ const (
 	ReadNoWatermark ReadReason = "no_watermark"
 	// ReadNewFiles: the merge reads data files, and read those that are new
 	// or changed since its list of loaded files was written; none, when
-	// there was none. A merge over data files that made its target, was a
-	// full refresh or was asked for a reread records that reason instead.
+	// there was none. A list with no file in it is a list. A merge over data
+	// files that made its target, was a full refresh, was asked for a reread
+	// or found no list records that reason instead.
 	ReadNewFiles ReadReason = "new_files"
+	// ReadLoadedFilesMissing: the merge reads data files and found no list of
+	// loaded files, so every matching file was new to it, whether the target
+	// had rows or not.
+	ReadLoadedFilesMissing ReadReason = "loaded_files_missing"
 )
 
 // PlanOutcome is what a plan says of a pipeline, from a closed set.

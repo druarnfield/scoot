@@ -364,7 +364,7 @@ func (r *run) stages(ctx context.Context) *failure {
 		r.sayDecided(facts.Input, decision)
 		// A merge records why it read what it read, also when that is
 		// nothing.
-		if f := r.recordRead(ctx, decision); f != nil {
+		if f := r.recordRead(ctx, facts.Input, decision); f != nil {
 			return f
 		}
 		return r.readNothing(ctx, control, facts, decision.Files)
@@ -421,7 +421,7 @@ func (r *run) stages(ctx context.Context) *failure {
 	}()
 	r.sayDecided(facts.Input, decision)
 	// Recorded before a row is read, so that it stays however this ends.
-	if f := r.recordRead(ctx, decision); f != nil {
+	if f := r.recordRead(ctx, facts.Input, decision); f != nil {
 		return f
 	}
 	if w := decision.Watermark; w != nil {
@@ -801,7 +801,7 @@ func (r *run) readNothing(ctx context.Context, control *mssql.Tx, facts Facts, s
 // recordRead records, for a merge, where its read starts and why. It is
 // written outside the control transaction, so that it stays however the
 // pipeline run ends.
-func (r *run) recordRead(ctx context.Context, decision plan.Decision) *failure {
+func (r *run) recordRead(ctx context.Context, in plan.Input, decision plan.Decision) *failure {
 	if r.Pipeline.File.Strategy != project.StrategyMerge {
 		return nil
 	}
@@ -818,6 +818,8 @@ func (r *run) recordRead(ctx context.Context, decision plan.Decision) *failure {
 	case r.Reread:
 		// Every matching file is read for it, loaded ones too.
 		reason = engine.ReadReread
+	case in.Source.Files.List == nil:
+		reason = engine.ReadLoadedFilesMissing
 	default:
 		reason = engine.ReadNewFiles
 	}
