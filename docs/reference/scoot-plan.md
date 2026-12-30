@@ -52,7 +52,7 @@ The second line of the text says what the plan read:
 | `project`, `environment` | The project's name and the environment planned against |
 | `full_refresh`, `reread`, `sweep` | `true` where the flag was given |
 | `reread_from`, `run_key` | The flag's value as given, or `null` |
-| `state_schema_exists` | `false` before the first run in the environment |
+| `state_schema_exists` | `false` where no state schema was found: no run has been made in the environment, or this login may not see it |
 | `summary` | The counts of the closing line: `selected`, `would_run`, `blocked`, `skipped` and `warnings` |
 | `pipelines` | One object for each selected pipeline |
 
@@ -71,7 +71,7 @@ Each pipeline has:
 | `watermark` | For a merge with a watermark: `column`, `recorded`, `overlap`, `reads_from` and `reason`. `recorded` and `reads_from` are `null` on a first run |
 | `sweep` | Under `--sweep`, an object: `compares`, `true` where the pipeline would compare its rows first, and `no_effect`, which says why where the sweep has no effect on it. Else `null` |
 | `files` | For a pipeline that reads data files: the counts `listed`, `matched`, `hidden`, `settling` and `loaded`, what was `fetched`, and `file_set`, the files a run would read, each with `name`, `reason` and `name_parts`; else `null` |
-| `values_statement_ran` | `true` where this plan ran the pipeline's values statement to its end for its chunk values, whether the pipeline would run or is blocked. `false` for a pipeline with none, one whose chunk values are a list, a skipped pipeline, a source that could not be reached, and a values statement that failed |
+| `values_statement_ran` | `true` where this plan ran the pipeline's values statement to its end for its chunk values, whether the pipeline would run or is blocked. `false` for a pipeline with none, one whose chunk values are a list, a skipped pipeline, a source that could not be reached, and a values statement that failed. One that failed may have read rows before it failed, and `block` reports the failure |
 
 The plan of one merge, from `scoot plan --select orders --format json`:
 

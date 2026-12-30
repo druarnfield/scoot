@@ -47,7 +47,7 @@ environments:
 
 `name` is the name of the project. `validate` refuses a project file without it, an empty one, and one that has no value or is a list or a mapping.
 
-- **It is the project in scoot's records,** which are in the [state schema](state-schema.md) of the environment's default database. Scoot tells the records of the projects that use one database apart by this name, so give each project its own.
+- **It is the project in scoot's records,** which are in the [state schema](state-schema.md) of the environment's default database. Scoot tells the records of the projects that use one database apart by this name, so give each project its own. A name that differs only by case or trailing spaces is the same name in most databases, since the database compares it.
 - **The records hold at most 128 characters.** `validate` does not check the length: with a longer name, `run` stops with `state_unwritable` before any pipeline runs.
 - **A changed name starts with no records.** Scoot reads nothing it recorded under the old name: its runs and run keys, watermarks and lists of loaded files. A pipeline whose target the old name created fails with `target_not_managed`.
 - `run` names the project in its first log line, `plan`, `status` and `files list` print it in their first line, and in JSON it is `project`.

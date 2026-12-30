@@ -100,6 +100,7 @@ Run it again as you would a failed run. Under the same run key `customers` is sk
 - At the start of every `scoot run`, scoot marks as `interrupted` every run of the same project and environment that is still `running` with its lock free.
 - Nothing is judged by elapsed time, and you never clear anything by hand.
 - SIGTERM and SIGINT stop scoot within about 5 seconds: it rolls back, records `interrupted`, starts nothing else, and exits 143 or 130.
+- It has 1.5 seconds of that to record `interrupted`. When the server doesn't answer in that time, scoot warns with `state_unwritable` for each row it couldn't record, and exits. You have nothing to mend: the rows stay `running` in the state schema until a later run of the project and environment marks them, and `scoot status` shows them as `interrupted` meanwhile.
 - If it has not stopped 15 seconds after the signal it logs a warning and exits with the signal's code anyway; a second signal ends it at once. A run ended that way may be left `running` in the state schema, and the next run records it as `interrupted`.
 - On Windows Ctrl+C stops a run in the same way, and it exits 130.
 - Exit code 143 is Linux only: Windows has no SIGTERM to send.

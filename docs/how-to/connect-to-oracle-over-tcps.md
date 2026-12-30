@@ -83,9 +83,9 @@ Each refusal starts `could not connect to the Oracle server at`, and then gives 
 |---|---|
 | `x509: certificate signed by unknown authority` | Scoot has no CA that signed the certificate. [Supply the CA](#supply-the-ca), or add it to the wallet you named |
 | `x509: certificate is valid for <names>, not <host>`, or `doesn't contain any IP SANs` | **The name must match.** Write `host` as the certificate names it, with a wallet too |
-| `the server closed the connection during the handshake` | Most often `port` is the listener's TCP port. Set the TCPS port |
-| `read: connection reset by peer`, with `tcps` left out | `port` may be the listener's TCPS port: if it is, set `tcps: true`. If it isn't, look for what else resets the connection, such as a firewall |
-| `the server did not answer within 30s`, after 30 seconds | Nothing answers at `port`: the host does not answer, or a firewall is in the way |
+| `the server closed the connection during the handshake` | With `tcps: true`, most often `port` is the listener's TCP port. Set the TCPS port |
+| `read: connection reset by peer`, with `tcps` left out | `port` may be the listener's TCPS port: if it is, set `tcps: true`. If it isn't, look for what else resets the connection, such as a firewall. On Windows the reason says instead, in Windows' own words, that the connection was forcibly closed |
+| `the server did not answer within 30s`, after 30 seconds | Nothing answers at `port`: the host does not answer, or a firewall is in the way. Or something there takes the connection and says nothing, such as a listener that hangs |
 | `connect: connection refused`, at once | The host answers and nothing listens at `port`: the listener has no address there |
 | `wallet: open ... no such file or directory` | `wallet` must be a directory that holds an auto-login `cwallet.sso` |
 

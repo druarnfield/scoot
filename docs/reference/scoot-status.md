@@ -44,7 +44,7 @@ Every view prints the same document, with the members of the other views empty.
 | Member | Holds |
 |---|---|
 | `project`, `environment` | The project's name and the environment read |
-| `state_schema_exists` | `false` where no run has been made in the environment |
+| `state_schema_exists` | `false` where no state schema was found: no run has been made in the environment, or this login may not see it |
 | `run` | Under `--run`, the run: `run_id`, `outcome`, `run_key`, `select`, `exclude`, `started_at`, `finished_at`, `engine_version`, `full_refresh`, `reread`, `sweep` and `invoked_by`. Else `null` |
 | `pipelines` | With no flag, each pipeline's latest pipeline run; under `--run`, that run's. Else `[]` |
 | `runs` | Under `--runs`, each run: `run_id`, `outcome`, `run_key`, `started_at` and `duration_ms`. Else `[]` |

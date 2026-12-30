@@ -55,6 +55,8 @@ Not run for this page: an upgrade while a run is going, the binary, a first run 
    2026-12-30T10:38:27Z INFO - migrated the state schema from version 1 to version 5 in 1.0 s
    ```
 
+   A first run that failed may still have migrated the state schema, even with no such line in its log. `scoot doctor` says whether the schema is current.
+
 6. Check it with `status`, which the new engine answers again once that run has migrated.
 
    ```

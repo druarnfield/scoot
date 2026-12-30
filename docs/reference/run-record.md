@@ -51,7 +51,7 @@ Each pipeline run has its row and, when it failed or was interrupted, its error.
 | `no_value_recorded` | Every row: no row until then had a value that could be the watermark |
 | `no_watermark` | Every row: the pipeline reads a table or a query and declares no watermark |
 | `new_files` | A merge over data files: the files that were new or changed since its list of loaded files was written, and none where there was none. Such a merge records `first_run`, `full_refresh`, `reread` or `loaded_files_missing` when that is why it read every matching file |
-| `loaded_files_missing` | A merge over data files: every matching file, if any, as there was no list of loaded files, whether the target had rows or not |
+| `loaded_files_missing` | A merge over data files: every matching file, if any, as there was no list of loaded files, whether the target had rows or not. A merge with `no_files: ok` that has never loaded and finds no file records this too, on each run until a file arrives |
 
 A run that was asked for a reread and would have read every row without it keeps the reason it would have had. A later engine may add a reason. These values only inform: changing them changes nothing about what a run reads.
 
