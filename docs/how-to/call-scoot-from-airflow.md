@@ -138,10 +138,15 @@ with DAG("adventure_works_sweep", schedule="0 5 * * 6", start_date=datetime(2026
    airflow dags list
    ```
 
-3. Unpause the nightly DAG. If the day's schedule time has passed and that schedule has not run, unpausing starts a run at once; if not, trigger one. `unpause` prints the state it found, `True`.
+3. Unpause the nightly DAG; `unpause` prints the state it found, `True`. If the day's schedule time has passed and that schedule has not run, unpausing starts a run at once.
 
    ```sh
    airflow dags unpause adventure_works
+   ```
+
+   Trigger a run only if `airflow dags list-runs adventure_works` shows that unpausing started none.
+
+   ```sh
    airflow dags trigger adventure_works
    ```
 

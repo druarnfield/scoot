@@ -43,3 +43,20 @@ func TestTheAirflowPageTriggersOnlyWhereUnpausingStartedNoRun(t *testing.T) {
 		t.Errorf("%s does not say %q", page, stands)
 	}
 }
+
+// A reader pastes a block whole. One that unpauses a DAG and triggers it
+// starts two runs on a day when unpausing started one, so the two commands
+// stand in blocks of their own, and the trigger's has its condition above it.
+func TestTheAirflowPageShowsUnpauseAndTriggerApart(t *testing.T) {
+	const page = "docs/how-to/call-scoot-from-airflow.md"
+	text := readDoc(t, page)
+	parts := strings.Split(text, "```")
+	for i := 1; i < len(parts); i += 2 {
+		if block := parts[i]; strings.Contains(block, "dags unpause") && strings.Contains(block, "dags trigger") {
+			t.Errorf("%s has one block that unpauses a DAG and triggers it:\n%s", page, block)
+		}
+	}
+	if stands := "Trigger a run only if `airflow dags list-runs adventure_works` shows that unpausing started none.\n\n   ```sh\n   airflow dags trigger adventure_works\n   ```"; !strings.Contains(text, stands) {
+		t.Errorf("%s does not say, above a block of its own:\n%s", page, stands)
+	}
+}
