@@ -93,8 +93,14 @@ A statement that stands inside a sentence about something else stays in its sent
 - "a locked or expired login (18486, 18487, 18488, not tested)", on [Operating a SQL Server source](operating-a-sqlserver-source.md).
 - "With a read-only account the server itself refused every lasting change tried", on [An SSAS source](ssas-source.md#the-account).
 - "One refusal was met there, on the Adventure Works sample", on [The statement of an SSAS pipeline](ssas-statements.md#what-an-mdx-author-meets).
-- "On the generated workbooks scoot is tested with, about half the drafts of a table read it wrongly.", on [Drafting a pipeline for a workbook](drafting-a-workbook.md).
+- "On the generated workbooks scoot is tested with, about half the drafts of a sheet table read it wrongly.", on [Drafting a pipeline for a workbook](drafting-a-workbook.md).
 - "**What was not measured:** scoot on the target's own server or beside it, which spares `full` one of its two crossings, a table larger than these, a target whose index starts with another column, and a watermark column on Oracle that can be NULL.", on [Choosing a strategy](../explanation/choosing-a-strategy.md#when-a-sweep-is-worth-it-and-which-index-serves-it).
+
+## The tutorial
+
+| Page | Run |
+|---|---|
+| [Load your first CSV file](../tutorials/load-your-first-csv-file.md) | Walked on 29 December 2026 on the dev machine (Linux), with an image built from the branch and stamped 0.3.0, since 0.3.0 was not published, and the SQL Server 2022 container the page starts. A database test of scoot's runs the page's commands on the page's project and holds the output the page shows. Read cold twice on 30 December 2026, in the same place. Not run: the pull of the image, macOS, Docker Desktop, PowerShell, and the page's `docker rm -f` for a container name already in use |
 
 ## The how-to pages
 
@@ -105,6 +111,8 @@ Each how-to page was followed against real servers, and its row says which.
 - The SSAS VM is a Windows machine with SSAS 2022, which has a Tabular and a Multidimensional model of the Adventure Works warehouse.
 
 The output a page shows is from those runs, with the page's own names in place of theirs: the database, the host and the login are the ones the page's files give, and nothing else of a line is changed.
+
+Seven pages were read cold on 30 December 2026, each by a reader who had the pages and nothing else: the tutorial, and the how-to pages for a folder of CSV files, a workbook, a broken or changed data file, Oracle over TCPS, changed rows and Airflow. The first four were read on the dev machine's containers, with SQL Server 2022, and the last three with `target`, `mssql` and `oracle`, the Oracle page's TCPS steps on the dev machine's container Oracle. What those reads corrected on a page, and the output that came with it, was run that day in the same places, with an image built from the branch. The clauses added to those pages and to Install scoot after the reads were run that day on the dev machine's containers. The rows keep the date of each page's first run.
 
 | Page | Run |
 |---|---|

@@ -65,7 +65,7 @@ strategy: full
    |---|---|
    | `certificate signed by unknown authority` | [Supply the CA](#supply-a-ca-bundle) |
    | `certificate is valid for <names>, not <host>` | [Name the host the certificate was issued for](#name-the-host-the-certificate-was-issued-for) |
-   | `doesn't contain any IP SANs` | The server was reached by an address and the certificate names none. If it names a host, [name that host](#name-the-host-the-certificate-was-issued-for); if it names none, it is the next row. The server's administrator knows which: the certificate SQL Server makes for itself, when none was installed, names none |
+   | `doesn't contain any IP SANs` | The server was reached by an address and the certificate names none. If it names a host, [name that host](#name-the-host-the-certificate-was-issued-for); if it names none, it is the next row. The server's administrator knows which: the certificate SQL Server makes for itself, when none was installed, names none. To see for yourself, set `host_name_in_certificate` to any name and run `doctor` again: the refusal then lists the certificate's names, or says `not valid for any names` |
    | `not valid for any names` or `relies on legacy Common Name field` | [Pin the certificate](#pin-a-certificate-that-has-no-names), or [trust it unchecked](#trust-a-certificate-without-checking-it) |
    | No `x509:` reason at all | [A refusal with no `x509:` reason](#a-refusal-with-no-x509-reason) |
 
@@ -75,7 +75,7 @@ Every command that connects fails with the same reason after `could not connect 
 
 The image ships only public CAs. For a server whose certificate a private CA signed, give scoot the CA's file.
 
-1. Mount the CA bundle in the container, **readable by user 65532**, and set `SSL_CERT_FILE` to its path there:
+1. Mount the CA bundle in the container, **readable by user 65532**, and set `SSL_CERT_FILE` to its path there. That is the user the image runs as, and it is neither you nor root: a file that only its owner can read fails the check below, and `chmod o+r` mends it.
 
    ```sh
    docker run --rm --env-file /etc/scoot/prod.env \

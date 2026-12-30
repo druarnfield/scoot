@@ -15,6 +15,8 @@ Airflow schedules; scoot loads. One thin DAG file per project is enough. This pa
 
 The DAG fills the variables these files refer to, and selects pipelines by their tags. The project loads Adventure Works: a table of a SQL Server source in full each night, and the orders of an Oracle source by a merge past a watermark.
 
+Write each file in your project's folder, under the name its first line gives. Four things in the files of this page are yours to change: `database`, the Oracle source's `service_name`, `PROJECT_DIR`, and the three Connection ids in `ENVIRONMENT`, such as `adventure_works_warehouse`.
+
 ```yaml
 # scoot_project.yaml
 name: adventure_works
@@ -126,8 +128,6 @@ with DAG("adventure_works_sweep", schedule="0 5 * * 6", start_date=datetime(2026
     scoot("sweep", "--sweep", "--select", "tag:merged", "--run-key", "{{ run_id }}")
 ```
 
-Four things in these files are yours to change: `database`, the Oracle source's `service_name`, `PROJECT_DIR`, and the three Connection ids in `ENVIRONMENT`, such as `adventure_works_warehouse`.
-
 ## Try it
 
 1. Check the project by hand before Airflow runs it, with the `doctor` line of [Install scoot](install-scoot.md#check-that-the-server-can-run-your-project). A server whose certificate scoot refuses fails there with its reason, where in Airflow it is a failed task.
@@ -168,12 +168,13 @@ Four things in these files are yours to change: `database`, the Oracle source's 
 - Check the templated field names against the provider version you run. `environment` and `command` are templated in 4.5.
 - **The mount's `source` is a path on the Docker host.** Where Airflow itself runs in a container and starts scoot's beside it through the host's Docker socket, that is not a path in Airflow's container.
 - **`mount_tmp_dir=False`** because scoot uses no temporary directory of the operator's. Without it, an Airflow in a container logs a warning at each task that the directory cannot be mounted, and falls back.
-- **Unpausing can start a run.** A DAG unpaused after the day's schedule time has passed runs for that schedule at once. With `catchup=False` it is that one run only.
+- **Unpausing can start a run.** A DAG unpaused after the day's schedule time has passed, and that schedule has not run, runs for that schedule at once. With `catchup=False` it is that one run only.
+- The full-refresh and sweep DAGs start as the nightly one does in step 3 of [Try it](#try-it): unpause each, and trigger it to run it now.
 
 ### Connections and passwords
 
 - **Environment from Connections.** Put every variable the environment and the sources refer to in `environment`, and fill them from Airflow Connections with templates. Do not write passwords into the DAG file.
-- To load into another environment than the project's default, add `SCOOT_ENVIRONMENT` to `ENVIRONMENT`, as text: `"SCOOT_ENVIRONMENT": "prod"`.
+- To load into another environment than the project's default, add `SCOOT_ENVIRONMENT` to `ENVIRONMENT`, as text: `"SCOOT_ENVIRONMENT": "test"` for an environment named `test`.
 - **Name every password variable with `PASSWORD` in it.** Airflow then redacts it in Rendered Templates. Scoot also replaces the values of its `password` variables with `***` in everything it prints.
 
 ### Exit codes and retries
@@ -181,6 +182,7 @@ Four things in these files are yours to change: `database`, the Oracle source's 
 - **Treat every non-zero exit code as failed.** Do not set `skip_on_exit_code`. Exit 1 means a pipeline run failed or a plan was blocked, and exit 2 means scoot could not do its job; both must fail the task, which is the DockerOperator's default.
 - **Retries with `--run-key` set to the Airflow run id.** `retries` reruns the task; the run key makes the rerun skip every pipeline that already succeeded. The key must be the same across one task's attempts and differ between schedules.
 - A retry's log names what it skipped, the run that loaded it and the key: `sales_territory skipped: already succeeded in run 01a2c160-123c-781f-a5fb-3c0a269ea38a at 2026-12-29T10:38:11Z under the run key "manual__2026-12-29T10:37:06.118871+00:00"`.
+- To see a retry without waiting for a failure, run the image [by hand](#by-hand-on-the-server) with `run --select tag:nightly --run-key` and the id of an Airflow run that succeeded. Every pipeline is skipped, each with that line.
 - [The run key](../reference/scoot-run.md#the-run-key) has what a key skips, and what a constant key does.
 - Where the environment sets [`retention_days`](../reference/project-file.md#how-long-runs-are-kept), do not retry or clear a task older than that: its key is forgotten, and an `append` pipeline that reads a table or a query loads again.
 - **Staged ordering** is two tasks with different `--select`s, in the order you set between them with `>>`.
@@ -207,7 +209,8 @@ Four things in these files are yours to change: `database`, the Oracle source's 
 
 - **Stopping.** Airflow stops the container with SIGTERM, then SIGKILL after 10 seconds. Scoot's stop takes about 5 seconds, so it records `interrupted` first; the next run marks interrupted any it did not.
 - A task marked failed while it runs is stopped that way, and its log ends with scoot's own account, which names the target and says it is as it was: `sales_order_header interrupted after 43.5 s`.
-- **The task log.** With `--log-format json` each log line is itself JSON, which the Airflow UI may show as one long string. The default text form is for people; parse neither text nor the UI, use the exit code.
+- **The task log.** `--log-format json` goes after `run`, among the task's arguments, as `"--log-format", "json"`. Each log line is then itself JSON, which the Airflow UI may show as one long string.
+- The default text form is for people; parse neither text nor the UI, use the exit code.
 
 ## By hand on the server
 

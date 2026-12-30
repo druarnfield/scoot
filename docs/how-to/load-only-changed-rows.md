@@ -48,6 +48,8 @@ If the source is Oracle, write the names in upper case, as `ADVENTUREWORKS.SALES
    ! orders    merge     landing_zone.stg.orders  CREATE TABLE  new         one row for each SalesOrderID; reads every row, then keeps a watermark on ModifiedDate; creates schema
    ```
 
+   The `!` marks a pipeline with something to review, here its first run: [scoot plan](../reference/scoot-plan.md) has the marks.
+
    If `plan` refuses the watermark column, it is of a type no watermark can have: [the types a watermark takes](../reference/watermark.md#read-on-from-a-watermark).
 
 ## Run it
@@ -68,7 +70,7 @@ If the source is Oracle, write the names in upper case, as `ADVENTUREWORKS.SALES
      orders    merge     landing_zone.stg.orders  merge   unchanged   one row for each SalesOrderID; reads ModifiedDate from 2014-07-07 00:00 on
    ```
 
-3. Check the pipeline's closing line of a later run. Here one order had changed at the source, and the run read it and the 40 rows that have the watermark's own value.
+3. Check the pipeline's closing line of a later run. There is nothing to do at the source for this step: it shows what your own runs say once a row has changed. Here one order had changed at the source, and the run read it and the 40 rows that have the watermark's own value.
 
    ```
    2026-12-29T10:33:03Z INFO orders succeeded: merged 41 rows into landing_zone.stg.orders: replaced 41 rows, added 0 in 3.5 s; the watermark on ModifiedDate is 2014-07-08 09:30
@@ -93,7 +95,7 @@ overlap: 1 day
      orders    merge     landing_zone.stg.orders  merge   unchanged   one row for each SalesOrderID; reads ModifiedDate from 2014-07-07 09:30 on (the watermark 2014-07-08 09:30 less 1 day)
    ```
 
-3. Watch the closing lines of the runs that follow. Each says how late its rows were, when there were any, and you set the overlap from that. A run with no late row says nothing of them.
+3. Watch the pipeline's closing line of each run that follows; there is nothing to bring about. Each says how late its rows were, when there were any, and you set the overlap from that. A run with no late row says nothing of them.
 
    ```
    2026-12-29T10:33:10Z INFO orders succeeded: merged 2 rows into landing_zone.stg.orders: replaced 2 rows, added 0 in 1.2 s; the watermark on ModifiedDate is 2014-07-08 09:30; 1 row arrived below the watermark, the furthest by 7h30m

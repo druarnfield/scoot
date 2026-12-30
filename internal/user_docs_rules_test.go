@@ -267,7 +267,7 @@ func TestWhatIsTestedListsTheStatementsThatStandInASentenceElsewhere(t *testing.
 		"docs/reference/operating-a-sqlserver-source.md: a locked or expired login (18486, 18487, 18488, not tested)",
 		"docs/reference/ssas-source.md: With a read-only account the server itself refused every lasting change tried",
 		"docs/reference/ssas-statements.md: One refusal was met there, on the Adventure Works sample",
-		"docs/reference/drafting-a-workbook.md: On the generated workbooks scoot is tested with, about half the drafts of a table read it wrongly.",
+		"docs/reference/drafting-a-workbook.md: On the generated workbooks scoot is tested with, about half the drafts of a sheet table read it wrongly.",
 		"docs/explanation/choosing-a-strategy.md: **What was not measured:** scoot on the target's own server or beside it, which spares `full` one of its two crossings, a table larger than these, a target whose index starts with another column, and a watermark column on Oracle that can be NULL.",
 	} {
 		if !listed[want] {

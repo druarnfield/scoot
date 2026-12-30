@@ -20,7 +20,7 @@ A folder outside any checkout, one for each reader, that holds a copy of these a
 
 Beside them, a note of one page that says what the reader has, as a person at their own desk would know it:
 
-- **The release.** The image, under the tag the pages name. Before the release is published, build it from the commit (`scripts/build-image.sh ghcr.io/druarnfield/scoot:X.Y.Z X.Y.Z`), say in the note that it is on the machine and not in the registry, and remove the tag afterwards. A reader told to pull then meets a tag that is already there, so the pull stays untested until the release is out.
+- **The release.** The image, under the tag the pages name. Before the release is published, build it from the commit (`scripts/build-image.sh ghcr.io/druarnfield/scoot:X.Y.Z X.Y.Z`), say in the note that it is on the machine and not in the registry, and remove the tag afterwards. A reader who pulls all the same is refused with `manifest unknown`, because the tag is not in the registry, and goes on with the image that is there: the pull stays untested until the release is out.
 - **Files.** The tutorial's reader is handed none: the page says how to get its file. The readers of the pages for a folder of CSV files, a workbook and a broken or changed data file are handed the folder that `scripts/adventure-works-dataset.sh FOLDER files` makes, and told in one sentence that it stands in for their own files.
 - **A SQL Server.** The how-to pages open with what the reader needs and set none of it up. Start a SQL Server container for each reader, make the empty database, and give its address, login and password in the note, with a line that runs SQL on it. Say that its certificate is self-signed: the reader would know that of their own server.
 - **A stopped pipeline,** for the page on a broken or changed data file. Make the project of the CSV page, load a few days of files, and add a day's file with a record cut short. For the page's last section, make a second project whose target was first loaded from a table and then pointed at the files.
@@ -53,5 +53,6 @@ Three pages are read with the dev servers standing in for the reader's own (`doc
 - **A fault of scoot is not papered over on the page.** File it as an issue.
 - **A corrected page is read again, by a new reader,** until a read reaches the end with nothing to correct.
 - **Record it in the pull request:** for each page what the reader had to guess, what differed, what was changed, and how the second read went.
+- **Before you delete anything, search the readers' folders for each value** of `~/dev-servers/connection.env`. Keep the name of any file that matches until the match is explained, and tell the owner of it: in December 2026 two files matched and were deleted before anyone had looked.
 
 Then leave nothing behind: the containers, the image's tag, the readers' folders and the databases on `target`.
