@@ -212,7 +212,7 @@ with DAG("adventure_works_sweep", schedule="0 5 * * 6", start_date=datetime(2026
 
 ### Stop a run, and read the log
 
-- **Stopping.** Airflow stops the container with SIGTERM, then SIGKILL after 10 seconds. Scoot's stop takes about 5 seconds, so it records `interrupted` first; the next run marks interrupted any it did not.
+- **Stopping.** Airflow stops the container with SIGTERM, then SIGKILL after 10 seconds. Scoot's stop takes about 5 seconds when the server answers, so it records `interrupted` first; the next run marks interrupted any it did not.
 - A task marked failed while it runs is stopped that way, and its log ends with scoot's own account, which names the target and says it is as it was: `sales_order_header interrupted after 43.5 s`.
 - **The task log.** `--log-format json` goes after `run`, among the task's arguments, as `"--log-format", "json"`. Each log line is then itself JSON, which the Airflow UI may show as one long string.
 - The default text form is for people; parse neither text nor the UI, use the exit code.
