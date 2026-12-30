@@ -38,8 +38,9 @@ func connect(ctx context.Context, c msdsn.Config) (*mssqldb.Conn, *socket, error
 }
 
 // sockets keeps the socket of each open connection of a pool (ADR 0014). A
-// Rollback or a Commit the server does not answer is ended by closing the
-// socket under it: closing the connection would wait as they do.
+// Rollback or a Commit the server does not answer, and a statement whose
+// cancel the server does not confirm, is ended by closing the socket under
+// it: closing the connection would wait as they do.
 type sockets struct {
 	mu     sync.Mutex
 	byConn map[*mssqldb.Conn]*socket

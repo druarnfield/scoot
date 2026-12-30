@@ -20,9 +20,13 @@ import (
 // statement and Commit return that error, and nothing is committed.
 //
 // A statement is stopped by cancelling its own context: the driver tells
-// the server, the statement returns promptly, and under XACT_ABORT ON the
-// server has then rolled the transaction back and let go of its locks. The
-// transaction's own context is never cancelled.
+// the server, and the statement returns promptly. Where the server confirmed
+// the cancel, under XACT_ABORT ON it has then rolled the transaction back and
+// let go of its locks. Where it did not within cancelGrace, the statement
+// returns with the connection closed (sent), and the server rolls back and
+// lets go of the locks once it sees that and has undone the work, which may
+// be after the statement returned. The transaction's own context is never
+// cancelled.
 //
 // A Tx sends a trivial statement about once a minute while it is idle, so
 // nothing between scoot and the server drops the connection for silence.
@@ -30,7 +34,8 @@ type Tx struct {
 	s    *Server
 	conn *sql.Conn
 	// socket is the connection's own, closed under a Commit or a Rollback
-	// the server does not answer.
+	// the server does not answer, and under any statement whose cancel the
+	// server does not confirm.
 	socket *socket
 	tx     *sql.Tx
 
