@@ -38,8 +38,9 @@ func connect(ctx context.Context, c msdsn.Config) (*mssqldb.Conn, *socket, error
 }
 
 // sockets keeps the socket of each open connection of a pool (ADR 0014). A
-// Rollback or a Commit the server does not answer is ended by closing the
-// socket under it: closing the connection would wait as they do.
+// Rollback or a Commit the server does not answer, and a statement whose
+// cancel the server does not confirm, is ended by closing the socket under
+// it: closing the connection would wait as they do.
 type sockets struct {
 	mu     sync.Mutex
 	byConn map[*mssqldb.Conn]*socket
@@ -91,6 +92,37 @@ func (k *sockets) of(c *mssqldb.Conn) *socket {
 func (s *socket) cut() {
 	if s != nil {
 		_ = s.Conn.Close()
+	}
+}
+
+// cutUnconfirmed closes the socket under a statement whose context is done,
+// once the server has had wait to confirm the cancel, at which the driver
+// returns: by itself the driver waits 5 seconds for the confirmation, and
+// then 5 more. It is on until the function it returns is called, when the
+// statement has ended, and that says whether the socket was closed: the
+// connection is then of no more use, whatever the statement returned.
+func cutUnconfirmed(ctx context.Context, socket *socket, wait time.Duration) (ended func() (cut bool)) {
+	done, finished := make(chan struct{}), make(chan struct{})
+	var cut bool
+	stop := context.AfterFunc(ctx, func() {
+		defer close(finished)
+		grace := time.NewTimer(wait)
+		defer grace.Stop()
+		select {
+		case <-done:
+		case <-grace.C:
+			socket.cut()
+			cut = true
+		}
+	})
+	return func() bool {
+		close(done)
+		if stop() {
+			// The context was never done.
+			return false
+		}
+		<-finished
+		return cut
 	}
 }
 

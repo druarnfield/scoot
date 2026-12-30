@@ -49,6 +49,14 @@ Not run for this page: an upgrade while a run is going, the binary, a first run 
 
 5. Let the next scheduled run be the first on the new engine. That first `scoot run` migrates the state schema, whole or not at all, and then loads as any run does. Don't make it by hand: a run by hand has no run key of the night's, so beside the night's run it loads an `append` pipeline that reads a table or a query twice.
 
+   Its log says that it migrated, on the line after the first, so you can see afterwards which run it was and what it cost:
+
+   ```
+   2026-12-30T10:38:27Z INFO - migrated the state schema from version 1 to version 5 in 1.0 s
+   ```
+
+   A first run that failed may still have migrated the state schema, even with no such line in its log. `scoot doctor` says whether the schema is current.
+
 6. Check it with `status`, which the new engine answers again once that run has migrated.
 
    ```
@@ -105,10 +113,11 @@ $ docker run --rm --env-file /etc/scoot/prod.env -v /srv/adventure_works:/projec
 
 ## How long the first run takes
 
+- The run's own log has the figure for your server, on the line `migrated the state schema from version 1 to version 5 in ...`. The time holds any wait for other runs, and is not in the run's duration, which starts after it.
 - On a development machine the indexes took 8 seconds with 500,000 recorded pipeline runs and 32 seconds with 1,500,000, which puts one minute at about 2,700,000; a slower server takes longer.
 - `SELECT COUNT_BIG(*) FROM _scoot.pipeline_runs` says how large your run record is.
 - Other runs in the same database wait for it for at most one minute and then fail; run them again.
-- If that first run fails or is stopped meanwhile, nothing has changed and the next one starts again.
+- If that first run fails or is stopped while the migration is under way, nothing has changed and the next run starts the migration again. Once the migration is done it stays done, however the run ends.
 
 ## If a run was going after all
 

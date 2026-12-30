@@ -125,6 +125,13 @@ func (s *ssasSource) open(ctx context.Context, q Query, o Options) (_ opened, er
 	// cannot be chunk values is a fault of its own.
 	values, err := s.chunkValues(ctx, q.Chunks, limit)
 	var invalid *ssas.InvalidChunkValuesError
+	// The statement ran to its end where it gave values, and where the rows
+	// it gave cannot be chunk values. One refused at its columns did not: no
+	// row of it was read.
+	ranToItsEnd := err == nil || errors.As(err, &invalid) && !invalid.Unread
+	if told := o.Progress.ValuesStatementRan; told != nil && q.Chunks != nil && q.Chunks.Statement != "" && ranToItsEnd {
+		told()
+	}
 	switch {
 	case errors.As(err, &invalid):
 		return nil, &InvalidChunkValuesError{err: invalid}

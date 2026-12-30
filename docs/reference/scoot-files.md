@@ -43,7 +43,7 @@ Of `scoot files list` only.
 | Member | Holds |
 |---|---|
 | `project`, `environment`, `pipeline`, `target` | What the list is of |
-| `state_schema_exists` | `false` where no run has been made in the environment |
+| `state_schema_exists` | `false` where no state schema was found: no run has been made in the environment, or this login may not see it |
 | `list_exists` | `false` where the target has no list |
 | `damaged` | `null` where the load state can be read |
 | `files` | One object for each loaded file shown, with the columns of `_scoot.loaded_files` under their own names |

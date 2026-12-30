@@ -39,7 +39,8 @@ const usage = `Usage:
              [--full-refresh | --reread | --reread-from VALUE | --sweep]
              [LOG FLAGS]
                      show what a run would do to each target, reading
-                     metadata only: no source row is read, nothing is written
+                     metadata only: it reads no source row but a values
+                     statement's, and nothing is written
   scoot status [--project-dir DIR] [--environment NAME] [--format text|json]
                [--select SELECTOR...] [--exclude SELECTOR...] [--run RUN_ID]
                [LOG FLAGS]

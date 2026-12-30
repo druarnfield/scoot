@@ -96,6 +96,11 @@ type Progress struct {
 	// Retried is told of each failed attempt that is tried again, when it
 	// fails.
 	Retried func(Retry)
+	// ValuesStatementRan is told, once, that the source query's values
+	// statement was run to its end, whatever its values: its rows are
+	// source rows, read while the source query is opened. One that failed,
+	// or was refused at its columns with no row read, is not told of.
+	ValuesStatementRan func()
 	// FileFinished is told of each data file read to its end.
 	FileFinished func(FileRead)
 	// FilesFetched is told once the file set of an extract was fetched from

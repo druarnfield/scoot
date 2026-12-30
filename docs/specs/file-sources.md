@@ -290,7 +290,7 @@ group_by: [month]
 
 ### 5. Picking files (ADR 0023)
 
-- **The pattern is matched against the whole name under the root,** with `/` between folders on every kind, and case counts. A listed name that fits only when case is ignored is not read, and `plan` and the run warn (`file_name_case`). A backslash is a character of a name, on Windows too: where files would fit the pattern with each backslash read as `/`, `plan` and the run warn (`file_pattern_backslash`). `*` is any run of characters within one folder, `?` one character, `**` any number of folders, and `~` before one of these makes it literal. No character classes, no alternatives, no regular expressions, and one pattern, not a list.
+- **The pattern is matched against the whole name under the root,** with `/` between folders on every kind, and case counts. A listed name that fits only when case is ignored is not read, and `plan` and the run warn (`file_name_case`), but not where the wider listing made for that warning failed and scoot listed from the pattern's own start instead (#464). A backslash is a character of a name, on Windows too: where files would fit the pattern with each backslash read as `/`, `plan` and the run warn (`file_pattern_backslash`). `*` is any run of characters within one folder, `?` one character, `**` any number of folders, and `~` before one of these makes it literal. No character classes, no alternatives, no regular expressions, and one pattern, not a list.
 - **A name part,** `{month}`, matches as `*` does but takes at least one character. It may sit in a folder's name. Its matched text is a value, known from the listing before anything is fetched.
 - **A name that fits in more than one way, with a name part involved, fails** the pipeline run and the plan, naming the data file and two of the readings. Scoot picks neither the shortest nor the longest.
 - **A name part whose text does not fit its column's type** is still on a matching file, and fails before anything is fetched, naming the file and the text. The check covers every matching file, loaded files included.
@@ -430,7 +430,7 @@ The checks scoot already makes before it writes (lengths, NULLs in `nullable: fa
 - **The files of one file set are compared with each other by column name,** order free, from their footers, before any row is read. A column some lack, or whose type differs, fails the pipeline run (`files_differ`), naming the column and two of the files, unless `columns:` lists it as `optional` or gives it a `type:`. Nothing is widened quietly.
 - **The file's REQUIRED mark is ignored.** Two columns of one name fail if the name would be loaded.
 - **Scoot sets its DuckDB's time zone to UTC for the read.**
-- **Files written by pyarrow and pandas** were loaded once, by hand, with the right types and values (#412); no test holds it. **Not established:** files written by Spark.
+- **Files written by pyarrow and pandas** were loaded once, by hand, with the right types and values (#412); no test holds it. **Files written by Spark 4.3.0** are test data and are read in the tests with the right types and values (#434).
 
 ### 10. Excel: the declaration
 
@@ -695,7 +695,7 @@ One migration, which raises the state schema version by one. It adds a table and
 
 - `rows_extracted` stays the extract's rows. **`source_object` is empty** for a file pipeline, which has none. `source_kind` takes `local`, `sftp`, `ftp` or `s3`; the four are fixed once released.
 - A recorded watermark is never written for a file pipeline.
-- **Why a merge read what it read,** which the run record holds for every merge, is `new_files` for one that read the files new or changed since its list was written, or none. One that read every matching file records `first_run`, `full_refresh` or `reread`.
+- **Why a merge read what it read,** which the run record holds for every merge, is `new_files` for one that read the files new or changed since its list was written, or none. One that read every matching file records `first_run`, `full_refresh` or `reread`, or `loaded_files_missing` where none of those applies and there was no list, whether the target has rows or not (added by #463). A list that is there and empty records `new_files`.
 
 ### 24. The engine interface: codes and fields
 
@@ -746,7 +746,7 @@ Reused: `refused_type`, `load_state_damaged`, `source_unreachable`, `source_meta
 | `same_content_loaded` | A new name with content already loaded, or two new files of one run with the same content, under `append` |
 | `changed_file_read_again` | A changed file was read again by a merge without `duplicate_keys: newest` |
 
-Reused: `unknown_string_length`. **Read reason:** `new_files` (section 23). **Doctor warning:** `settled_for_without_mlsd`.
+Reused: `unknown_string_length`. **Read reasons:** `new_files` and `loaded_files_missing` (section 23). **Doctor warning:** `settled_for_without_mlsd`.
 
 **Events**
 
@@ -869,7 +869,7 @@ Two narrower seams, each fixed by an ADR, sit under the engine interface:
 **Carried as not established**
 
 - Nothing was opened in Excel or LibreOffice: what Excel shows for a format is read from the standard.
-- Files written by Spark; a workbook from Google Sheets; drift between Excel's editions; a real encrypted workbook of design size.
+- A workbook from Google Sheets; drift between Excel's editions; a real encrypted workbook of design size.
 - On Windows, through `scoot.exe`: a Parquet file, a strategy other than `append`, an encrypted workbook, any remote source, and a share as a `local` root. The Windows job loads CSV files and a workbook from a `local` root on the machine's own disk into SQL Server 2022 under `append`, and runs the tests that need no database: the readers of the three formats, decryption, and the folder lock.
 - Real AWS S3, an IIS or appliance FTP server, and a private key's text carried through Airflow.
 - What the check for two readings of a name, a first run over a large folder, and a plan after a moved root cost.

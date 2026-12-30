@@ -67,7 +67,7 @@ func TestMeasureTheMigrationOfARunRecord(t *testing.T) {
 			t.Fatal(err)
 		}
 		began := time.Now()
-		if err = state.Migrate(ctx, tx, time.Minute); err == nil && round == rounds-1 {
+		if _, err = state.Migrate(ctx, tx, time.Minute); err == nil && round == rounds-1 {
 			err = tx.Commit(ctx)
 		}
 		took = append(took, time.Since(began))

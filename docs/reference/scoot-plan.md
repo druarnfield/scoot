@@ -19,6 +19,13 @@ For the person who writes a project's files or runs scoot: every flag of `scoot 
 
 `scoot plan` shows what a run with the same flags would do to each target. It reads metadata and no source row, with the exceptions that [Previewing and checking](validate-plan-and-run.md) names: the values statement of a chunked SSAS pipeline, and the data files it must hash or compare, each fetched whole from a remote source. The same page says what a plan shows.
 
+The second line of the text says what the plan read:
+
+- `Metadata only: no source rows were read.` when it read no values statement to its end. It says so too when a values statement failed, which may have read rows before it did, and when scoot refused one on seeing its columns, with no row read.
+- `Metadata only, but for the values statement of sales: it was run to its end, and no other source row was read.` when it read the values statement of the pipeline `sales` to its last row. More than one are named together: `the values statements of forecast and sales: each was run to its end`.
+- For a plan with a pipeline that reads data files the line goes on `no row of a data file was read into a table, and nothing was written.`
+- For a plan with an SSAS pipeline it ends `A clean plan does not prove the account may read the rows.`
+
 - A value follows its flag after a space or after `=`: `--format json` and `--format=json` are the same.
 - A flag given a value it does not take, a flag the command does not have and a flag with its value missing are usage errors: one `ERROR` line on stderr that ends "see scoot --help for usage", nothing on stdout, and exit 2.
 - A flag written with `...` takes one or more values, up to the next flag, and may be given more than once: `--select a b` and `--select a --select b` are the same.
@@ -45,7 +52,7 @@ For the person who writes a project's files or runs scoot: every flag of `scoot 
 | `project`, `environment` | The project's name and the environment planned against |
 | `full_refresh`, `reread`, `sweep` | `true` where the flag was given |
 | `reread_from`, `run_key` | The flag's value as given, or `null` |
-| `state_schema_exists` | `false` before the first run in the environment |
+| `state_schema_exists` | `false` where no state schema was found: no run has been made in the environment, or this login may not see it |
 | `summary` | The counts of the closing line: `selected`, `would_run`, `blocked`, `skipped` and `warnings` |
 | `pipelines` | One object for each selected pipeline |
 
@@ -64,6 +71,7 @@ Each pipeline has:
 | `watermark` | For a merge with a watermark: `column`, `recorded`, `overlap`, `reads_from` and `reason`. `recorded` and `reads_from` are `null` on a first run |
 | `sweep` | Under `--sweep`, an object: `compares`, `true` where the pipeline would compare its rows first, and `no_effect`, which says why where the sweep has no effect on it. Else `null` |
 | `files` | For a pipeline that reads data files: the counts `listed`, `matched`, `hidden`, `settling` and `loaded`, what was `fetched`, and `file_set`, the files a run would read, each with `name`, `reason` and `name_parts`; else `null` |
+| `values_statement_ran` | `true` where this plan read the pipeline's values statement to its last row, whether the pipeline would run or is blocked, and also where the values it returned cannot be used. `false` for a pipeline with none, one whose chunk values are a list, a skipped pipeline, a source that could not be reached, a values statement that failed, and one that scoot refused on seeing its columns, with no row read. One that failed may have read rows before it failed, and `block` reports the failure |
 
 The plan of one merge, from `scoot plan --select orders --format json`:
 
@@ -107,7 +115,8 @@ The plan of one merge, from `scoot plan --select orders --format json`:
         "reason": "record"
       },
       "sweep": null,
-      "files": null
+      "files": null,
+      "values_statement_ran": false
     }
   ]
 }

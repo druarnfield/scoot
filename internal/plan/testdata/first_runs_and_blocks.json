@@ -40,7 +40,8 @@
       "skip": null,
       "watermark": null,
       "sweep": null,
-      "files": null
+      "files": null,
+      "values_statement_ran": false
     },
     {
       "pipeline": "dim_account",
@@ -85,7 +86,8 @@
       "skip": null,
       "watermark": null,
       "sweep": null,
-      "files": null
+      "files": null,
+      "values_statement_ran": false
     },
     {
       "pipeline": "fact_activity",
@@ -135,7 +137,8 @@
       "skip": null,
       "watermark": null,
       "sweep": null,
-      "files": null
+      "files": null,
+      "values_statement_ran": false
     },
     {
       "pipeline": "legacy_customers",
@@ -162,7 +165,8 @@
       "skip": null,
       "watermark": null,
       "sweep": null,
-      "files": null
+      "files": null,
+      "values_statement_ran": false
     },
     {
       "pipeline": "ref_geo",
@@ -189,7 +193,8 @@
       "skip": null,
       "watermark": null,
       "sweep": null,
-      "files": null
+      "files": null,
+      "values_statement_ran": false
     },
     {
       "pipeline": "stg_orders",
@@ -216,7 +221,8 @@
       "skip": null,
       "watermark": null,
       "sweep": null,
-      "files": null
+      "files": null,
+      "values_statement_ran": false
     },
     {
       "pipeline": "stg_people",
@@ -243,7 +249,8 @@
       "skip": null,
       "watermark": null,
       "sweep": null,
-      "files": null
+      "files": null,
+      "values_statement_ran": false
     },
     {
       "pipeline": "stg_prices",
@@ -270,7 +277,8 @@
       "skip": null,
       "watermark": null,
       "sweep": null,
-      "files": null
+      "files": null,
+      "values_statement_ran": false
     }
   ]
 }

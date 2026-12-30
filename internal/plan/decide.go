@@ -51,6 +51,11 @@ type Source struct {
 	Columns []source.Column
 	// Chunked says the pipeline reads its query in chunks.
 	Chunked bool
+	// ValuesStatementRan says the pipeline's values statement was run to its
+	// end while the source was read: its rows are the source rows a plan
+	// reads. False for chunk values that are listed, and for a statement
+	// that failed, was refused at its columns or was never sent.
+	ValuesStatementRan bool
 	// NoRow says the query is an MDX statement with no row, in any of its
 	// chunks. The server names the columns of an axis only when it has a
 	// member, so the first FromTarget of Columns are the target's, which the
@@ -207,6 +212,8 @@ func (s Source) kind() string {
 type Target struct {
 	// Name is the target as one three-part name.
 	Name string
+	// Table is the same table in its parts, for a statement a message gives.
+	Table definition.Table
 	// DatabaseExists, SchemaExists and TableExists say what the instance
 	// holds.
 	DatabaseExists, SchemaExists, TableExists bool
@@ -754,6 +761,57 @@ func shown(names []string) string {
 	return named
 }
 
+// changedFiles is the block of an append whose loaded files changed. What it
+// says of a file goes by the rows its record has. One with rows has them in
+// the target. One with none, accepted or not, may have none there or rows
+// scoot did not count (GaveRows), which the record cannot tell apart: it is
+// told how to forget the file, for the case that the target holds none.
+func (in Input) changedFiles(changed []string) Decision {
+	var none, some []string
+	for _, name := range changed {
+		if in.Source.Files.List[name].Rows > 0 {
+			some = append(some, name)
+		} else {
+			none = append(none, name)
+		}
+	}
+	t := in.Target.Name
+	count := "1 loaded file"
+	if len(changed) > 1 {
+		count = numtext.Count(len(changed), "loaded file")
+	}
+	head := fmt.Sprintf("%s changed on the source %s since scoot loaded %s", count, in.Source.Name, t)
+	forget := fmt.Sprintf("if %s holds no rows of it, run `scoot files forget %s --file NAME`", t, in.Pipeline)
+	if len(none) > 1 {
+		forget = fmt.Sprintf("for each that %s holds no rows of, run `scoot files forget %s --file NAME`", t, in.Pipeline)
+	}
+	back := fmt.Sprintf("put back the bytes that were loaded, or run with --full-refresh to load %s again from the files that match now", t)
+	switch {
+	case len(none) == 0:
+		its := "its rows are"
+		if len(some) > 1 {
+			its = "their rows are"
+		}
+		return blocked(engine.BlockChangedFile, "%s: %s; %s in the target and an append pipeline cannot take them back, so nothing is loaded: %s",
+			head, shown(some), its, back)
+	case len(some) == 0:
+		from, then, otherwise := "it", "the next run loads it as new", "otherwise"
+		if len(none) > 1 {
+			// One forgotten is loaded only once the others are settled too.
+			from, then, otherwise = "them", "a run loads it as new once no changed file blocks", "for any other"
+		}
+		return blocked(engine.BlockChangedFile, "%s: %s; scoot recorded no rows from %s, so nothing is loaded: %s and %s; %s %s",
+			head, shown(none), from, forget, then, otherwise, back)
+	}
+	other, them := "the other", "it"
+	if len(some) > 1 {
+		other, them = "the other "+numtext.Grouped(len(some)), "them"
+	}
+	return blocked(engine.BlockChangedFile,
+		"%s, so nothing is loaded; scoot recorded no rows from %s of them: %s; %s and a run loads it as new once no changed file blocks; the rows of %s are in the target and an append pipeline cannot take them back: %s; for %s, and for any file not forgotten, %s",
+		head, numtext.Grouped(len(none)), shown(none), forget, other, shown(some), them, back)
+}
+
 // files gives the decision made from the target its file set, where the
 // pipeline reads data files, and blocks for what the list of loaded files
 // shows: a loaded file that could not be hashed, a changed file under append
@@ -775,13 +833,7 @@ func (in Input) files(d Decision) Decision {
 		return blocked(engine.FailExtractFailed,
 			"a loaded file of %s whose listing has moved could not be read to see whether it changed: %s", in.Pipeline, files.Unhashed)
 	case len(changed) > 0 && in.Strategy == project.StrategyAppend:
-		count, its := "1 loaded file", "its rows are"
-		if len(changed) > 1 {
-			count, its = numtext.Count(len(changed), "loaded file"), "their rows are"
-		}
-		return blocked(engine.BlockChangedFile,
-			"%s changed on the source %s since scoot loaded %s: %s; %s in the target and an append pipeline cannot take them back, so nothing is loaded: put back the bytes that were loaded, or run with --full-refresh to load %s again from the files that match now",
-			count, in.Source.Name, t.Name, shown(changed), its, t.Name)
+		return in.changedFiles(changed)
 	case len(renamed) > 0:
 		return in.renamedFiles(renamed)
 	case len(changed) > 0 && in.Strategy == project.StrategyMerge:
@@ -1415,7 +1467,7 @@ func collationChanged(in Input, switches bool) Decision {
 		if c.Nullable {
 			null = "NULL"
 		}
-		alter = append(alter, fmt.Sprintf("ALTER COLUMN %s %s COLLATE %s %s", sqltext.Bracket(c.Name), c.Type, t.Collation, null))
+		alter = append(alter, fmt.Sprintf("ALTER TABLE %s ALTER COLUMN %s %s COLLATE %s %s", t.Table.Quoted(), sqltext.Bracket(c.Name), c.Type, t.Collation, null))
 	}
 	what, collations := "column "+names[0], strings.Join(has, ", ")
 	if len(changed) > 1 {
@@ -1424,14 +1476,11 @@ func collationChanged(in Input, switches bool) Decision {
 			collations = "all have " + changed[0].Collation
 		}
 	}
-	do := strings.Join(alter, ", ")
-	switch {
-	case more > 0:
+	do := strings.Join(alter, "; ")
+	if more > 0 {
 		// One statement shows how; every one of them would bury the rest.
 		what += fmt.Sprintf(" and %d more", more)
 		do = fmt.Sprintf("%s, and the other %d in the same way, each with its own type and nullability", alter[0], len(changed)-1)
-	case len(alter) > 1:
-		do += ", each in a statement of its own"
 	}
 	problem, reason := "the extract cannot be switched into "+t.Name+" because of "+what, "a switch takes one collation on both sides"
 	if !switches {
@@ -1447,19 +1496,22 @@ func collationChanged(in Input, switches bool) Decision {
 	first, last := "", ""
 	switch index := t.ClusteredIndex; {
 	case indexed && switches:
-		// Without its index the table differs from its definition, and the
-		// run would replace it.
-		key := make([]string, len(index.Columns))
-		for i, name := range index.Columns {
-			key[i] = sqltext.Bracket(name)
-		}
-		first = fmt.Sprintf("drop its clustered index %s, and then ", index.Name)
-		last = fmt.Sprintf("; then create the clustered index again on (%s), or the run replaces the table and the grants made on it are lost", strings.Join(key, ", "))
+		// Without its index, or with a unique one, the table differs from
+		// its definition, and the run would replace it.
+		first = definition.DropClusteredIndex(t.Table, *index) + "; then "
+		last = "; then " + definition.CreateClusteredIndex(t.Table, index.Columns) +
+			", the index as it was, not unique: a unique one or none is a change of the table's definition, and the run replaces the table and loses the grants made on it"
 	case indexed:
-		first = fmt.Sprintf("drop its clustered index %s, which the next run builds again as the pipeline declares it, and then ", index.Name)
+		first = definition.DropClusteredIndex(t.Table, *index) + "; then "
+		last = "; the next run builds the clustered index again as the pipeline declares it"
+		if len(in.ClusteredIndex) == 0 {
+			// The index was made by hand, or is declared no more: no run
+			// makes it again.
+			last = "; the next run leaves the table a heap, because the pipeline declares no clustered index"
+		}
 	}
 	return blocked(engine.BlockCollationChanged,
-		"%s: %s there, and the extract is loaded with the default collation of the database, %s, and %s; give the table that collation again: %salter it with %s%s",
+		"%s: %s there, and the extract is loaded with the default collation of the database, %s, and %s; give the table that collation again: run %s%s%s",
 		problem, collations, t.Collation, reason, first, do, last)
 }
 

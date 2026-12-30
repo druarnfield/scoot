@@ -4,7 +4,8 @@ For the person who writes a project's files: every key of the project file, `sco
 
 | Key | Described |
 |---|---|
-| `name`, `engine`, `default_environment`, `environments` | [The file](#the-file) |
+| `name` | [The project's name](#the-projects-name) |
+| `engine`, `default_environment`, `environments` | [The file](#the-file) |
 | `host`, `port`, `database`, `user`, `password`, `create_schemas`, `lock_wait_seconds`, `load_connections` | [The file](#the-file) |
 | `encrypt`, `trust_server_certificate`, `host_name_in_certificate`, `certificate`, `server_certificate`, `tls_min` | [Encrypting a SQL Server connection](sqlserver-encryption.md) |
 | `retention_days` | [How long runs are kept](#how-long-runs-are-kept) |
@@ -41,6 +42,15 @@ environments:
 - SQL Server connections are encrypted by default: [Encrypting a SQL Server connection](sqlserver-encryption.md) has the keys, the same on an environment and on a SQL Server source.
 - On an `engine` mismatch every command except `validate` and `doctor` refuses to run.
 - `retention_days` is the environment's retention period: [How long runs are kept](#how-long-runs-are-kept).
+
+## The project's name
+
+`name` is the name of the project. `validate` refuses a project file without it, an empty one, and one that has no value or is a list or a mapping.
+
+- **It is the project in scoot's records,** which are in the [state schema](state-schema.md) of the environment's default database. Scoot tells the records of the projects that use one database apart by this name, so give each project its own. A name that differs only by case or trailing spaces is the same name in most databases, since the database compares it.
+- **It has at most 128 characters,** as SQL Server counts them: a character outside Unicode's basic plane, such as an emoji, counts as two. `validate` refuses a longer name, and every command that loads the project stops with `invalid_project`.
+- **A changed name starts with no records.** Scoot reads nothing it recorded under the old name: its runs and run keys, watermarks and lists of loaded files. A pipeline whose target the old name created fails with `target_not_managed`.
+- `run` names the project in its first log line, `plan`, `status` and `files list` print it in their first line, and in JSON it is `project`.
 
 ## How long runs are kept
 

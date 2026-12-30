@@ -25,7 +25,8 @@ trap 'rm -rf "$T"' EXIT
 # the stand-ins write what they saw.
 mkdir -p "$T/scripts" "$T/served" "$T/bin" "$T/home/dev-servers" "$T/tmp" "$T/witness"
 cp "$root/scripts/adventure-works-dataset.sh" "$root/scripts/adventure-works-extract.sh" \
-  "$root/scripts/dev-servers-sql.sh" "$root/scripts/dev-servers-harness.sh" "$T/scripts/"
+  "$root/scripts/dev-servers-sql.sh" "$root/scripts/dev-servers-harness.sh" \
+  "$root/scripts/dev-servers-hide.sh" "$T/scripts/"
 cp -R "$root/scripts/adventure-works" "$T/scripts/"
 printf '1\t2026-01-05 00:00:00.000\t\t2026-01-12 00:00:00.000\n2\t2026-01-05 00:00:00.000\tSaid "soon", twice\t2026-01-12 00:00:00.000\n3\t2026-01-06 00:00:00.000\t\t2026-01-13 09:30:00.500\n' >"$T/served/SalesOrderHeader.csv"
 printf '7\tFrame, red\t.0000\n' >"$T/served/Product.csv"

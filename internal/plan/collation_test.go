@@ -11,6 +11,9 @@ import (
 	"github.com/druarnfield/scoot/internal/source"
 )
 
+// ordersTable is the target every message here is about, dw.stg.orders.
+var ordersTable = definition.Table{Database: "dw", Schema: "stg", Name: "orders"}
+
 // A key or grouping column whose collation is not the default of the
 // target's database stops a run that keeps the table, a full refresh
 // included, and no run that replaces it (#303).
@@ -26,7 +29,7 @@ func TestDecideStopsAtACollationChangedOnAColumnRowsAreMatchedBy(t *testing.T) {
 			definition.Column{Name: "Code", Type: "nchar(4)", Collation: code},
 			definition.Column{Name: "region", Type: "nvarchar(8)", Nullable: true, Collation: region},
 			definition.Column{Name: "id", Type: "int", Nullable: true}))
-		target.Collation = "Latin1_General_CI_AS"
+		target.Collation, target.Table = "Latin1_General_CI_AS", ordersTable
 		no := false
 		in := plan.Input{Pipeline: "orders", Strategy: strategy, Source: extract(extracted...),
 			Overrides: []definition.Override{{Column: "code", Nullable: &no}}}
@@ -67,8 +70,8 @@ func TestDecideStopsAtACollationChangedOnAColumnRowsAreMatchedBy(t *testing.T) {
 				reason = "a switch takes one collation on both sides"
 			}
 			for _, text := range []string{"dw.stg.orders", reason, "Code", "Greek_CI_AS", "region", "Greek_BIN2",
-				"ALTER COLUMN [Code] nchar(4) COLLATE Latin1_General_CI_AS NOT NULL",
-				"ALTER COLUMN [region] nvarchar(8) COLLATE Latin1_General_CI_AS NULL"} {
+				"ALTER TABLE [dw].[stg].[orders] ALTER COLUMN [Code] nchar(4) COLLATE Latin1_General_CI_AS NOT NULL",
+				"ALTER TABLE [dw].[stg].[orders] ALTER COLUMN [region] nvarchar(8) COLLATE Latin1_General_CI_AS NULL"} {
 				if !strings.Contains(got.Block.Message, text) {
 					t.Errorf("%s, %s: the message does not say %q: %s", strategy, name, text, got.Block.Message)
 				}
@@ -102,7 +105,7 @@ func TestDecideStopsARunThatSwitchesAtACollationChangedOnAnyColumn(t *testing.T)
 		in.Target = lastRun(strategy, managed(5,
 			definition.Column{Name: "id", Type: "int", Nullable: true},
 			definition.Column{Name: "Note", Type: "nvarchar(max)", Nullable: true, Collation: collation}))
-		in.Target.Collation = "Latin1_General_CI_AS"
+		in.Target.Collation, in.Target.Table = "Latin1_General_CI_AS", ordersTable
 		in.Target.ClusteredIndex = &definition.Index{Name: "scoot_clustered", Columns: []string{"id"}, Plain: true}
 		switch strategy {
 		case "merge":
@@ -132,13 +135,13 @@ func TestDecideStopsARunThatSwitchesAtACollationChangedOnAnyColumn(t *testing.T)
 				t.Errorf("%s, %s: %+v (block %+v)", strategy, name, got, got.Block)
 				continue
 			}
-			for _, text := range []string{"dw.stg.orders", "Note", "Greek_CI_AS", "ALTER COLUMN [Note] nvarchar(max) COLLATE Latin1_General_CI_AS NULL"} {
+			for _, text := range []string{"dw.stg.orders", "Note", "Greek_CI_AS", "ALTER TABLE [dw].[stg].[orders] ALTER COLUMN [Note] nvarchar(max) COLLATE Latin1_General_CI_AS NULL"} {
 				if !strings.Contains(got.Block.Message, text) {
 					t.Errorf("%s, %s: the message does not say %q: %s", strategy, name, text, got.Block.Message)
 				}
 			}
 			// The index is on another column, and is not in the way.
-			if strings.Contains(got.Block.Message, "index") {
+			if strings.Contains(strings.ToLower(got.Block.Message), "index") {
 				t.Errorf("%s, %s: the message names an index: %s", strategy, name, got.Block.Message)
 			}
 		}
@@ -175,7 +178,7 @@ func TestAMessageOfManyChangedCollationsStaysReadable(t *testing.T) {
 		}
 		last := []string{live[count-1].Name}
 		target := lastRun("full", managed(5, live...))
-		target.Collation = "Latin1_General_CI_AS"
+		target.Collation, target.Table = "Latin1_General_CI_AS", ordersTable
 		target.ClusteredIndex = &definition.Index{Name: "scoot_clustered", Columns: last, Plain: true}
 		got := plan.Decide(plan.Input{Pipeline: "orders", Strategy: "full", Source: extract(extracted...), ClusteredIndex: last, Target: target})
 		if got.Block == nil || got.Block.Code != engine.BlockCollationChanged {
@@ -186,7 +189,10 @@ func TestAMessageOfManyChangedCollationsStaysReadable(t *testing.T) {
 	same := func(int) string { return "Greek_CI_AS" }
 
 	forty := message(40, same)
-	for _, text := range []string{"col01, col02, col03, col04, col05 and 35 more", "all have Greek_CI_AS", "scoot_clustered", "[col40]", "the other 39"} {
+	for _, text := range []string{"col01, col02, col03, col04, col05 and 35 more", "all have Greek_CI_AS", "the other 39",
+		"DROP INDEX [scoot_clustered] ON [dw].[stg].[orders]",
+		"ALTER TABLE [dw].[stg].[orders] ALTER COLUMN [col01] nvarchar(20) COLLATE Latin1_General_CI_AS NULL",
+		"CREATE CLUSTERED INDEX [scoot_clustered] ON [dw].[stg].[orders] ([col40] ASC)", "not unique"} {
 		if !strings.Contains(forty, text) {
 			t.Errorf("40 columns: the message does not say %q: %s", text, forty)
 		}
@@ -201,7 +207,7 @@ func TestAMessageOfManyChangedCollationsStaysReadable(t *testing.T) {
 		}
 	}
 	five := message(5, same)
-	if strings.Contains(five, "more") || strings.Contains(five, "the other") || strings.Count(five, "ALTER COLUMN") != 5 {
+	if strings.Contains(five, "more") || strings.Contains(five, "the other") || strings.Count(five, "ALTER TABLE [dw].[stg].[orders] ALTER COLUMN") != 5 {
 		t.Errorf("5 columns: %s", five)
 	}
 }

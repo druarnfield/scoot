@@ -288,7 +288,7 @@ func stateSchema(t *testing.T, f *testdb.Fixture) {
 		t.Fatal(err)
 	}
 	defer tx.Rollback()
-	if err := state.Migrate(ctx, tx, time.Minute); err != nil {
+	if _, err := state.Migrate(ctx, tx, time.Minute); err != nil {
 		t.Fatal(err)
 	}
 	if err := tx.Commit(ctx); err != nil {

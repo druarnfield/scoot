@@ -5,8 +5,8 @@ For the author whose workbook asks for a password when it's opened: the key that
 You'll need:
 
 - A scoot project whose [environment](../reference/project-file.md) connects to your SQL Server.
-- A folder that the machine scoot runs on can read, with its path in the variable `SALES_SHARE_ROOT`. Here it is the folder that holds `people`.
-- The workbook in it. Here it is Adventure Works' pay rates, `people/pay-rates.xlsx`: one sheet, with a title, a line and an empty row above the header.
+- A folder that the machine scoot runs on can read, with its path in the variable `SALES_SHARE_ROOT`. Here it is the folder that holds `workbooks`.
+- The workbook in it. Here it is Adventure Works' pay rates, `workbooks/pay-rates.xlsx`: one sheet, with a title, a line and an empty row above the header.
 - The workbook's password in the variable `PAY_RATES_PASSWORD`, exactly as it is typed into Excel. A line break or a space at its end counts as part of it. With the image, `PAY_RATES_PASSWORD` goes in the env file, since scoot reads it inside the container.
 
 The commands here are written as the binary takes them, `scoot run`. [Install scoot](install-scoot.md) has how to get scoot, what a project needs before its first command, and how to give the image these commands.
@@ -24,13 +24,13 @@ root: {env: SALES_SHARE_ROOT}
 `scoot suggest` opens the workbook when you name the variable that holds its password. The password itself never goes on the command line. Your shell fills in `SALES_SHARE_ROOT` here, so set it there as well as where the project reads it.
 
 ```sh
-scoot suggest "$SALES_SHARE_ROOT/people/pay-rates.xlsx" --password-env PAY_RATES_PASSWORD --table
+scoot suggest "$SALES_SHARE_ROOT/workbooks/pay-rates.xlsx" --password-env PAY_RATES_PASSWORD --table
 ```
 
 The draft already has the key, as a reference to your variable:
 
 ```text
-$ scoot suggest "$SALES_SHARE_ROOT/people/pay-rates.xlsx" --password-env PAY_RATES_PASSWORD --table
+$ scoot suggest "$SALES_SHARE_ROOT/workbooks/pay-rates.xlsx" --password-env PAY_RATES_PASSWORD --table
 # A draft by scoot suggest from pay-rates.xlsx, sheet "Pay rates".
 # Every line is a guess, made once: check it against the preview below.
 source:
@@ -57,7 +57,7 @@ Give the password in the `excel` block, as a reference to an environment variabl
 ```yaml
 # pipelines/people/pay_rates.yaml
 source: sales_share
-files: people/pay-rates.xlsx
+files: workbooks/pay-rates.xlsx
 format: excel
 excel:
   password: {env: PAY_RATES_PASSWORD}

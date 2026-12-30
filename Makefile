@@ -226,9 +226,10 @@ test-databases:
 test-agents:
 	scripts/agents/land_test.sh
 
-## test-dev-servers: the script that points the harness at the dev servers and keeps their addresses out of a log, with made-up servers
+## test-dev-servers: the script that points the harness at the dev servers and keeps their addresses out of a log, and the two scripts that run a SQL client on them, with made-up servers
 test-dev-servers:
 	scripts/dev-servers-harness_test.sh
+	scripts/dev-servers-sql_test.sh
 
 ## test-cold-read: the cold read's two tools: the wrapper that gives a reader's docker run the dev servers and keeps their values out of what is printed, with made-up servers and a stand-in for docker; and the compose override that gives Airflow another DAGs folder
 test-cold-read:

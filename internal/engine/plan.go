@@ -117,6 +117,12 @@ type PipelinePlan struct {
 	// them; nil for any other source, when the pipeline is skipped, and
 	// when its source could not be listed.
 	Files *PlanFiles `json:"files"`
+	// ValuesStatementRan says this plan ran the pipeline's values statement
+	// to its end for its chunk values: the one read of source rows a plan
+	// makes. False when the pipeline has none, when it is skipped, when its
+	// source could not be reached, when the statement failed, and when scoot
+	// refused it at its columns, with no row of it read.
+	ValuesStatementRan bool `json:"values_statement_ran"`
 }
 
 // PlanFiles is the listing a plan made for a pipeline that reads data
@@ -250,9 +256,14 @@ const (
 	ReadNoWatermark ReadReason = "no_watermark"
 	// ReadNewFiles: the merge reads data files, and read those that are new
 	// or changed since its list of loaded files was written; none, when
-	// there was none. A merge over data files that made its target, was a
-	// full refresh or was asked for a reread records that reason instead.
+	// there was none. A list with no file in it is a list. A merge over data
+	// files that made its target, was a full refresh, was asked for a reread
+	// or found no list records that reason instead.
 	ReadNewFiles ReadReason = "new_files"
+	// ReadLoadedFilesMissing: the merge reads data files and found no list of
+	// loaded files, so every matching file was new to it, whether the target
+	// had rows or not.
+	ReadLoadedFilesMissing ReadReason = "loaded_files_missing"
 )
 
 // PlanOutcome is what a plan says of a pipeline, from a closed set.

@@ -5,6 +5,7 @@ import (
 	"os"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -24,14 +25,25 @@ func matchingPipeline(f *testdb.Fixture, declared string) map[string]string {
 	return map[string]string{"dst": fmt.Sprintf("source: src\ntable: %s\ntarget: %s\n%s", f.Table("src"), f.Table("dst"), declared)}
 }
 
-// wayOut is each ALTER COLUMN a message says to write, as it writes it.
+// printed is each statement a message says to run, as it writes it and in its
+// order.
+var printed = regexp.MustCompile(`DROP INDEX \[[^]]+\] ON [^ ,;]+` +
+	`|ALTER TABLE \S+ DROP CONSTRAINT \[[^]]+\]` +
+	`|ALTER TABLE \S+ ALTER COLUMN .*? COLLATE \w+ (NOT )?NULL` +
+	`|CREATE CLUSTERED INDEX \[[^]]+\] ON \S+ \([^)]*\)`)
+
 func wayOut(t *testing.T, message string) []string {
 	t.Helper()
-	statements := regexp.MustCompile(`ALTER COLUMN .*? COLLATE \w+ (NOT )?NULL`).FindAllString(message, -1)
+	statements := printed.FindAllString(message, -1)
 	if statements == nil {
-		t.Fatalf("the message has no ALTER COLUMN: %s", message)
+		t.Fatalf("the message has no statement: %s", message)
 	}
 	return statements
+}
+
+// alters are the statements of a way out that alter a column.
+func alters(statements []string) []string {
+	return slices.DeleteFunc(slices.Clone(statements), func(s string) bool { return !strings.Contains(s, " ALTER COLUMN ") })
 }
 
 // A key or grouping column of the target whose collation is no longer the
@@ -74,18 +86,15 @@ func TestACollationChangedOnAColumnRowsAreMatchedByStopsThePipeline(t *testing.T
 				}
 				refreshed, _, err := refresh(t, f, dir)
 				p := failedPipeline(t, refreshed, err, engine.BlockCollationChanged)
-				if p.ExtractMS != nil || !reflect.DeepEqual(wayOut(t, p.Error.Message), wayOut(t, message)) {
+				if p.ExtractMS != nil || !reflect.DeepEqual(alters(wayOut(t, p.Error.Message)), alters(wayOut(t, message))) {
 					t.Errorf("a full refresh: %+v, says %s", p, p.Error.Message)
 				}
 				if got, want := held(f, "dst"), []string{"1 north 10", "2 south 20"}; !reflect.DeepEqual(got, want) {
 					t.Errorf("the target holds %q, want it as it was, %q", got, want)
 				}
 
-				if indexed {
-					f.Exec("DROP INDEX scoot_clustered ON " + f.Table("dst"))
-				}
-				for _, alter := range wayOut(t, message) {
-					f.Exec("ALTER TABLE " + f.Table("dst") + " " + alter)
+				for _, statement := range wayOut(t, message) {
+					f.Exec(statement)
 				}
 				again, _, err := runIn(t, f, dir)
 				succeeded(t, again, err)
@@ -246,7 +255,9 @@ func TestACollationChangedOnAnyColumnStopsARunThatSwitches(t *testing.T) {
 					t.Errorf("the target holds %q, want it as it was, %q", got, want)
 				}
 
-				reindexed(wayOut(t, message)...)
+				for _, statement := range wayOut(t, message) {
+					f.Exec(statement)
+				}
 				again, _, err := run()
 				succeeded(t, again, err)
 				if got, want := held(f, "dst"), []string{"1 north 11", "3 south 30"}; !reflect.DeepEqual(got, want) {

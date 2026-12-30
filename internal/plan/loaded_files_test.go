@@ -129,7 +129,7 @@ func TestAnAppendLeavesLoadedFilesOutAndAChangedFileBlocksIt(t *testing.T) {
 	for day := 10; day < 22; day++ {
 		name := fmt.Sprintf("in/day-%d.csv", day)
 		many.Source.Files.Matching = append(many.Source.Files.Matching, plan.File{Name: name, Size: 1, Modified: listedAt, SHA256: "new"})
-		many.Source.Files.List[name] = plan.LoadedFile{Size: 2, Modified: listedAt, SHA256: "old"}
+		many.Source.Files.List[name] = plan.LoadedFile{Size: 2, Modified: listedAt, SHA256: "old", Rows: 10}
 	}
 	d = plan.Decide(many)
 	if d.Block == nil || !strings.Contains(d.Block.Message, "12 loaded files changed") || !strings.Contains(d.Block.Message, "in/day-19.csv and 2 more; their rows are") ||

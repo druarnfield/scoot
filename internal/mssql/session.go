@@ -193,18 +193,8 @@ const cancelWait = 2 * time.Second
 // driver returns. It is on until the function it returns is called, when the
 // statement has ended.
 func (s *Session) cutWhenSilent(ctx context.Context) (ended func()) {
-	done := make(chan struct{})
-	stop := context.AfterFunc(ctx, func() {
-		select {
-		case <-done:
-		case <-time.After(cancelWait):
-			s.socket.cut()
-		}
-	})
-	return func() {
-		stop()
-		close(done)
-	}
+	end := cutUnconfirmed(ctx, s.socket, cancelWait)
+	return func() { end() }
 }
 
 // errNoResult is the error of a statement that returned no rows at all.

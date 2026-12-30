@@ -229,7 +229,7 @@ func TestARunStoppedByAnUnwritableStateSchemaExitsTwoWithTheClosingLineLast(t *t
 			Message: "state_unwritable: could not record the pipeline run of payments"},
 		engine.Event{Event: engine.EventLog, Level: engine.LevelError, RunID: ptr(runID), Pipeline: ptr("ledger"),
 			Error:   &engine.PipelineError{Code: engine.FailLockTimeout, Message: "waited 60 seconds"},
-			Message: "failed: lock_timeout: waited 60 seconds"},
+			Message: "failed in this run: lock_timeout: waited 60 seconds"},
 		engine.Event{Event: engine.EventRunFinished, Level: engine.LevelError, RunID: ptr(runID), Outcome: ptr(engine.OutcomeFailed),
 			Message: "run " + runID + " failed in 4.2 s: 1 succeeded, 1 failed, 2 not started"},
 	)
@@ -243,7 +243,7 @@ func TestARunStoppedByAnUnwritableStateSchemaExitsTwoWithTheClosingLineLast(t *t
 	lines := strings.Split(strings.TrimSuffix(r.stderr, "\n"), "\n")
 	want := []string{
 		"2026-12-18T07:30:05Z ERROR - state_unwritable: could not record the pipeline run of payments",
-		"2026-12-18T07:30:05Z ERROR ledger failed: lock_timeout: waited 60 seconds",
+		"2026-12-18T07:30:05Z ERROR ledger failed in this run: lock_timeout: waited 60 seconds",
 		"2026-12-18T07:30:05Z ERROR - run " + runID + " failed in 4.2 s: 1 succeeded, 1 failed, 2 not started",
 	}
 	if len(lines) != 7 || strings.Join(lines[4:], "\n") != strings.Join(want, "\n") {

@@ -364,7 +364,7 @@ func (r *run) stages(ctx context.Context) *failure {
 		r.sayDecided(facts.Input, decision)
 		// A merge records why it read what it read, also when that is
 		// nothing.
-		if f := r.recordRead(ctx, decision); f != nil {
+		if f := r.recordRead(ctx, facts.Input, decision); f != nil {
 			return f
 		}
 		return r.readNothing(ctx, control, facts, decision.Files)
@@ -421,7 +421,7 @@ func (r *run) stages(ctx context.Context) *failure {
 	}()
 	r.sayDecided(facts.Input, decision)
 	// Recorded before a row is read, so that it stays however this ends.
-	if f := r.recordRead(ctx, decision); f != nil {
+	if f := r.recordRead(ctx, facts.Input, decision); f != nil {
 		return f
 	}
 	if w := decision.Watermark; w != nil {
@@ -801,7 +801,7 @@ func (r *run) readNothing(ctx context.Context, control *mssql.Tx, facts Facts, s
 // recordRead records, for a merge, where its read starts and why. It is
 // written outside the control transaction, so that it stays however the
 // pipeline run ends.
-func (r *run) recordRead(ctx context.Context, decision plan.Decision) *failure {
+func (r *run) recordRead(ctx context.Context, in plan.Input, decision plan.Decision) *failure {
 	if r.Pipeline.File.Strategy != project.StrategyMerge {
 		return nil
 	}
@@ -818,6 +818,8 @@ func (r *run) recordRead(ctx context.Context, decision plan.Decision) *failure {
 	case r.Reread:
 		// Every matching file is read for it, loaded ones too.
 		reason = engine.ReadReread
+	case in.Source.Files.List == nil:
+		reason = engine.ReadLoadedFilesMissing
 	default:
 		reason = engine.ReadNewFiles
 	}
@@ -1415,7 +1417,10 @@ func (r *run) buildIndex(ctx context.Context, load definition.Table, key []strin
 //
 // The target's lock went with the control transaction and is taken again for
 // the drop. Whoever holds it by now is another run of the target, and the
-// tables' names are that run's.
+// tables' names are that run's. After a cancel it may also be this pipeline
+// run's own control transaction: a statement of it whose cancel the server
+// did not confirm had its connection closed, and the server holds the lock
+// until it has rolled the transaction back. The warning then names both.
 func (r *run) dropMade(ctx context.Context) {
 	if len(r.made) == 0 {
 		return
@@ -1423,8 +1428,10 @@ func (r *run) dropMade(ctx context.Context) {
 	made := r.made
 	r.made = nil
 	limit, lockWait := failedDropLimit, failedDropLockWait
+	holder := fmt.Sprintf("another run holds the lock on %s", r.Target)
 	if ctx.Err() != nil {
 		limit, lockWait = interruptedDropLimit, interruptedDropLockWait
+		holder = fmt.Sprintf("the lock on %s is still held, by this run's own transaction while SQL Server rolls it back or by another run", r.Target)
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), limit)
 	defer cancel()
@@ -1444,7 +1451,7 @@ func (r *run) dropMade(ctx context.Context) {
 		case err != nil:
 			r.warn("%s %s could not be dropped; the next run of the pipeline drops it: %v", called, table, err)
 		case !granted:
-			r.warn("%s %s was not dropped, because another run holds the lock on %s; the next run of the pipeline drops it", called, table, r.Target)
+			r.warn("%s %s was not dropped, because %s; the next run of the pipeline drops it", called, table, holder)
 		}
 	}
 }

@@ -73,10 +73,14 @@ func TestTheAcceptOfAMissingListIsShownAsADryRunFirst(t *testing.T) {
 	}
 }
 
-// The changed_file message offers a full refresh, which an accepted file that
-// comes again does not need: the page says so where it says to forget (3B).
+// The changed_file message gives an accepted file that comes again the
+// command to forget it (#500): the page says so where it says to forget, and
+// no longer that the message offers more than is needed (3B).
 func TestTheBrokenFilePageSaysWhatTheMessageOffersForAnAcceptedFile(t *testing.T) {
-	pageHas(t, brokenFilePage, "## A broken file", "The message offers `--full-refresh`", "forget it")
+	pageHas(t, brokenFilePage, "## A broken file", "scoot recorded no rows from it", "gives the command to forget it")
+	pageLacks(t, brokenFilePage, "The message offers `--full-refresh`")
+	pageLacks(t, brokenFilePage, "It gives two ways out")
+	pageHas(t, brokenFilePage, "## A changed file", "With rows recorded", "With none recorded", "`scoot files forget` first", "leaves the pipeline stopped by the others")
 }
 
 // The version mismatch stands with the rule it breaks, and the short name is
@@ -98,10 +102,21 @@ func TestClaimsCorrectedInOnePlaceAreCorrectedInTheOther(t *testing.T) {
 	pageHas(t, "docs/reference/watermark.md", "## Catch late rows with an overlap", "shows both for each past run that counted them")
 	pageHas(t, airflowPage, "### The operator", "and that schedule has not run")
 	pageHas(t, "docs/reference/validate-plan-and-run.md", "", "for a pipeline it shows in full")
+	// The row is found by the words scoot gives when a connect's 30 seconds
+	// run out (issue #436), and a page with no such row fails.
+	const unanswered = "| `the server did not answer within 30s`"
+	rows := 0
 	for _, line := range strings.Split(readDoc(t, oracleTCPSPage), "\n") {
-		if strings.HasPrefix(line, "| `i/o timeout`") && !strings.Contains(line, "the host does not answer, or a firewall is in the way") {
+		if !strings.HasPrefix(line, unanswered) {
+			continue
+		}
+		rows++
+		if !strings.Contains(line, "the host does not answer, or a firewall is in the way") {
 			t.Errorf("%s: the row of a timeout still gives the cause of the row below it: %q", oracleTCPSPage, line)
 		}
+	}
+	if rows != 1 {
+		t.Errorf("%s: %d rows begin %q, want one: the row of a server that does not answer", oracleTCPSPage, rows, unanswered)
 	}
 }
 
@@ -109,7 +124,7 @@ func TestClaimsCorrectedInOnePlaceAreCorrectedInTheOther(t *testing.T) {
 // workbook's page (3E).
 func TestTheEncryptedWorkbookPageHasItsSiblingsCorrections(t *testing.T) {
 	pageHas(t, encryptedWorkbookPage, "",
-		"Here it is the folder that holds `people`.",
+		"Here it is the folder that holds `workbooks`.",
 		"a title, a line and an empty row above the header",
 		"Your shell fills in `SALES_SHARE_ROOT` here",
 		"With the image, `PAY_RATES_PASSWORD` goes in the env file",

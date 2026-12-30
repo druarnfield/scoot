@@ -162,9 +162,12 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 	st := &stateWriter{instance: instance, config: instanceConfig(prep.settings), lockWait: lockWait}
 	tidy = append(tidy, st.close)
 
-	if err := migrate(ctx, instance, lockWait); err != nil {
+	migrating := time.Now()
+	found, err := migrate(ctx, instance, lockWait)
+	if err != nil {
 		return early(err)
 	}
+	migratedIn := time.Since(migrating)
 
 	// A row still running whose run lock is free belongs to a run that died
 	// before recording its outcome: it is marked interrupted.
@@ -208,6 +211,14 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 		Event: engine.EventRunStarted, Level: engine.LevelInfo, RunID: &runID,
 		Message: fmt.Sprintf("run %s started: project %s, environment %s, %s", runID, p.File.Name, envName, numtext.Count(len(pipelines), "pipeline")),
 	})
+	// A state schema that was missing, version 0, was created: nothing was
+	// migrated.
+	if found > 0 && found < state.Version {
+		c.emit(engine.Event{
+			Event: engine.EventLog, Level: engine.LevelInfo, RunID: &runID,
+			Message: fmt.Sprintf("migrated the state schema from version %d to version %d in %s", found, state.Version, duration(migratedIn.Milliseconds())),
+		})
+	}
 	if marked.Runs > 0 || marked.PipelineRuns > 0 {
 		c.emit(engine.Event{
 			Event: engine.EventLog, Level: engine.LevelWarn, RunID: &runID,
@@ -724,24 +735,25 @@ func instanceConfig(s project.ResolvedEnvironment) mssql.Config {
 }
 
 // migrate creates or migrates the state schema, in one transaction that
-// waits at most lockWait for a lock.
-func migrate(ctx context.Context, instance *mssql.Server, lockWait time.Duration) error {
+// waits at most lockWait for a lock. It gives the version it found, as
+// state.Migrate does.
+func migrate(ctx context.Context, instance *mssql.Server, lockWait time.Duration) (found int64, err error) {
 	tx, err := instance.Begin(ctx)
 	if err != nil {
-		return unwritable(err, "could not open a transaction to migrate the state schema")
+		return 0, unwritable(err, "could not open a transaction to migrate the state schema")
 	}
 	defer tx.Rollback()
-	if err := state.Migrate(ctx, tx, lockWait); err != nil {
+	if found, err = state.Migrate(ctx, tx, lockWait); err != nil {
 		var engErr *engine.Error
 		if errors.As(err, &engErr) {
-			return err
+			return 0, err
 		}
-		return unwritable(err, "could not create or migrate the state schema, and nothing was changed")
+		return 0, unwritable(err, "could not create or migrate the state schema, and nothing was changed")
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return unwritable(err, "could not commit the state schema's migration")
+		return 0, unwritable(err, "could not commit the state schema's migration")
 	}
-	return nil
+	return found, nil
 }
 
 func unwritable(err error, format string, args ...any) error {

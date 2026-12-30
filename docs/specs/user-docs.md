@@ -215,7 +215,9 @@ A reader who knows nothing of the repo follows the docs: an agent given the rele
 
 ### 12. The build order
 
-Six tickets. The first blocks the others, which are independent of each other. They are made with the `spec-tickets` skill.
+The plan agreed was six parts, the first blocking the others, which are independent of each other. The spec was built as fourteen tickets, made with the `spec-tickets` skill: the frame of the docs and the project-file page (#473); the move of the authoring guide but its Files section (#474), of that section (#475), and of the operations guide and the Airflow page (#476); the page of codes (#477); the commands reference (#478); the tutorial (#479); the dataset on the servers (#480); the how-to guides for data files (#481), for connecting and reading (#482), for loads and repairs (#483), and for installing, upgrading and Airflow (#484); the explanation pages, the README and the index (#485); and the cold read with the release procedure's step (#486).
+
+The six parts of the plan:
 
 1. **The move.** The reference pages made from the present text; the old guides and the foundations document deleted; links corrected; the pinned facts retargeted; the tests of section "Testing Decisions" that need no new page. No new claim.
 2. **The page of codes** and its test.
