@@ -20,7 +20,7 @@ No single way of knowing a file was right in every case. [The decision record](.
 - **The content alone** misses a second file that happens to be identical, such as a daily snapshot on a day when nothing changed.
 - **The greatest modified time so far,** which other loaders keep, misses for ever a file that becomes visible late with an older time.
 
-Name and content together get each of these right. A file copied over itself doesn't load twice. A corrected file is noticed. An identical file under a new name is a new file, and scoot loads it with a warning that gives both names, because failing there would stop honest daily snapshots.
+Name and content together get each of these right. A file copied over itself doesn't load twice. A corrected file is noticed. An identical file under a new name is a new file, and scoot loads it, under `append` with a warning that gives both names, because failing there would stop honest daily snapshots.
 
 ## What a changed file does depends on the strategy
 
