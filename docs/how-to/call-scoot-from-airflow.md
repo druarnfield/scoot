@@ -169,7 +169,7 @@ with DAG("adventure_works_sweep", schedule="0 5 * * 6", start_date=datetime(2026
 - **The mount's `source` is a path on the Docker host.** Where Airflow itself runs in a container and starts scoot's beside it through the host's Docker socket, that is not a path in Airflow's container.
 - **`mount_tmp_dir=False`** because scoot uses no temporary directory of the operator's. Without it, an Airflow in a container logs a warning at each task that the directory cannot be mounted, and falls back.
 - **Unpausing can start a run.** A DAG unpaused after the day's schedule time has passed, and that schedule has not run, runs for that schedule at once. With `catchup=False` it is that one run only.
-- The full-refresh and sweep DAGs start as the nightly one does in step 3 of [Try it](#try-it): unpause each, and trigger it to run it now.
+- The full-refresh and sweep DAGs start as the nightly one does in step 3 of [Try it](#try-it): unpause each, and trigger it only where unpausing started no run.
 
 ### Connections and passwords
 
