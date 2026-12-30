@@ -11,62 +11,86 @@ permissions:
 env:
   TWO: '^(TestPruningStopsAtItsTimeLimitAndLeavesTheRestToTheNextRun|TestALockIsWaitedForAndGrantedWhenItsHolderEnds)$'
   PACKAGES: ./internal/engine/local ./internal/mssql
+  BEFORE: 9826553
 
 jobs:
-  # The two tests as they are on this branch, mended: 20 times by themselves, then
-  # with the whole of their packages, plain and under the race detector. No
-  # step fails: the counts are the result.
-  tests:
-    name: Two tests ${{ matrix.flags }} ${{ matrix.runner }}
+  # Many runners, to find one whose SQL Server 2019 runs its timer fast: each
+  # times a WAITFOR of 4 seconds, and ends there when it took 4 seconds. On
+  # one where it took less: the two tests as they were before the mending, 5
+  # times, which should fail; then mended, 20 times plain and 20 times under
+  # the race detector, and with their whole packages. No step fails: the
+  # lines that start HUNT are the result.
+  hunt:
+    name: Hunt ${{ matrix.runner }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        flags: ['', '-race']
-        runner: [1, 2, 3, 4, 5, 6]
+        runner: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30]
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      # Whether this runner is one where the 2019 server's timer runs fast:
-      # the processor, what the kernel says of its clock, and a short pass of
-      # the probe, whose line "ms_ticks to a second" is the answer.
-      - name: The runner and its SQL Server's timer
+      - name: Is this runner's SQL Server 2019 timer fast
+        id: timer
         run: |
           mkdir -p "$RUNNER_TEMP/tests"
-          lscpu | grep -E 'Model name|Hypervisor' | sed 's/  */ /g'
-          echo "clock source: $(cat /sys/devices/system/clocksource/clocksource0/current_clocksource)"
-          sudo dmesg | grep -i -E 'tsc|MHz' | head -12 || true
-          echo "cpu MHz before the databases start: $(grep 'cpu MHz' /proc/cpuinfo | awk '{print $4}' | tr '\n' ' ')"
-          make databases
-          echo "cpu MHz after: $(grep 'cpu MHz' /proc/cpuinfo | awk '{print $4}' | tr '\n' ' ')"
-          docker exec scoot-test-mssql2019-1 sh -c "grep 'cpu MHz' /proc/cpuinfo" | awk '{print $4}' | tr '\n' ' ' || true
-          SCOOT_MEASURE_CLOCK_SHORT=1 make measure-clock OUT="$RUNNER_TEMP/tests/clock" PHASE=short 2>&1 | grep -E 'ms_ticks|WAITFOR DELAY 4 s|LockTimeout = 2000' -A1 | cut -c1-400
-      - name: The two tests, 20 times
+          echo "HUNT processor: $(lscpu | grep 'Model name' | sed 's/.*: *//')"
+          make databases > /dev/null 2>&1
+          SCOOT_MEASURE_CLOCK_SHORT=1 make measure-clock OUT="$RUNNER_TEMP/tests/clock" PHASE=short > "$RUNNER_TEMP/tests/probe.log" 2>&1 || true
+          grep -A1 -E '201[79] short \| (WAITFOR DELAY 4 s|sp_getapplock @LockTimeout = 2000) \| asked' "$RUNNER_TEMP/tests/probe.log" | grep -v '^--' | cut -c1-200
+          least=$(grep -A1 '2019 short | WAITFOR DELAY 4 s | asked' "$RUNNER_TEMP/tests/probe.log" | sed -n 's/.*by Go.s clock: *min \([0-9]*\).*/\1/p')
+          echo "HUNT a WAITFOR of 4000 ms on the 2019 server took ${least:-unknown} ms"
+          if [ -n "$least" ] && [ "$least" -lt 3900 ]; then
+            echo "HUNT this runner's timer is fast"
+            echo "fast=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: The two tests as they were, 5 times
+        if: steps.timer.outputs.fast == 'true'
         run: |
-          make measure-tests FLAGS="-v ${{ matrix.flags }}" COUNT=20 RUN="$TWO" PKG="$PACKAGES" > "$RUNNER_TEMP/tests/alone.log" 2>&1 || true
-          grep -E '^(ok|FAIL)|^    [a-z_]+_test.go' "$RUNNER_TEMP/tests/alone.log" || true
+          git show "$BEFORE:internal/engine/local/retention_test.go" > internal/engine/local/retention_test.go
+          git show "$BEFORE:internal/mssql/control_test.go" > internal/mssql/control_test.go
+          make measure-tests FLAGS="-v" COUNT=5 RUN="$TWO" PKG="$PACKAGES" > "$RUNNER_TEMP/tests/before.log" 2>&1 || true
+          git checkout -- internal/engine/local/retention_test.go internal/mssql/control_test.go
+          grep -E '^    [a-z_]+_test.go' "$RUNNER_TEMP/tests/before.log" | cut -c1-300 || true
           for t in TestPruningStopsAtItsTimeLimit TestALockIsWaited; do
-            echo "ALONE $t: passed $(grep -c -- "^--- PASS: $t" "$RUNNER_TEMP/tests/alone.log"), failed $(grep -c -- "^--- FAIL: $t" "$RUNNER_TEMP/tests/alone.log")"
+            echo "HUNT BEFORE $t: passed $(grep -c -- "^--- PASS: $t" "$RUNNER_TEMP/tests/before.log"), failed $(grep -c -- "^--- FAIL: $t" "$RUNNER_TEMP/tests/before.log")"
           done
-      - name: Their whole packages, twice
+      - name: The two tests mended, 20 times, plain and under the race detector
+        if: steps.timer.outputs.fast == 'true'
         run: |
-          for i in 1 2; do
-            make measure-tests FLAGS="-v ${{ matrix.flags }}" COUNT=1 RUN=. PKG="$PACKAGES" > "$RUNNER_TEMP/tests/whole-$i.log" 2>&1 || true
-            grep -E '^(ok|FAIL)|^--- FAIL' "$RUNNER_TEMP/tests/whole-$i.log" || true
-            grep -A3 -E '^--- FAIL' "$RUNNER_TEMP/tests/whole-$i.log" | grep -E '^    [a-z_]+_test.go' || true
+          for flags in plain race; do
+            f=""; [ "$flags" = race ] && f="-race"
+            make measure-tests FLAGS="-v $f" COUNT=20 RUN="$TWO" PKG="$PACKAGES" > "$RUNNER_TEMP/tests/mended-$flags.log" 2>&1 || true
+            grep -E '^(ok|FAIL)|^    [a-z_]+_test.go' "$RUNNER_TEMP/tests/mended-$flags.log" | cut -c1-300 || true
+            for t in TestPruningStopsAtItsTimeLimit TestALockIsWaited; do
+              echo "HUNT MENDED $flags $t: passed $(grep -c -- "^--- PASS: $t" "$RUNNER_TEMP/tests/mended-$flags.log"), failed $(grep -c -- "^--- FAIL: $t" "$RUNNER_TEMP/tests/mended-$flags.log")"
+            done
           done
-          for t in TestPruningStopsAtItsTimeLimit TestALockIsWaited; do
-            echo "WHOLE $t: passed $(cat "$RUNNER_TEMP"/tests/whole-*.log | grep -c -- "^--- PASS: $t"), failed $(cat "$RUNNER_TEMP"/tests/whole-*.log | grep -c -- "^--- FAIL: $t")"
+      - name: Their whole packages, plain and under the race detector
+        if: steps.timer.outputs.fast == 'true'
+        run: |
+          for flags in plain race; do
+            f=""; [ "$flags" = race ] && f="-race"
+            make measure-tests FLAGS="-v $f" COUNT=1 RUN=. PKG="$PACKAGES" > "$RUNNER_TEMP/tests/whole-$flags.log" 2>&1 || true
+            grep -E '^(ok|FAIL)|^--- FAIL' "$RUNNER_TEMP/tests/whole-$flags.log" || true
+            grep -A4 -E '^--- FAIL' "$RUNNER_TEMP/tests/whole-$flags.log" | grep -E '^    [a-z_]+_test.go' | cut -c1-300 || true
+            for t in TestPruningStopsAtItsTimeLimit TestALockIsWaited; do
+              echo "HUNT WHOLE $flags $t: passed $(grep -c -- "^--- PASS: $t" "$RUNNER_TEMP/tests/whole-$flags.log"), failed $(grep -c -- "^--- FAIL: $t" "$RUNNER_TEMP/tests/whole-$flags.log")"
+            done
           done
-      - name: Keep the test databases' logs
-        if: always()
-        run: make databases-logs LOGS="$RUNNER_TEMP/tests/databases-logs"
-      - if: always()
+      - name: The timer once more, after the tests
+        if: steps.timer.outputs.fast == 'true'
+        run: |
+          SCOOT_MEASURE_CLOCK_SHORT=1 make measure-clock OUT="$RUNNER_TEMP/tests/clock" PHASE=after 2>&1 | grep -A1 -E '2019 after \| (WAITFOR DELAY 4 s|sp_getapplock @LockTimeout = 2000) \| asked' | grep -v '^--' | cut -c1-200
+          make databases-logs LOGS="$RUNNER_TEMP/tests/databases-logs"
+      - if: steps.timer.outputs.fast == 'true'
         uses: actions/upload-artifact@v7
         with:
-          name: tests${{ matrix.flags }}-${{ matrix.runner }}
+          name: hunt-${{ matrix.runner }}
           path: ${{ runner.temp }}/tests
           if-no-files-found: ignore
