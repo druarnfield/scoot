@@ -289,6 +289,9 @@ func Older(version int64) *engine.Error {
 // it is handed. The caller commits. A schema newer than the engine is the
 // engine error state_schema_newer.
 //
+// It gives the version it found, 0 for a schema that was missing: one below
+// Version is a schema it has created or migrated.
+//
 // The schema is missing when there is no _scoot.schema_version table.
 //
 // A schema that is current is only read, so a run that starts never waits
@@ -296,41 +299,41 @@ func Older(version int64) *engine.Error {
 // exclusively: that waits for every pipeline run in its apply, which holds
 // the version (HoldVersion), and makes the next one wait. No lock is waited
 // for longer than lockWait, but for the migration lock.
-func Migrate(ctx context.Context, tx *mssql.Tx, lockWait time.Duration) error {
+func Migrate(ctx context.Context, tx *mssql.Tx, lockWait time.Duration) (found int64, err error) {
 	granted, err := tx.Lock(ctx, migrateLock, migrateWait)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	if !granted {
-		return &mssql.Error{Text: fmt.Sprintf("another run held the state schema's migration lock for over %s", migrateWait)}
+		return 0, &mssql.Error{Text: fmt.Sprintf("another run held the state schema's migration lock for over %s", migrateWait)}
 	}
 	if err := tx.SetLockTimeout(ctx, lockWait); err != nil {
-		return err
+		return 0, err
 	}
-	version, exists, err := ReadVersion(ctx, tx)
+	found, exists, err := ReadVersion(ctx, tx)
 	if err != nil {
-		return timedOut(err, "another session was changing the state schema and was not done", lockWaited(lockWait))
+		return 0, timedOut(err, "another session was changing the state schema and was not done", lockWaited(lockWait))
 	}
-	if version > Version {
-		return Newer(version)
+	if found > Version {
+		return found, Newer(found)
 	}
-	if version == Version {
-		return nil
+	if found == Version {
+		return found, nil
 	}
 	if exists {
 		// The version read above still stands: only a migration changes it,
 		// and this one holds the migration lock.
 		if _, err := tx.Query(ctx, "SELECT version FROM _scoot.schema_version WITH (TABLOCKX, HOLDLOCK)"); err != nil {
-			return timedOut(err, "another run was changing its target and was not done", lockWaited(lockWait))
+			return found, timedOut(err, "another run was changing its target and was not done", lockWaited(lockWait))
 		}
 	}
-	for _, step := range migrations[version:] {
+	for _, step := range migrations[found:] {
 		for _, stmt := range step {
 			if _, err := tx.Exec(ctx, stmt); err != nil {
-				return timedOut(err, "another session was using scoot's records and was not done", lockWaited(lockWait))
+				return found, timedOut(err, "another session was using scoot's records and was not done", lockWaited(lockWait))
 			}
 		}
 	}
 	_, err = tx.Exec(ctx, fmt.Sprintf("DELETE FROM _scoot.schema_version; INSERT INTO _scoot.schema_version (version) VALUES (%d)", Version))
-	return err
+	return found, err
 }

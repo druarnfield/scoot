@@ -35,6 +35,7 @@ What happens when a run and a migration by a newer engine do meet:
 | A pipeline run has just taken its target's lock | It reads the version again, before it reads the source. A migration may still come and finish during the extract and the load |
 | A pipeline run begins its apply, before it touches the target | It reads the version once more and holds it to the commit, also when no row moves: a migration that comes now waits for the apply |
 
+- **A run that migrated says so in its log.** Straight after the line that names the run, an info line gives both versions and the time it took, any wait for the migration's lock and for other runs included: `migrated the state schema from version 1 to version 5 in 1.0 s`. In the JSON log it is a `log` event. A run that finds the state schema current, or creates a missing one, has no such line.
 - **A run that finds the state schema newer stops.** The pipeline run fails with `state_schema_newer` and its target is as it was; no later pipeline is started, and the exit code is 2. Run it again on the new engine: with a run key, what had already succeeded is skipped.
 - **A migration waits for `lock_wait_seconds`** for an apply, or for anyone else using scoot's records. Then the run that would migrate stops with `state_unwritable` and nothing changed; run it again.
 - **A pipeline run waits as long for a migration**, and then fails with `lock_timeout` and a message that names the migration. The run goes on, unless the migration also keeps it from recording the failure: it then stops with `state_unwritable`.
