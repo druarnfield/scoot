@@ -42,6 +42,8 @@ It is semver, and the git tag is it with a `v` in front.
 - A new DuckDB, a moved go-ora or a new go-mssqldb is a **minor** release, after the full suite and the hand-run dev-server suite. Dependabot leaves those three alone; they move by hand, one at a time.
 - A new builder or runtime base, a Go patch or any other module is a **patch** release.
 
+The number does not choose the procedure: [a patch release](#a-patch-release) is cut by a shorter one only when it meets the conditions there. A new builder base or a Go patch changes the build, and so takes the full one.
+
 A release sets the version in the tutorial too, in the commit that is tagged. [The tutorial](../tutorials/load-your-first-csv-file.md) runs scoot from the image of one version, and it has that version in three places:
 
 - the image tag in step 4 of the page, `ghcr.io/druarnfield/scoot:X.Y.Z`;
@@ -102,7 +104,41 @@ A page that no longer holds is corrected, with the output it shows, and its row 
 - On containers alone: [the tutorial](../tutorials/load-your-first-csv-file.md), [Load a folder of CSV files, each once](../how-to/load-a-folder-of-csv-files-each-once.md), [Load a workbook](../how-to/load-a-workbook.md) and [Get past a broken or changed data file](../how-to/get-past-a-broken-or-changed-data-file.md).
 - With the dev servers standing in for the reader's own: [Connect to Oracle over TCPS](../how-to/connect-to-oracle-over-tcps.md), [Load only changed rows](../how-to/load-only-changed-rows.md) and [Call scoot from Airflow](../how-to/call-scoot-from-airflow.md).
 
+## A patch release
+
+A patch release is one that moves the third number, such as 0.3.1 to 0.3.2: bug fixes, test fixes and small additions. It is cut by a shorter procedure, by the owner's ruling of 1 January 2027: the full one took more of a release of a few fixes than the fixes did.
+
+**A release may take the shorter procedure only when all of these hold.** Otherwise it takes the full one, whatever its number:
+
+- it holds no migration;
+- it moves none of DuckDB, go-ora and go-mssqldb;
+- it changes nothing in the build or in the `Release` workflow;
+- it brings no new strategy and no new source kind.
+
+So a patch release has no migration to close and needs no rehearsal.
+
+| Step of the full procedure | In a patch release |
+|---|---|
+| [The version](#the-version) set in every page that holds it | Kept |
+| The how-to pages that read a server, followed again | Only the pages its tickets name |
+| The cold read of seven pages | Left out, but for a page of the seven that the release rewrote |
+| The hand-run dev-server suite | Kept: CI never runs it |
+| All that the `Release` workflow does, the upgrade test among it | Kept |
+| `docker pull` and `docker load` of the install page, once the image is out | Kept |
+| [Saving the release's records](#saving-a-releases-records) | Left out, unless a ticket changed what scoot writes into its records |
+| The audits of the run that built it (`docs/agents/parallel-runs.md`) | One code review of the integration branch in their place |
+
+**Each ticket of a patch release has a line `Pages to follow again`,** written when the ticket is triaged: the how-to pages it touches, or "none". A ticket touches a page when it changes the page, or changes what scoot does or prints in a step the page shows. The release follows the pages its tickets name, once each, as [the pages run again by hand](#the-pages-run-again-by-hand) says, and no others.
+
+**A how-to page that is new in the release** is followed once and read cold once before the tag, whichever procedure the release takes: no reader has followed it yet.
+
+**A ticket that changes what scoot writes into its records** without a migration says so, and the release then saves its records as any other does. Without such a ticket a patch release leaves what the release before it left, and the records of that one stand for both.
+
+**The release's pull request records** the pages that were followed and what was corrected, how the dev-server suite ended, and in one line the steps left out under this section.
+
 ## Cutting a release
+
+For [a patch release](#a-patch-release), step 2 is the pages its tickets name, and steps 4, 5, 8 and 9 fall away.
 
 1. Pick the version, by the rules above, and [set it in the tutorial](#the-version).
 2. Run the how-to pages that read a server again, and do the cold read again: [the pages run again by hand](#the-pages-run-again-by-hand).

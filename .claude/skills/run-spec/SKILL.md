@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 You are the **orchestrator**. The goal is the whole spec on one integration branch, every ticket closed, and a pull request to `main` that the owner merges.
 
-The rules of a run are in `docs/agents/parallel-runs.md` and the scripts in `scripts/agents/README.md`. This skill is the order of work around them. A brief the owner names for this run wins over all three.
+The rules of a run are in `docs/agents/parallel-runs.md` and the scripts in `scripts/agents/README.md`. This skill is the order of work around them. A brief the owner names for this run wins over all three. A patch release is run with `run-patch-release`, not this skill.
 
 ## 1. Read
 
