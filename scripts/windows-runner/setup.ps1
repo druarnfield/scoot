@@ -2,8 +2,9 @@
 # gives it a certificate that a private CA of its own signed, and points the
 # tests at it through SCOOT_TEST_MSSQL_*. Run by the Windows job of
 # .github/workflows/pull-request.yml, before the tests of scoot.exe
-# (cmd/scoot/exe_windows_test.go). It installs a server and opens a login: for
-# a throwaway machine only.
+# (cmd/scoot/exe_windows_test.go). It installs a server, opens a login and
+# makes the job's own account an administrator of the server: for a throwaway
+# machine only.
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
@@ -80,6 +81,46 @@ Restart-Service MSSQLSERVER -Force
 Get-Content 'C:\Program Files\Microsoft SQL Server\MSSQL16.MSSQLSERVER\MSSQL\Log\ERRORLOG' |
     Select-String 'certificate|Server is listening on|Microsoft SQL Server 2022'
 "set-up took $([int]$watch.Elapsed.TotalSeconds)s in all"
+
+# --- A login for the account this job runs as, for the tests of Windows
+# authentication (issue #506): scoot.exe logs in as that account, with no
+# password. Setup may have made it an administrator of the server already;
+# where it has no login it is given one, and the rights of sa either way,
+# which the tests' own login has. The statement is sent as sa: the account is
+# the one that may not be able to log in.
+$account = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+$name = $account.Replace("'", "''")
+$quoted = '[' + $account.Replace(']', ']]') + ']'
+$connection = [Data.SqlClient.SqlConnection]::new("Server=localhost,$port;User ID=sa;Password=$password;Encrypt=True;TrustServerCertificate=True")
+$connection.Open()
+try {
+    $command = $connection.CreateCommand()
+    $command.CommandText = @"
+DECLARE @had nvarchar(20) = N'had a login';
+IF SUSER_ID(N'$name') IS NULL
+BEGIN
+    CREATE LOGIN $quoted FROM WINDOWS;
+    SET @had = N'was given a login';
+END;
+IF IS_SRVROLEMEMBER(N'sysadmin', N'$name') IS NULL OR IS_SRVROLEMEMBER(N'sysadmin', N'$name') = 0
+    ALTER SERVER ROLE sysadmin ADD MEMBER $quoted;
+SELECT @had;
+"@
+    $had = $command.ExecuteScalar()
+} finally {
+    $connection.Close()
+}
+"the account $account $had on the server"
+# It must log in as itself before any test says so.
+$connection = [Data.SqlClient.SqlConnection]::new("Server=localhost,$port;Integrated Security=True;Encrypt=True;TrustServerCertificate=True")
+$connection.Open()
+try {
+    $command = $connection.CreateCommand()
+    $command.CommandText = 'SELECT SUSER_SNAME()'
+    "Windows authentication logs in as $($command.ExecuteScalar())"
+} finally {
+    $connection.Close()
+}
 
 # --- Where the tests find it. The host is the certificate's name.
 $variables = @{

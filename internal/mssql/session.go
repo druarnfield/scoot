@@ -59,8 +59,12 @@ func settings(cfg Config) (msdsn.Config, error) {
 	if err != nil {
 		return msdsn.Config{}, err
 	}
+	user, password, err := cfg.login()
+	if err != nil {
+		return msdsn.Config{}, err
+	}
 	return msdsn.Config{
-		Host: cfg.Host, Port: uint64(cfg.Port), Database: cfg.Database, User: cfg.User, Password: cfg.Password,
+		Host: cfg.Host, Port: uint64(cfg.Port), Database: cfg.Database, User: user, Password: password,
 		Encryption: encryption, TLSConfig: tls, TrustServerCertificate: cfg.TrustServerCertificate,
 		HostInCertificateProvided: cfg.HostNameInCertificate != "",
 		AppName:                   "scoot",

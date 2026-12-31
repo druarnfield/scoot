@@ -91,7 +91,8 @@ func TestTheIndexListsEveryPage(t *testing.T) {
 }
 
 // The page of what is tested has a row for each of the sixteen how-to pages
-// of the spec's section 4, and until a page is run its row says so.
+// of the spec's section 4 and for the one of issue #506, on Windows
+// authentication, and until a page is run its row says so.
 func TestWhatIsTestedHasARowForEachHowToPage(t *testing.T) {
 	const page = "docs/reference/what-is-tested.md"
 	rows := 0
@@ -104,8 +105,8 @@ func TestWhatIsTestedHasARowForEachHowToPage(t *testing.T) {
 			t.Errorf("%s: the row %q does not say whether its page was run", page, line)
 		}
 	}
-	if rows != 16 {
-		t.Errorf("%s has %d rows of how-to pages, and the spec names 16", page, rows)
+	if rows != 17 {
+		t.Errorf("%s has %d rows of how-to pages, and the spec names 16 and issue #506 one more", page, rows)
 	}
 	for _, path := range modePages(t) {
 		if name, ok := strings.CutPrefix(path, "docs/how-to/"); ok && !strings.Contains(docSection(t, page, "## The how-to pages"), "](../how-to/"+name+")") {

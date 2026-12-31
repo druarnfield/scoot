@@ -40,6 +40,7 @@ Two more words come up early. A full refresh discards a target's rows and loads 
 
 | Command | Does |
 |---|---|
+| [`scoot init`](docs/reference/scoot-init.md) | Starts a project: a project file with one environment, and no source or pipeline |
 | [`scoot validate`](docs/reference/scoot-validate.md) | Checks the project's files without connecting to anything |
 | [`scoot plan`](docs/reference/scoot-plan.md) | Shows what a run would do to each target, and reads no source row |
 | [`scoot run`](docs/reference/scoot-run.md) | Runs the selected pipelines, one at a time, against one environment |

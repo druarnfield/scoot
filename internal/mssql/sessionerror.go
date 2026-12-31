@@ -78,7 +78,7 @@ func failed(ctx context.Context, cfg Config, err error, at doing) error {
 	case errors.As(err, &refuse):
 		return &Error{Text: fmt.Sprintf("%v. This is a fault in scoot: the check before writing should have stopped the value before anything was sent. Please report it, with the target column's type", refuse), Cause: err}
 	case errors.As(err, &server):
-		return serverError(cfg.address(), server, at)
+		return serverError(cfg, server, at)
 	case at == connecting && otherCertificate(err):
 		return &Error{Text: fmt.Sprintf("could not connect to %s: the certificate it presented is not the one server_certificate names. "+
 			"If the server's certificate was replaced, put the new one in that file", where), Cause: err}
@@ -98,6 +98,10 @@ func failed(ctx context.Context, cfg Config, err error, at doing) error {
 		return &Error{Text: fmt.Sprintf("could not connect to %s: the server closed the connection during the handshake", where), Cause: err}
 	case at == connecting && errors.As(err, &dial):
 		return &Error{Text: fmt.Sprintf("could not connect to %s: %v", where, dial.Err), Cause: err}
+	case at == connecting && cfg.WindowsAuthentication():
+		// Windows' own refusal to make the login comes here: the driver gives
+		// it no type, and no server sent it.
+		return &Error{Text: fmt.Sprintf("could not connect to %s as %s: %v", where, account(), err), Cause: err}
 	case at == connecting:
 		return &Error{Text: fmt.Sprintf("could not connect to %s: %v", where, err), Cause: err}
 	case lost(err):
@@ -139,8 +143,10 @@ func lost(err error) bool {
 // order sent, each its message, then its number and state, and its
 // procedure and line when it came from a procedure. The number kept is the
 // first of severity 11 or higher: SQL Server sends the cause first, and the
-// driver's own is the last.
-func serverError(address string, server mssqldb.Error, at doing) error {
+// driver's own is the last. A login that failed under Windows authentication
+// names the account of the process, which the server's message need not.
+func serverError(cfg Config, server mssqldb.Error, at doing) error {
+	address := cfg.address()
 	all := server.All
 	if len(all) == 0 {
 		all = []mssqldb.Error{server}
@@ -162,8 +168,12 @@ func serverError(address string, server mssqldb.Error, at doing) error {
 	}
 	e.Text = strings.Join(messages, "\n")
 	switch {
+	case at == connecting && e.refused && cfg.WindowsAuthentication():
+		e.Text = fmt.Sprintf("the SQL Server at %s refused the login of %s: %s", address, account(), e.Text)
 	case at == connecting && e.refused:
 		e.Text = fmt.Sprintf("the SQL Server at %s refused the login: %s", address, e.Text)
+	case at == connecting && cfg.WindowsAuthentication():
+		e.Text = fmt.Sprintf("could not connect to the SQL Server at %s as %s: %s", address, account(), e.Text)
 	case at == connecting:
 		e.Text = fmt.Sprintf("could not connect to the SQL Server at %s: %s", address, e.Text)
 	}

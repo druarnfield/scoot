@@ -26,7 +26,7 @@ var codeSets = map[string][]string{
 		"invalid_project", "no_project", "unknown_environment", "selector_matches_nothing", "empty_selection",
 		"engine_version_mismatch", "missing_env_var", "environment_unreachable",
 		"state_schema_newer", "state_schema_older", "state_unwritable", "unknown_run", "unknown_pipeline", "preview_refused", "suggest_refused", "reread_refused", "sweep_refused",
-		"files_refused", "target_lock_held", "source_unreachable", "internal",
+		"files_refused", "target_lock_held", "source_unreachable", "internal", "project_exists",
 	},
 	"PipelineErrorCode": {
 		// The block codes.
@@ -137,6 +137,7 @@ func TestEveryJSONDocumentKeepsEveryFieldName(t *testing.T) {
 		fields []string
 	}{
 		{"the validate result", engine.ValidateResult{}, []string{"valid", "files", "env_vars", "problems"}},
+		{"the init result", engine.InitResult{}, []string{"project", "project_dir", "created", "changed", "kept", "env_vars", "next_commands"}},
 		{"the plan result", engine.PlanResult{}, []string{
 			"project", "environment", "full_refresh", "reread", "reread_from", "sweep", "run_key", "state_schema_exists", "summary", "pipelines",
 		}},

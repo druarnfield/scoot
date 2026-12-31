@@ -45,6 +45,10 @@ func Connect(ctx context.Context, db *duck.DB, cfg Config) (*Source, error) {
 // login.
 func LoginRefused(err error) bool { return mssql.LoginRefused(err) }
 
+// Login is the login the source's connection is on, as the server names it:
+// under Windows authentication the account, as DOMAIN\user.
+func (s *Source) Login(ctx context.Context) (string, error) { return mssql.Login(ctx, s.session) }
+
 // Close releases the source.
 func (s *Source) Close() { s.session.Close() }
 

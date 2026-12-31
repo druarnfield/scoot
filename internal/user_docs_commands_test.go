@@ -33,6 +33,7 @@ type commandPage struct {
 
 // commandPages are the commands the CLI has, each with a page.
 var commandPages = []commandPage{
+	{command: "init"},
 	{command: "validate"},
 	{command: "plan"},
 	{command: "run"},
@@ -329,6 +330,7 @@ func sectionOf(text, heading string) []string {
 // the engine's type of it: the type's json tags are the document's members
 // (ADR 0007).
 var commandDocuments = map[string]reflect.Type{
+	"init":     reflect.TypeFor[engine.InitResult](),
 	"validate": reflect.TypeFor[engine.ValidateResult](),
 	"plan":     reflect.TypeFor[engine.PlanResult](),
 	"status":   reflect.TypeFor[engine.StatusResult](),
@@ -476,6 +478,7 @@ func exitRow(text, code string) string {
 // it exits 2 with, as its engine operation returns them: the row for 2 names
 // them, and sends the reader to the page of codes for any other.
 var exitTwoNames = map[string][]string{
+	"init":     {"project_exists"},
 	"validate": {"no_project"},
 	"plan":     {"invalid_project", "no_project", "missing_env_var", "unknown_environment", "environment_unreachable", "selector_matches_nothing", "empty_selection", "reread_refused", "sweep_refused", "state_schema_newer", "state_schema_older"},
 	"run":      {"invalid_project", "no_project", "missing_env_var", "unknown_environment", "environment_unreachable", "selector_matches_nothing", "empty_selection", "reread_refused", "sweep_refused", "state_schema_newer", "state_unwritable"},

@@ -6,6 +6,9 @@ type Options struct {
 	// LookupEnv looks up an environment variable, as os.LookupEnv does. The
 	// engine reads every variable through it and never from the process.
 	LookupEnv func(name string) (value string, ok bool)
+	// EnvFile is the env file LookupEnv finds variables in beside the shell, for
+	// the message about one that neither has; empty where none was read.
+	EnvFile string
 	// Sink receives the events of a run. Only Run emits events.
 	Sink Sink
 	// MinLevel is the lowest level of event the sink is sent.

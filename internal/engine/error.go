@@ -83,6 +83,9 @@ const (
 	// whole, with nothing written: the pipeline reads no data files, no file
 	// was named, a name or a pattern picks none, or a file cannot be read.
 	CodeFilesRefused ErrorCode = "files_refused"
+	// CodeProjectExists is scoot init in a directory that holds a project
+	// file already: nothing was written.
+	CodeProjectExists ErrorCode = "project_exists"
 	// CodeTargetLockHeld and CodeSourceUnreachable are what stops a pipeline
 	// run under the same names, where forgetting or accepting files meets it.
 	CodeTargetLockHeld    ErrorCode = "target_lock_held"

@@ -63,7 +63,7 @@ func (e *Engine) Doctor(ctx context.Context, req engine.DoctorRequest) (result e
 	}
 	defer db.Close()
 
-	d := &doctor{engine: e, ctx: ctx, db: db, project: p, envName: envName, env: env, lookup: e.lookup()}
+	d := &doctor{engine: e, ctx: ctx, db: db, project: p, envName: envName, env: env, lookup: e.lookup(), envFile: e.opts.EnvFile}
 	d.engineVersion()
 	d.caBundle()
 	d.tempDir()
@@ -90,6 +90,8 @@ type doctor struct {
 	envName string
 	env     *project.Environment
 	lookup  project.Lookup
+	// envFile is the env file lookup finds variables in beside the shell.
+	envFile string
 
 	checks   []engine.Check
 	warnings []engine.DoctorWarning
@@ -240,18 +242,24 @@ func (d *doctor) memoryLimit() {
 
 // envVars checks every variable the chosen environment, the project's
 // sources, used by a pipeline or not, and its pipelines refer to. It gives names, never values.
+// The user's and the password's are left out where a variable gives the
+// authentication and does not hold `password`: they are not read.
 func (d *doctor) envVars() {
-	names := d.env.EnvVars()
+	names := d.env.NeededEnvVars(d.lookup)
 	for _, src := range d.project.Sources {
-		names = append(names, src.EnvVars()...)
+		names = append(names, src.NeededEnvVars(d.lookup)...)
 	}
 	for _, pipeline := range d.project.Pipelines {
 		names = append(names, pipeline.EnvVars()...)
 	}
+	unset := "not set, or set to nothing"
+	if d.envFile != "" {
+		unset += ", in both the shell and the env file " + d.envFile
+	}
 	slices.Sort(names)
 	for _, name := range slices.Compact(names) {
 		if len(project.MissingEnvVars(d.lookup, []string{name})) > 0 {
-			d.check(engine.CheckEnvVarSet, name, false, "not set, or set to nothing")
+			d.check(engine.CheckEnvVarSet, name, false, "%s", unset)
 			continue
 		}
 		d.check(engine.CheckEnvVarSet, name, true, "set")
@@ -262,7 +270,7 @@ func (d *doctor) envVars() {
 // it. Each is left out when what it depends on failed: the connection when
 // a variable it needs is unset, and the rest when the connection failed.
 func (d *doctor) environment() {
-	if len(project.MissingEnvVars(d.lookup, d.env.EnvVars())) > 0 {
+	if len(project.MissingEnvVars(d.lookup, d.env.NeededEnvVars(d.lookup))) > 0 {
 		return
 	}
 	settings, problems := d.env.Resolve(d.lookup)
@@ -277,8 +285,21 @@ func (d *doctor) environment() {
 		return
 	}
 	defer instance.Close()
+	as := "as " + settings.User
+	if config.WindowsAuthentication() {
+		// The account is the server's word for it, read after the login.
+		account, err := mssql.Login(d.ctx, instance)
+		if err != nil {
+			d.check(engine.CheckEnvironmentConnects, d.envName, false, "connected to %s:%d with Windows authentication, and the account it logged in as could not be read: %v", settings.Host, settings.Port, err)
+			return
+		}
+		as = "with Windows authentication as " + account
+		// The checks below name the login, which under Windows
+		// authentication is this account.
+		settings.User = account
+	}
 	d.check(engine.CheckEnvironmentConnects, d.envName, true, "%s", noted(
-		fmt.Sprintf("connected to %s:%d as %s, database %s", settings.Host, settings.Port, settings.User, settings.Database),
+		fmt.Sprintf("connected to %s:%d %s, database %s", settings.Host, settings.Port, as, settings.Database),
 		config.NotFullyEncrypted()))
 
 	// Each read waits for another session no longer than a run would.
@@ -471,7 +492,7 @@ func (d *doctor) targetsWithoutPipeline(records mssql.Executor, settings project
 // One is left out when a variable it needs is unset.
 func (d *doctor) sources() {
 	for _, src := range d.project.Sources {
-		if len(project.MissingEnvVars(d.lookup, src.EnvVars())) > 0 {
+		if len(project.MissingEnvVars(d.lookup, src.NeededEnvVars(d.lookup))) > 0 {
 			continue
 		}
 		found, err := extract.Check(d.ctx, d.db, src, d.lookup)

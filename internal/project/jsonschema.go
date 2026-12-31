@@ -65,7 +65,9 @@ func (g *schemaGen) source(kind string) (map[string]any, error) {
 	case SourceOracle:
 		return g.object(reflect.TypeFor[OracleSource](), "An Oracle source"), nil
 	case SourceSQLServer:
-		return g.object(reflect.TypeFor[SQLServerSource](), "A SQL Server source"), nil
+		out := g.object(reflect.TypeFor[SQLServerSource](), "A SQL Server source")
+		out["oneOf"] = loginRule()
+		return out, nil
 	case SourceSSAS:
 		out := g.object(reflect.TypeFor[SSASSource](), "An SSAS source")
 		// An instance's port is looked up, so a source never gives both.
@@ -103,6 +105,9 @@ var enums = map[string][]string{
 	"OracleSource.NativeEncryption": NativeLevels,
 	"OracleSource.DataIntegrity":    NativeLevels,
 
+	"Environment.Authentication":     AuthenticationValues,
+	"SQLServerSource.Authentication": AuthenticationValues,
+
 	"Environment.Encrypt":     EncryptValues,
 	"Environment.TLSMin":      TLSVersions,
 	"SQLServerSource.Encrypt": EncryptValues,
@@ -122,6 +127,29 @@ var enums = map[string][]string{
 	"CSV.Encoding":            encodings,
 
 	"PipelineFile.DuplicateKeys": {DuplicatesFail, DuplicatesNewest},
+}
+
+// loginRule is the rule of a SQL Server connection's login keys: the literal
+// `authentication: windows` refuses user and password, and anything else, a
+// reference included, needs both.
+func loginRule() []any {
+	windows := map[string]any{"const": AuthenticationWindows}
+	never := map[string]any{"not": map[string]any{}}
+	return []any{
+		map[string]any{
+			"title":      "Windows authentication: no user and no password",
+			"properties": map[string]any{"authentication": windows, "user": never, "password": never},
+			"required":   []any{"authentication"},
+		},
+		map[string]any{
+			"title": "A user and a password",
+			"not": map[string]any{
+				"properties": map[string]any{"authentication": windows},
+				"required":   []any{"authentication"},
+			},
+			"required": []any{"user", "password"},
+		},
+	}
 }
 
 // oneKeyOf is the rule that exactly one of some keys is given.
@@ -299,6 +327,7 @@ func (g *schemaGen) typ(t reflect.Type, f reflect.StructField, refOnly bool) map
 		}
 		out := map[string]any{"type": "object", "additionalProperties": item}
 		if elem == reflect.TypeFor[Environment]() {
+			item["oneOf"] = loginRule()
 			out["minProperties"] = 1
 		}
 		return out
