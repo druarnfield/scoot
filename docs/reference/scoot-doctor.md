@@ -19,6 +19,7 @@ For the operator: every flag of `scoot doctor`, its exit codes and its JSON docu
 - **With no `--project-dir` and no project in the working directory, only the checks that need no project run:** the engine's version, the temp directory and the memory limit, and the CA bundle, once for each of `SSL_CERT_FILE` and `SSL_CERT_DIR` that is set.
 - A `--project-dir` that holds no project is an error (`no_project`, exit 2).
 - **Every check runs even after another fails.** A variable that is not set fails its own check, and the checks that need it are left out.
+- **`create_schema_right` reports only on the databases it asked, and a pass names them.** A database that needs the right and that does not exist, or whose existence could not be read, is not asked: its `database_exists` fails and says so. With no database left to ask, `create_schema_right` is left out.
 - The text form prints one line for each check, `ok` or `FAILED`, with the check's code, its subject and a message; then one line for each warning; then a count of checks, failures and warnings.
 - [The codes](codes.md) has what each check, each warning and each error code means, and the way out.
 
