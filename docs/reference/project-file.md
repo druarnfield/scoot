@@ -37,6 +37,7 @@ environments:
 ```
 
 - An **environment** is chosen by `--environment` (`-e`), else `SCOOT_ENVIRONMENT`, else `default_environment`.
+- **An environment's name has at most 128 characters,** as SQL Server counts them: a character outside Unicode's basic plane, such as an emoji, counts as two. It is the environment's name in scoot's records. `validate` refuses a longer name, and every command that loads the project stops with `invalid_project`.
 - Any connection value may be `{env: NAME}`, and a `password` must be: a literal password is refused.
 - A variable that is set but empty counts as unset.
 - A project file names no secret file and has no `${VAR}` interpolation; an [env file](variables.md#the-env-file) can set the variables it refers to.
