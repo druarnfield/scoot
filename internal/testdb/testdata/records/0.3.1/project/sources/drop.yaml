@@ -1,0 +1,2 @@
+type: local
+root: {env: SCOOT_TEST_RECORDS_FILES}

@@ -1,0 +1,365 @@
+-- What scoot 0.3.1 left in a database: its state schema, its targets and the
+-- sources it read. Made by the published scoot 0.3.1, by the scenario of
+-- internal/testdb/records_save_test.go over the project beside this file.
+-- Never edit it: SHA256SUMS holds its checksum.
+--
+-- $(database) stands for the database's name, and $(files) for the root of
+-- the project's file source. The login and host in
+-- _scoot.runs.invoked_by are made up.
+--
+-- SHA-256 of the scoot that ran: 1b7ba13c810f5823369bd330e4c26263ca6aafe89dec3c8237ec123573c490b6
+
+CREATE SCHEMA [_scoot]
+GO
+CREATE TABLE [_scoot].[definition_history] (
+	[project] nvarchar(128) NOT NULL,
+	[target] nvarchar(400) NOT NULL,
+	[entry] int NOT NULL,
+	[format] int NOT NULL,
+	[document] nvarchar(max) NOT NULL,
+	[run_id] nchar(36) NOT NULL,
+	[recorded_at] datetime2(3) NOT NULL,
+	CONSTRAINT [pk_scoot_definition_history] PRIMARY KEY NONCLUSTERED ([project], [target], [entry])
+)
+GO
+INSERT INTO [_scoot].[definition_history] ([project], [target], [entry], [format], [document], [run_id], [recorded_at]) VALUES
+	(N'shop_dw', N'$(database).mart.customers', 1, 1, N'{"columns":[{"name":"customer_id","type":"int","nullable":true,"source_type":"int"},{"name":"name","type":"nvarchar(60)","nullable":true,"source_type":"nvarchar(60)"},{"name":"country","type":"char(2)","nullable":false,"collation":"SQL_Latin1_General_CP1_CI_AS","source_type":"nchar(2)"}],"clustered_index":["customer_id"]}', N'01a2ce3f-8daa-7e6f-9105-416f6ce49836', N'2026-12-31T22:36:42.408'),
+	(N'shop_dw', N'$(database).mart.customers', 2, 1, N'{"columns":[{"name":"customer_id","type":"int","nullable":true,"source_type":"int"},{"name":"name","type":"nvarchar(60)","nullable":true,"source_type":"nvarchar(60)"},{"name":"country","type":"char(2)","nullable":false,"collation":"SQL_Latin1_General_CP1_CI_AS","source_type":"nchar(2)"},{"name":"region","type":"varchar(20)","nullable":true,"collation":"Latin1_General_100_CI_AI","source_type":"varchar(20)"}],"clustered_index":["customer_id"]}', N'01a2ce3f-97ae-7d4e-a5ce-d7d0c1293948', N'2026-12-31T22:36:44.475'),
+	(N'shop_dw', N'$(database).mart.deliveries', 1, 1, N'{"columns":[{"name":"delivery_no","type":"nvarchar(20)","nullable":true},{"name":"parcels","type":"int","nullable":true},{"name":"signed_by","type":"nvarchar(60)","nullable":true},{"name":"day","type":"date","nullable":true}]}', N'01a2ce3f-8daa-7e6f-9105-416f6ce49836', N'2026-12-31T22:36:42.627'),
+	(N'shop_dw', N'$(database).mart.orders', 1, 1, N'{"columns":[{"name":"order_id","type":"int","nullable":true,"source_type":"int"},{"name":"status","type":"nvarchar(20)","nullable":true,"source_type":"nvarchar(20)"},{"name":"changed_at","type":"datetime2(3)","nullable":true,"source_type":"datetime2(3)"}]}', N'01a2ce3f-8daa-7e6f-9105-416f6ce49836', N'2026-12-31T22:36:42.874'),
+	(N'shop_dw', N'$(database).mart.payments', 1, 1, N'{"columns":[{"name":"payment_id","type":"bigint","nullable":true,"source_type":"bigint"},{"name":"amount","type":"decimal(10,2)","nullable":true,"source_type":"decimal(10,2)"},{"name":"paid_at","type":"datetime2(0)","nullable":true,"source_type":"datetime2(0)"}]}', N'01a2ce3f-8daa-7e6f-9105-416f6ce49836', N'2026-12-31T22:36:43.067'),
+	(N'shop_dw', N'$(database).mart.refunds', 1, 1, N'{"columns":[{"name":"refund_id","type":"int","nullable":true,"source_type":"int"},{"name":"reason","type":"nvarchar(40)","nullable":true,"source_type":"nvarchar(40)"}]}', N'01a2ce3f-8daa-7e6f-9105-416f6ce49836', N'2026-12-31T22:36:43.229'),
+	(N'shop_dw', N'$(database).mart.shipments', 1, 1, N'{"columns":[{"name":"shipment_id","type":"int","nullable":true,"source_type":"int"},{"name":"carrier","type":"nvarchar(20)","nullable":true,"source_type":"nvarchar(20)"}],"clustered_index":["shipment_id"]}', N'01a2ce3f-8daa-7e6f-9105-416f6ce49836', N'2026-12-31T22:36:43.409'),
+	(N'shop_dw', N'$(database).mart.stock_levels', 1, 1, N'{"columns":[{"name":"stock_date","type":"date","nullable":true,"source_type":"date"},{"name":"item","type":"nvarchar(20)","nullable":true,"source_type":"nvarchar(20)"},{"name":"on_hand","type":"int","nullable":true,"source_type":"int"}]}', N'01a2ce3f-8daa-7e6f-9105-416f6ce49836', N'2026-12-31T22:36:43.600')
+GO
+CREATE TABLE [_scoot].[load_state] (
+	[project] nvarchar(128) NOT NULL,
+	[target] nvarchar(400) NOT NULL,
+	[kind] nvarchar(40) NOT NULL,
+	[format] int NOT NULL,
+	[document] nvarchar(max) NOT NULL,
+	[pipeline] nvarchar(64) NOT NULL,
+	[run_id] nchar(36) NULL,
+	[written_at] datetime2(3) NOT NULL,
+	CONSTRAINT [pk_scoot_load_state] PRIMARY KEY NONCLUSTERED ([project], [target], [kind])
+)
+GO
+INSERT INTO [_scoot].[load_state] ([project], [target], [kind], [format], [document], [pipeline], [run_id], [written_at]) VALUES
+	(N'shop_dw', N'$(database).mart.deliveries', N'loaded_files', 1, N'{"kind":"local","host":"","root":"$(files)","reading":"5814393636f9a14b612cc87f93cb55f7eae91884882a1d980eb8d54e3a2906da"}', N'deliveries', N'01a2ce3f-97ae-7d4e-a5ce-d7d0c1293948', N'2026-12-31T22:36:44.721'),
+	(N'shop_dw', N'$(database).mart.orders', N'watermark', 1, N'{"column":"changed_at","family":"datetime","source_type":"datetime2(3)","value":"2026-12-02 11:15:00.500000","source":"shop","reads":"shop.orders"}', N'orders', N'01a2ce3f-a011-78dd-a12b-2138cf60b796', N'2026-12-31T22:36:46.723')
+GO
+CREATE TABLE [_scoot].[loaded_files] (
+	[project] nvarchar(128) NOT NULL,
+	[target] nvarchar(400) NOT NULL,
+	[file_name] nvarchar(450) COLLATE Latin1_General_100_BIN2 NOT NULL,
+	[size_bytes] bigint NOT NULL,
+	[modified_at] datetime2(7) NOT NULL,
+	[etag] nvarchar(400) NULL,
+	[sha256] char(64) NOT NULL,
+	[rows_loaded] bigint NOT NULL,
+	[loaded_at] datetime2(3) NOT NULL,
+	[run_id] nchar(36) NULL,
+	[pipeline] nvarchar(64) NOT NULL,
+	[accepted] bit NOT NULL CONSTRAINT [df_scoot_loaded_files_accepted] DEFAULT ((0)),
+	[accepted_by] nvarchar(300) NULL,
+	CONSTRAINT [pk_scoot_loaded_files] PRIMARY KEY NONCLUSTERED ([project], [target], [file_name])
+)
+GO
+INSERT INTO [_scoot].[loaded_files] ([project], [target], [file_name], [size_bytes], [modified_at], [etag], [sha256], [rows_loaded], [loaded_at], [run_id], [pipeline], [accepted], [accepted_by]) VALUES
+	(N'shop_dw', N'$(database).mart.deliveries', N'in/deliveries-2026-12-01.csv', 59, N'2026-12-01T05:12:40.1234567', NULL, N'292a3bcf7ee6f6bacf609785051b1fe5cd825ec069a32c50079c8adcd66389ee', 2, N'2026-12-31T22:36:42.619', N'01a2ce3f-8daa-7e6f-9105-416f6ce49836', N'deliveries', 0, NULL),
+	(N'shop_dw', N'$(database).mart.deliveries', N'in/deliveries-2026-12-02.csv', 50, N'2026-12-01T05:12:40.1234567', NULL, N'1fe6c5f9b30c0489cba6daf6390c8c2e84386cdda2a82e3bc412d2179b8bb3b0', 1, N'2026-12-31T22:36:44.725', N'01a2ce3f-97ae-7d4e-a5ce-d7d0c1293948', N'deliveries', 0, NULL)
+GO
+CREATE TABLE [_scoot].[pipeline_runs] (
+	[run_id] nchar(36) NOT NULL,
+	[pipeline] nvarchar(64) NOT NULL,
+	[target] nvarchar(400) NOT NULL,
+	[strategy] nvarchar(20) NOT NULL,
+	[group_by] nvarchar(max) NULL,
+	[discarded] bit NULL,
+	[started_at] datetime2(3) NOT NULL,
+	[finished_at] datetime2(3) NULL,
+	[outcome] nvarchar(20) NOT NULL,
+	[skip_reason] nvarchar(max) NULL,
+	[extract_ms] bigint NULL,
+	[check_ms] bigint NULL,
+	[load_ms] bigint NULL,
+	[apply_ms] bigint NULL,
+	[rows_extracted] bigint NULL,
+	[rows_inserted] bigint NULL,
+	[rows_deleted] bigint NULL,
+	[groups_replaced] bigint NULL,
+	[definition_change] nvarchar(max) NULL,
+	[error_code] nvarchar(64) NULL,
+	[error_number] int NULL,
+	[error_message] nvarchar(max) NULL,
+	[declaration_fingerprint] nchar(64) NULL,
+	[source] nvarchar(128) NULL,
+	[source_kind] nvarchar(20) NULL,
+	[source_object] nvarchar(max) NULL,
+	[total_rows] bigint NULL,
+	[read_from] nvarchar(max) NULL,
+	[read_to] nvarchar(max) NULL,
+	[read_reason] nvarchar(40) NULL,
+	[late_rows] bigint NULL,
+	[furthest_late] float(53) NULL,
+	[sweep_compared] bigint NULL,
+	[sweep_missing] bigint NULL,
+	[sweep_different] bigint NULL,
+	[sweep_not_at_source] bigint NULL,
+	[sweep_ranges] int NULL,
+	[sweep_ms] bigint NULL,
+	[file_pattern] nvarchar(max) NULL,
+	[files_listed] bigint NULL,
+	[files_matched] bigint NULL,
+	[files_read] bigint NULL,
+	[files_left_out] bigint NULL,
+	[rows_dropped] bigint NULL,
+	[files_changed] int NULL,
+	[files_group_read_again] int NULL,
+	[files_settling] int NULL,
+	[files_reread] int NULL,
+	CONSTRAINT [pk_scoot_pipeline_runs] PRIMARY KEY CLUSTERED ([run_id], [pipeline])
+)
+GO
+CREATE NONCLUSTERED INDEX [ix_scoot_pipeline_runs_running] ON [_scoot].[pipeline_runs] ([run_id], [pipeline]) WHERE ([outcome]=N'running')
+GO
+CREATE NONCLUSTERED INDEX [ix_scoot_pipeline_runs_pipeline] ON [_scoot].[pipeline_runs] ([pipeline], [started_at]) INCLUDE ([outcome], [finished_at])
+GO
+INSERT INTO [_scoot].[pipeline_runs] ([run_id], [pipeline], [target], [strategy], [group_by], [discarded], [started_at], [finished_at], [outcome], [skip_reason], [extract_ms], [check_ms], [load_ms], [apply_ms], [rows_extracted], [rows_inserted], [rows_deleted], [groups_replaced], [definition_change], [error_code], [error_number], [error_message], [declaration_fingerprint], [source], [source_kind], [source_object], [total_rows], [read_from], [read_to], [read_reason], [late_rows], [furthest_late], [sweep_compared], [sweep_missing], [sweep_different], [sweep_not_at_source], [sweep_ranges], [sweep_ms], [file_pattern], [files_listed], [files_matched], [files_read], [files_left_out], [rows_dropped], [files_changed], [files_group_read_again], [files_settling], [files_reread]) VALUES
+	(N'01a2ce3f-8daa-7e6f-9105-416f6ce49836', N'customers', N'$(database).mart.customers', N'full', NULL, 0, N'2026-12-31T22:36:41.602', N'2026-12-31T22:36:42.396', N'succeeded', NULL, 9, 144, 68, 359, 2, 2, 0, NULL, NULL, NULL, NULL, NULL, N'331ed9471be8c44e82568870273344f0905b7a7bc445abe04f354ea6be1b6baa', N'shop', N'sqlserver', N'shop.customers', 2, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL),
+	(N'01a2ce3f-8daa-7e6f-9105-416f6ce49836', N'deliveries', N'$(database).mart.deliveries', N'append', NULL, 0, N'2026-12-31T22:36:42.430', N'2026-12-31T22:36:42.602', N'succeeded', NULL, 21, 15, 40, 8, 2, 2, 0, NULL, NULL, NULL, NULL, NULL, N'6bff4701c64affc2b7d6b624fbca49f098c19642105e354a8234d90d65211be9', N'drop', N'local', N'', 2, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'in/deliveries-{day}.csv', 1, 1, 1, 0, 0, 0, 0, 0, 0),
+	(N'01a2ce3f-8daa-7e6f-9105-416f6ce49836', N'orders', N'$(database).mart.orders', N'merge', NULL, 0, N'2026-12-31T22:36:42.645', N'2026-12-31T22:36:42.848', N'succeeded', NULL, 12, 7, 68, 5, 2, 2, 0, NULL, NULL, NULL, NULL, NULL, N'32e6cdd89ecf4ab6b896b3834bb964a91e5490924a2396deb8a4e6350752aa5b', N'shop', N'sqlserver', N'shop.orders', 2, NULL, N'2026-12-01 09:30:00.250000', N'first_run', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL),
+	(N'01a2ce3f-8daa-7e6f-9105-416f6ce49836', N'payments', N'$(database).mart.payments', N'append', NULL, 0, N'2026-12-31T22:36:42.895', N'2026-12-31T22:36:43.059', N'succeeded', NULL, 8, 5, 58, 9, 2, 2, 0, NULL, NULL, NULL, NULL, NULL, N'495e6166356b9fa05e59ec3b79cf0460b584105743658d28f7c349e9b4f618f1', N'shop', N'sqlserver', N'shop.payments', 2, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL),
+	(N'01a2ce3f-8daa-7e6f-9105-416f6ce49836', N'refunds', N'$(database).mart.refunds', N'append', NULL, 0, N'2026-12-31T22:36:43.094', N'2026-12-31T22:36:43.216', N'succeeded', NULL, 7, 5, 38, 7, 1, 1, 0, NULL, NULL, NULL, NULL, NULL, N'ec9f66e814ebd417544e283c737fc53f2bf5c17dc3cf9185ad1de245a410673d', N'shop', N'sqlserver', N'shop.refunds', 1, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL),
+	(N'01a2ce3f-8daa-7e6f-9105-416f6ce49836', N'shipments', N'$(database).mart.shipments', N'append', NULL, 0, N'2026-12-31T22:36:43.245', N'2026-12-31T22:36:43.392', N'succeeded', NULL, 6, 3, 45, 8, 2, 2, 0, NULL, NULL, NULL, NULL, NULL, N'4e4970b9367d15d94db8e9f0ca43b32d5b8432a6cc731a0f4bee8047fecb28db', N'shop', N'sqlserver', N'shop.shipments', 2, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL),
+	(N'01a2ce3f-8daa-7e6f-9105-416f6ce49836', N'stock_levels', N'$(database).mart.stock_levels', N'group_replace', N'["stock_date"]', 0, N'2026-12-31T22:36:43.430', N'2026-12-31T22:36:43.579', N'succeeded', NULL, 12, 9, 40, 20, 2, 2, 0, 2, NULL, NULL, NULL, NULL, N'144672322a9cee86c1f87ffbbaf58d4ab4146473207fb20f429e3881580fa11f', N'shop', N'sqlserver', N'a query', 2, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL),
+	(N'01a2ce3f-97ae-7d4e-a5ce-d7d0c1293948', N'customers', N'$(database).mart.customers', N'full', NULL, 1, N'2026-12-31T22:36:44.079', N'2026-12-31T22:36:44.466', N'succeeded', NULL, 12, 55, 61, 17, 3, 3, 2, NULL, N'added column region varchar(20) COLLATE Latin1_General_100_CI_AI', NULL, NULL, NULL, N'331ed9471be8c44e82568870273344f0905b7a7bc445abe04f354ea6be1b6baa', N'shop', N'sqlserver', N'shop.customers', 3, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL),
+	(N'01a2ce3f-97ae-7d4e-a5ce-d7d0c1293948', N'deliveries', N'$(database).mart.deliveries', N'append', NULL, 0, N'2026-12-31T22:36:44.511', N'2026-12-31T22:36:44.717', N'succeeded', NULL, 15, 19, 28, 6, 1, 1, 0, NULL, NULL, NULL, NULL, NULL, N'6bff4701c64affc2b7d6b624fbca49f098c19642105e354a8234d90d65211be9', N'drop', N'local', N'', 3, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'in/deliveries-{day}.csv', 2, 2, 1, 1, 0, 0, 0, 0, 0),
+	(N'01a2ce3f-97ae-7d4e-a5ce-d7d0c1293948', N'orders', N'$(database).mart.orders', N'merge', NULL, 0, N'2026-12-31T22:36:44.737', N'2026-12-31T22:36:44.932', N'succeeded', NULL, 15, 4, 32, 11, 2, 2, 1, NULL, NULL, NULL, NULL, NULL, N'32e6cdd89ecf4ab6b896b3834bb964a91e5490924a2396deb8a4e6350752aa5b', N'shop', N'sqlserver', N'shop.orders', 3, N'2026-12-01 09:30:00.250000', N'2026-12-02 11:15:00.500000', N'record', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL),
+	(N'01a2ce3f-97ae-7d4e-a5ce-d7d0c1293948', N'payments', N'$(database).mart.payments', N'append', NULL, 0, N'2026-12-31T22:36:44.953', N'2026-12-31T22:36:45.137', N'succeeded', NULL, 8, 3, 40, 12, 2, 2, 0, NULL, NULL, NULL, NULL, NULL, N'495e6166356b9fa05e59ec3b79cf0460b584105743658d28f7c349e9b4f618f1', N'shop', N'sqlserver', N'shop.payments', 4, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL),
+	(N'01a2ce3f-97ae-7d4e-a5ce-d7d0c1293948', N'refunds', N'$(database).mart.refunds', N'append', NULL, NULL, N'2026-12-31T22:36:45.159', N'2026-12-31T22:36:45.290', N'failed', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'source_metadata_failed', NULL, N'the columns of shop.refunds could not be read from the source shop: [shop].[refunds] does not exist on the source, or the login cannot see it', N'ec9f66e814ebd417544e283c737fc53f2bf5c17dc3cf9185ad1de245a410673d', N'shop', N'sqlserver', N'shop.refunds', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL),
+	(N'01a2ce3f-97ae-7d4e-a5ce-d7d0c1293948', N'stock_levels', N'$(database).mart.stock_levels', N'group_replace', N'["stock_date"]', 0, N'2026-12-31T22:36:45.312', N'2026-12-31T22:36:45.479', N'succeeded', NULL, 6, 4, 30, 18, 3, 3, 1, 2, NULL, NULL, NULL, NULL, N'144672322a9cee86c1f87ffbbaf58d4ab4146473207fb20f429e3881580fa11f', N'shop', N'sqlserver', N'a query', 4, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL),
+	(N'01a2ce3f-9e7a-7e85-9c15-9a9582068405', N'payments', N'$(database).mart.payments', N'append', NULL, NULL, N'2026-12-31T22:36:45.760', N'2026-12-31T22:36:45.760', N'skipped', N'already succeeded in run 01a2ce3f-97ae-7d4e-a5ce-d7d0c1293948 at 2026-12-31T22:36:45Z under the run key "nightly-2026-12-02"', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'495e6166356b9fa05e59ec3b79cf0460b584105743658d28f7c349e9b4f618f1', N'shop', N'sqlserver', N'shop.payments', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL),
+	(N'01a2ce3f-9e7a-7e85-9c15-9a9582068405', N'refunds', N'$(database).mart.refunds', N'append', NULL, NULL, N'2026-12-31T22:36:45.773', N'2026-12-31T22:36:45.858', N'failed', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'source_metadata_failed', NULL, N'the columns of shop.refunds could not be read from the source shop: [shop].[refunds] does not exist on the source, or the login cannot see it', N'ec9f66e814ebd417544e283c737fc53f2bf5c17dc3cf9185ad1de245a410673d', N'shop', N'sqlserver', N'shop.refunds', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL),
+	(N'01a2ce3f-a011-78dd-a12b-2138cf60b796', N'orders', N'$(database).mart.orders', N'merge', NULL, 0, N'2026-12-31T22:36:46.233', N'2026-12-31T22:36:46.714', N'succeeded', NULL, 201, 7, 83, 13, 3, 3, 2, NULL, NULL, NULL, NULL, NULL, N'32e6cdd89ecf4ab6b896b3834bb964a91e5490924a2396deb8a4e6350752aa5b', N'shop', N'sqlserver', N'shop.orders', 4, N'2026-12-02 11:15:00.500000', N'2026-12-02 11:15:00.500000', N'record', 2, 8.3700500000000000e+004, 3, 1, 1, 1, 1, 187, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL),
+	(N'01a2ce3f-a372-7017-84f1-ea2384c384c2', N'shipments', N'$(database).mart.shipments', N'append', NULL, NULL, N'2026-12-31T22:36:46.995', N'2026-12-31T22:36:47.277', N'interrupted', NULL, 9, 11, 35, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'4e4970b9367d15d94db8e9f0ca43b32d5b8432a6cc731a0f4bee8047fecb28db', N'shop', N'sqlserver', N'shop.shipments', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL),
+	(N'01a2ce3f-a57c-76ce-a0ef-9de6404aa5e4', N'shipments', N'$(database).mart.shipments', N'append', NULL, NULL, N'2026-12-31T22:36:47.543', NULL, N'running', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, N'4e4970b9367d15d94db8e9f0ca43b32d5b8432a6cc731a0f4bee8047fecb28db', N'shop', N'sqlserver', N'shop.shipments', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL)
+GO
+CREATE TABLE [_scoot].[runs] (
+	[run_id] nchar(36) NOT NULL,
+	[project] nvarchar(128) NOT NULL,
+	[environment] nvarchar(128) NOT NULL,
+	[engine_version] nvarchar(64) NOT NULL,
+	[selectors] nvarchar(max) NOT NULL,
+	[excludes] nvarchar(max) NOT NULL,
+	[full_refresh] bit NOT NULL,
+	[run_key] nvarchar(200) NULL,
+	[invoked_by] nvarchar(300) NOT NULL,
+	[started_at] datetime2(3) NOT NULL,
+	[finished_at] datetime2(3) NULL,
+	[outcome] nvarchar(20) NOT NULL,
+	[reread] bit NOT NULL CONSTRAINT [df_scoot_runs_reread] DEFAULT ((0)),
+	[sweep] bit NOT NULL CONSTRAINT [df_scoot_runs_sweep] DEFAULT ((0)),
+	CONSTRAINT [pk_scoot_runs] PRIMARY KEY CLUSTERED ([run_id])
+)
+GO
+CREATE NONCLUSTERED INDEX [ix_scoot_runs_run_key] ON [_scoot].[runs] ([project], [environment], [run_key])
+GO
+CREATE NONCLUSTERED INDEX [ix_scoot_runs_started_at] ON [_scoot].[runs] ([project], [environment], [started_at])
+GO
+CREATE NONCLUSTERED INDEX [ix_scoot_runs_running] ON [_scoot].[runs] ([project], [environment]) WHERE ([outcome]=N'running')
+GO
+INSERT INTO [_scoot].[runs] ([run_id], [project], [environment], [engine_version], [selectors], [excludes], [full_refresh], [run_key], [invoked_by], [started_at], [finished_at], [outcome], [reread], [sweep]) VALUES
+	(N'01a2ce3f-8daa-7e6f-9105-416f6ce49836', N'shop_dw', N'nightly', N'0.3.1', N'[]', N'[]', 0, NULL, N'loader@batch01', N'2026-12-31T22:36:41.571', N'2026-12-31T22:36:43.617', N'succeeded', 0, 0),
+	(N'01a2ce3f-97ae-7d4e-a5ce-d7d0c1293948', N'shop_dw', N'nightly', N'0.3.1', N'[]', N'["shipments"]', 0, N'nightly-2026-12-02', N'loader@batch01', N'2026-12-31T22:36:44.061', N'2026-12-31T22:36:45.496', N'failed', 0, 0),
+	(N'01a2ce3f-9e7a-7e85-9c15-9a9582068405', N'shop_dw', N'nightly', N'0.3.1', N'["payments","refunds"]', N'[]', 0, N'nightly-2026-12-02', N'loader@batch01', N'2026-12-31T22:36:45.735', N'2026-12-31T22:36:45.866', N'failed', 0, 0),
+	(N'01a2ce3f-a011-78dd-a12b-2138cf60b796', N'shop_dw', N'nightly', N'0.3.1', N'["orders"]', N'[]', 0, N'sweep-2026-12-02', N'loader@batch01', N'2026-12-31T22:36:46.216', N'2026-12-31T22:36:46.748', N'succeeded', 0, 1),
+	(N'01a2ce3f-a372-7017-84f1-ea2384c384c2', N'shop_dw', N'nightly', N'0.3.1', N'["shipments"]', N'[]', 0, NULL, N'loader@batch01', N'2026-12-31T22:36:46.979', N'2026-12-31T22:36:47.285', N'interrupted', 0, 0),
+	(N'01a2ce3f-a57c-76ce-a0ef-9de6404aa5e4', N'shop_dw', N'nightly', N'0.3.1', N'["shipments"]', N'[]', 0, N'nightly-2026-12-02', N'loader@batch01', N'2026-12-31T22:36:47.531', NULL, N'running', 0, 0)
+GO
+CREATE TABLE [_scoot].[schema_version] (
+	[version] int NOT NULL
+)
+GO
+INSERT INTO [_scoot].[schema_version] ([version]) VALUES
+	(5)
+GO
+CREATE TABLE [_scoot].[targets] (
+	[project] nvarchar(128) NOT NULL,
+	[target] nvarchar(400) NOT NULL,
+	[pipeline] nvarchar(64) NOT NULL,
+	[strategy] nvarchar(20) NOT NULL,
+	[group_by] nvarchar(max) NULL,
+	[created_run_id] nchar(36) NOT NULL,
+	[last_success_run_id] nchar(36) NOT NULL,
+	[created_at] datetime2(3) NOT NULL,
+	[last_success_at] datetime2(3) NOT NULL,
+	[merge_key] nvarchar(max) NULL,
+	CONSTRAINT [pk_scoot_targets] PRIMARY KEY NONCLUSTERED ([project], [target])
+)
+GO
+INSERT INTO [_scoot].[targets] ([project], [target], [pipeline], [strategy], [group_by], [created_run_id], [last_success_run_id], [created_at], [last_success_at], [merge_key]) VALUES
+	(N'shop_dw', N'$(database).mart.customers', N'customers', N'full', NULL, N'01a2ce3f-8daa-7e6f-9105-416f6ce49836', N'01a2ce3f-97ae-7d4e-a5ce-d7d0c1293948', N'2026-12-31T22:36:42.400', N'2026-12-31T22:36:44.466', NULL),
+	(N'shop_dw', N'$(database).mart.deliveries', N'deliveries', N'append', NULL, N'01a2ce3f-8daa-7e6f-9105-416f6ce49836', N'01a2ce3f-97ae-7d4e-a5ce-d7d0c1293948', N'2026-12-31T22:36:42.606', N'2026-12-31T22:36:44.717', NULL),
+	(N'shop_dw', N'$(database).mart.orders', N'orders', N'merge', NULL, N'01a2ce3f-8daa-7e6f-9105-416f6ce49836', N'01a2ce3f-a011-78dd-a12b-2138cf60b796', N'2026-12-31T22:36:42.852', N'2026-12-31T22:36:46.714', N'["order_id"]'),
+	(N'shop_dw', N'$(database).mart.payments', N'payments', N'append', NULL, N'01a2ce3f-8daa-7e6f-9105-416f6ce49836', N'01a2ce3f-97ae-7d4e-a5ce-d7d0c1293948', N'2026-12-31T22:36:43.063', N'2026-12-31T22:36:45.137', NULL),
+	(N'shop_dw', N'$(database).mart.refunds', N'refunds', N'append', NULL, N'01a2ce3f-8daa-7e6f-9105-416f6ce49836', N'01a2ce3f-8daa-7e6f-9105-416f6ce49836', N'2026-12-31T22:36:43.216', N'2026-12-31T22:36:43.216', NULL),
+	(N'shop_dw', N'$(database).mart.shipments', N'shipments', N'append', NULL, N'01a2ce3f-8daa-7e6f-9105-416f6ce49836', N'01a2ce3f-8daa-7e6f-9105-416f6ce49836', N'2026-12-31T22:36:43.396', N'2026-12-31T22:36:43.396', NULL),
+	(N'shop_dw', N'$(database).mart.stock_levels', N'stock_levels', N'group_replace', N'["stock_date"]', N'01a2ce3f-8daa-7e6f-9105-416f6ce49836', N'01a2ce3f-97ae-7d4e-a5ce-d7d0c1293948', N'2026-12-31T22:36:43.588', N'2026-12-31T22:36:45.483', NULL)
+GO
+CREATE SCHEMA [mart]
+GO
+CREATE TABLE [mart].[customers] (
+	[customer_id] int NULL,
+	[name] nvarchar(60) NULL,
+	[country] char(2) NOT NULL,
+	[region] varchar(20) COLLATE Latin1_General_100_CI_AI NULL
+)
+GO
+CREATE CLUSTERED INDEX [scoot_clustered] ON [mart].[customers] ([customer_id])
+GO
+INSERT INTO [mart].[customers] ([customer_id], [name], [country], [region]) VALUES
+	(1, N'Zoë Marsh', N'NZ', N'Waikato'),
+	(2, N'Ben O''Hara', N'NZ', NULL),
+	(3, N'Ana Silva', N'AU', N'Tasmania')
+GO
+CREATE TABLE [mart].[deliveries] (
+	[delivery_no] nvarchar(20) NULL,
+	[parcels] int NULL,
+	[signed_by] nvarchar(60) NULL,
+	[day] date NULL
+)
+GO
+INSERT INTO [mart].[deliveries] ([delivery_no], [parcels], [signed_by], [day]) VALUES
+	(N'D-1001', 3, N'Ana Silva', N'2026-12-01'),
+	(N'D-1002', 1, NULL, N'2026-12-01'),
+	(N'D-1003', 2, N'Zoë Marsh', N'2026-12-02')
+GO
+CREATE TABLE [mart].[orders] (
+	[order_id] int NULL,
+	[status] nvarchar(20) NULL,
+	[changed_at] datetime2(3) NULL
+)
+GO
+INSERT INTO [mart].[orders] ([order_id], [status], [changed_at]) VALUES
+	(1, N'cancelled', N'2026-12-01T20:00:00'),
+	(2, N'paid', N'2026-12-02T10:00:00'),
+	(3, N'new', N'2026-12-02T11:15:00.500'),
+	(4, N'new', N'2026-12-01T12:00:00')
+GO
+CREATE TABLE [mart].[payments] (
+	[payment_id] bigint NULL,
+	[amount] decimal(10,2) NULL,
+	[paid_at] datetime2(0) NULL
+)
+GO
+INSERT INTO [mart].[payments] ([payment_id], [amount], [paid_at]) VALUES
+	(1, 10.50, N'2026-12-01T09:00:00'),
+	(2, 20.00, NULL),
+	(3, 30.25, N'2026-12-02T10:30:00'),
+	(4, 40.00, N'2026-12-02T11:45:00')
+GO
+CREATE TABLE [mart].[refunds] (
+	[refund_id] int NULL,
+	[reason] nvarchar(40) NULL
+)
+GO
+INSERT INTO [mart].[refunds] ([refund_id], [reason]) VALUES
+	(1, N'damaged')
+GO
+CREATE TABLE [mart].[scoot_load_shipments] (
+	[shipment_id] int NULL,
+	[carrier] nvarchar(20) NULL
+)
+GO
+INSERT INTO [mart].[scoot_load_shipments] ([shipment_id], [carrier]) VALUES
+	(3, N'north'),
+	(4, N'east')
+GO
+CREATE TABLE [mart].[shipments] (
+	[shipment_id] int NULL,
+	[carrier] nvarchar(20) NULL
+)
+GO
+CREATE CLUSTERED INDEX [scoot_clustered] ON [mart].[shipments] ([shipment_id])
+GO
+INSERT INTO [mart].[shipments] ([shipment_id], [carrier]) VALUES
+	(1, N'north'),
+	(2, N'south')
+GO
+CREATE TABLE [mart].[stock_levels] (
+	[stock_date] date NULL,
+	[item] nvarchar(20) NULL,
+	[on_hand] int NULL
+)
+GO
+INSERT INTO [mart].[stock_levels] ([stock_date], [item], [on_hand]) VALUES
+	(N'2026-11-30', N'lamp', 9),
+	(N'2026-12-01', N'desk', 4),
+	(N'2026-12-01', N'lamp', 7),
+	(N'2026-12-02', N'lamp', 5)
+GO
+CREATE SCHEMA [shop]
+GO
+CREATE TABLE [shop].[customers] (
+	[customer_id] int NOT NULL,
+	[name] nvarchar(60) NOT NULL,
+	[country] nchar(2) NOT NULL,
+	[region] varchar(20) COLLATE Latin1_General_100_CI_AI NULL
+)
+GO
+INSERT INTO [shop].[customers] ([customer_id], [name], [country], [region]) VALUES
+	(1, N'Zoë Marsh', N'NZ', N'Waikato'),
+	(2, N'Ben O''Hara', N'NZ', NULL),
+	(3, N'Ana Silva', N'AU', N'Tasmania')
+GO
+CREATE TABLE [shop].[orders] (
+	[order_id] int NOT NULL,
+	[status] nvarchar(20) NOT NULL,
+	[changed_at] datetime2(3) NOT NULL
+)
+GO
+INSERT INTO [shop].[orders] ([order_id], [status], [changed_at]) VALUES
+	(1, N'cancelled', N'2026-12-01T20:00:00'),
+	(3, N'new', N'2026-12-02T11:15:00.500'),
+	(4, N'new', N'2026-12-01T12:00:00')
+GO
+CREATE TABLE [shop].[payments] (
+	[payment_id] bigint NOT NULL,
+	[amount] decimal(10,2) NOT NULL,
+	[paid_at] datetime2(0) NULL
+)
+GO
+INSERT INTO [shop].[payments] ([payment_id], [amount], [paid_at]) VALUES
+	(3, 30.25, N'2026-12-02T10:30:00'),
+	(4, 40.00, N'2026-12-02T11:45:00')
+GO
+CREATE TABLE [shop].[refunds] (
+	[refund_id] int NOT NULL,
+	[reason] nvarchar(40) NULL
+)
+GO
+INSERT INTO [shop].[refunds] ([refund_id], [reason]) VALUES
+	(2, N'late'),
+	(3, N'wrong item')
+GO
+CREATE TABLE [shop].[shipments] (
+	[shipment_id] int NOT NULL,
+	[carrier] nvarchar(20) NOT NULL
+)
+GO
+INSERT INTO [shop].[shipments] ([shipment_id], [carrier]) VALUES
+	(3, N'north'),
+	(4, N'east')
+GO
+CREATE TABLE [shop].[stock_levels] (
+	[stock_date] date NOT NULL,
+	[item] nvarchar(20) NOT NULL,
+	[on_hand] int NOT NULL
+)
+GO
+INSERT INTO [shop].[stock_levels] ([stock_date], [item], [on_hand]) VALUES
+	(N'2026-12-01', N'desk', 4),
+	(N'2026-12-01', N'lamp', 7),
+	(N'2026-12-02', N'lamp', 5)
+GO

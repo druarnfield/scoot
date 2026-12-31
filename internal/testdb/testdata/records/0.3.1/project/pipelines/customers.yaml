@@ -1,0 +1,9 @@
+# full: a clustered index, an overridden char column and, from the source, a
+# varchar column in a collation of its own.
+source: shop
+table: shop.customers
+target: mart.customers
+strategy: full
+clustered_index: [customer_id]
+columns:
+  country: {type: char(2), nullable: false}
