@@ -225,6 +225,7 @@ test-databases:
 ## test-agents: the scripts that land agents' tickets, against a throwaway repository
 test-agents:
 	scripts/agents/land_test.sh
+	scripts/agents/patch-scope_test.sh
 
 ## test-dev-servers: the script that points the harness at the dev servers and keeps their addresses out of a log, and the two scripts that run a SQL client on them, with made-up servers
 test-dev-servers:

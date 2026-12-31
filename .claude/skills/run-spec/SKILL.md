@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 You are the **orchestrator**. The goal is the whole spec on one integration branch, every ticket closed, and a pull request to `main` that the owner merges.
 
-The rules of a run are in `docs/agents/parallel-runs.md` and the scripts in `scripts/agents/README.md`. This skill is the order of work around them. A brief the owner names for this run wins over all three.
+The rules of a run are in `docs/agents/parallel-runs.md` and the scripts in `scripts/agents/README.md`. This skill is the order of work around them. A brief the owner names for this run wins over all three. A patch release is run with `run-patch-release`, not this skill.
 
 ## 1. Read
 
@@ -63,7 +63,7 @@ Decisions as they arrive. At each checkpoint, and when the owner returns, a shor
 When the last ticket of a stage has landed, and before the next stage's tickets are far along:
 
 1. `scripts/agents/integration.sh --wait` passes.
-2. The audits, side by side: one read-only agent for each prompt in `scripts/agents/audits/`, on the tip. Read every findings file whole before you tell the owner anything of it. A run that builds a patch release (`docs/maintainers/releasing.md`, "A patch release") skips this step: step 5's review comes before its fix pass, and the fix pass works from the review and `fix-list.md`.
+2. The audits, side by side: one read-only agent for each prompt in `scripts/agents/audits/`, on the tip. Read every findings file whole before you tell the owner anything of it.
 3. The owner rules on the findings that are a choice, and on the shortlist of calls.
 4. The fix pass: implementers by area with lists that share no file (`launch.sh <name> <slug> "" "<the task>"`), each fix begun with a failing test, with `fix-list.md` among their lists. The documents' implementer lands last and merges the others' tip.
 5. The `code-review` skill on the stage's diff.

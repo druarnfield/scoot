@@ -26,6 +26,11 @@ Two of its steps can be run by hand:
 - `ci.sh <n>` pushes a ticket branch and waits for its full run, without merging. It messages the agent only when the run fails.
 - `merge.sh <n>` merges the branch into the integration worktree. It exits 1 on a dirty worktree (`BUSY`), a conflict (aborts and lists the files), or a merge that fails `go build` / `go vet`. After a conflict, merge and resolve in the integration worktree (a merger agent can), commit, and run `land.sh` again: it passes over what is merged already.
 
+A patch run (`docs/agents/parallel-runs.md`, "A patch run decides without the owner") has two things more:
+
+- `patch-scope.sh <base> <ref>...` says whether each ref still meets the conditions of a patch release that a diff can show: no migration, no moved pin, no change to the build or the `Release` workflow. `patch-scope_test.sh` tests it.
+- `prompt-observer.md` is the observer's prompt, for a question and for a scope check. The orchestrator fills its `{{...}}` and starts a fresh read-only agent with it.
+
 `audits/` holds the prompts of the read-only audits (`docs/agents/parallel-runs.md`, "Audits"), one lens a file, with the places to fill in marked `{{...}}`.
 
 A failed run's log goes to `$AGENT_STATE/results/`, with the logs of its databases beside it. `lib.sh` holds the shared helpers. `prompt-implementer.md` is the implementer's prompt; edit the template, not `launch.sh`.

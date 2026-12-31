@@ -53,9 +53,44 @@ The orchestrator puts each owner decision to the owner as the report arrives, no
 
 An audit is a read-only agent with one lens over the whole integration branch: it reads across tickets, which no implementer does. The lenses are prompts in `scripts/agents/audits/`. Each auditor changes nothing, starts no agent of its own, and writes one findings file. In the run of spec #394 five of them found, by reading, what 40 tickets' own tests and every full run had passed: a file name that loaded another file's rows, a dropped target rebuilt without its loaded files, cell values in the run's record.
 
-**A patch release has no audits.** A run that builds a patch release (`docs/maintainers/releasing.md`, "A patch release") has one code review of the integration branch in their place, and its fix pass works from that review. The audits read where features meet, and fixes that share no code meet little. Until 0.3.1 every run had them, and that release of three features had four.
+**A patch run has no audits.** It has one code review of the integration branch in their place, and its fix pass works from that review (`docs/maintainers/releasing.md`, "A patch release"). The audits read where features meet, and fixes that share no code meet little. Until 0.3.1 every run had them, and that release of three features had four.
 
 A finding from reading is a claim. Its fix starts with a test that fails for the reason the finding gives; where no such test can be made, the finding did not hold, and the report says so.
+
+## A patch run decides without the owner
+
+A **patch run** builds a patch release (`docs/maintainers/releasing.md`, "A patch release") with the `run-patch-release` skill. By the owner's ruling of 1 January 2027 its orchestrator does not take each call to the owner. It settles them with an **observer**, and the owner reads what they settled in the pull request, before merging. In every other run this section does not apply and the calls go to the owner.
+
+**The observer** is a read-only agent on the strongest model, started fresh for each question from `scripts/agents/prompt-observer.md`. It reads the run's state files and the repository, and writes one answer file. A fresh one each time, because an observer that has followed the run comes to see it as the orchestrator does.
+
+**The two may settle:**
+
+- a call inside a ticket's ruling: how a thing is built, and which of two readings of the ticket is taken;
+- the words of a message, an error or a page;
+- which findings of the review are fixed now and which are filed as issues;
+- what is recorded as untested;
+- putting a ticket out of the release when it proves bigger than a fix. The ticket stays open, leaves the milestone, and the pull request says why.
+
+**These wait for the owner, however much the two agree:**
+
+- a change that breaks a condition of a patch release: a migration, a move of DuckDB, go-ora or go-mssqldb, a change to the build or the `Release` workflow, a new strategy or source kind;
+- a rule amendment (`docs/agents/amending-rules.md`);
+- a new key, flag, exit code or result field (ADR 0007), unless the ticket's ruling names it;
+- a ticket that needs a ruling the owner did not give;
+- adding a ticket to the release;
+- starting or deallocating an Azure server beyond the one yes the run began with, and everything a doc under `docs/agents/` says an agent may never do.
+
+**How a question is put.**
+
+1. The orchestrator writes the question to `observer/<n>-question.md`: what must be decided, the options, where to look. It holds no recommendation.
+2. The orchestrator writes its own answer and reasons to `observer/<n>-orchestrator.md`, and only then starts the observer, which answers blind in `observer/<n>-observer.md`. An agent shown a recommendation tends to confirm it.
+3. **The same answer:** it is done, and one line goes to `calls.md` with the question, both answers and what was done.
+4. **Two answers:** each reads the other's reasons, once, and gives a final answer. If they now agree it is done, and the line in `calls.md` says who moved and why.
+5. **Still two answers, or either says `OUT OF SCOPE` or `NEEDS THE OWNER`** at any point: it waits for the owner. A doubt about scope is not argued with: scope is what the owner has not handed over.
+
+**What waits, waits alone.** The orchestrator writes the question as a comment on the ticket, with both answers and reasons and its recommendation first, adds a line to `waiting.md`, and sends the owner a push notification where its session can. The ticket is held and every other ticket goes on. The owner's answer goes to `rulings.md`.
+
+**An implementer in a patch run** reports as in any run. Its owner decisions go to the orchestrator, who puts them as questions; a ticket it finds it cannot build inside the conditions of a patch release it reports `BLOCKED`, with the condition.
 
 ## Long measurements
 
