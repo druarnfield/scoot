@@ -3,7 +3,7 @@ package local_test
 // Windows authentication (issue #506; ADR 0028, amendment of 30 December
 // 2026), as far as a machine that is not Windows can show it: which variables
 // a run and doctor need under it, and that this binary refuses it at connect.
-// The login itself is tested through scoot.exe (cmd/scoot/exe_windows_test.go).
+// The login itself is tested through scoot.exe (cmd/scoot/exe_authentication_windows_test.go).
 // None of these needs a database.
 
 import (
@@ -35,7 +35,7 @@ const needsTheWindowsBinary = "Windows authentication needs the Windows binary, 
 func notOnWindows(t *testing.T) {
 	t.Helper()
 	if runtime.GOOS == "windows" {
-		t.Skip("scoot.exe logs in under Windows authentication: cmd/scoot/exe_windows_test.go")
+		t.Skip("scoot.exe logs in under Windows authentication: cmd/scoot/exe_authentication_windows_test.go")
 	}
 }
 

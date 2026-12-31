@@ -2,6 +2,7 @@ package mssql
 
 import (
 	"context"
+	"errors"
 	"runtime"
 	"testing"
 
@@ -53,11 +54,47 @@ func TestAFailedWindowsLoginNamesTheAccountOfTheProcess(t *testing.T) {
 	}
 }
 
+// Windows may refuse to make the login before the server is sent one: the
+// driver's error is then its own and not the server's, a call of Windows'
+// with a bare code (third_party/go-mssqldb/integratedauth/winsspi). The
+// account is named all the same.
+func TestAWindowsLoginThatFailsBeforeTheServerNamesTheAccount(t *testing.T) {
+	was := processAccount
+	t.Cleanup(func() { processAccount = was })
+	processAccount = func() string { return `CORP\svc_scoot` }
+	account := Config{Host: "sql01", Port: 1433, Authentication: "windows"}
+	password := Config{Host: "sql01", Port: 1433, User: "loader"}
+
+	for what, c := range map[string]struct {
+		cfg  Config
+		err  string
+		at   doing
+		want string
+	}{
+		"Windows makes no login": {account, "InitialBytes InitializeSecurityContext failed 80090311", connecting,
+			`could not connect to the SQL Server at sql01:1433 as the Windows account CORP\svc_scoot: InitialBytes InitializeSecurityContext failed 80090311`},
+		// It was as the account that scoot would have connected.
+		"the connection fails before the login": {account, "server does not support encryption", connecting,
+			`could not connect to the SQL Server at sql01:1433 as the Windows account CORP\svc_scoot: server does not support encryption`},
+		"a password login": {password, "server does not support encryption", connecting,
+			"could not connect to the SQL Server at sql01:1433: server does not support encryption"},
+		"after the login": {account, "sql: expected 1 destination argument", reading, "sql: expected 1 destination argument"},
+	} {
+		err := failed(context.Background(), c.cfg, errors.New(c.err), c.at)
+		if err.Error() != c.want {
+			t.Errorf("%s:\n got %s\nwant %s", what, err, c.want)
+		}
+		if LoginRefused(err) {
+			t.Errorf("%s: the server refused no login, and LoginRefused says it did", what)
+		}
+	}
+}
+
 // Off Windows a connection under Windows authentication is refused before
 // anything is dialled: the address is one nothing could answer.
 func TestOnlyTheWindowsBinaryLogsInUnderWindowsAuthentication(t *testing.T) {
 	if runtime.GOOS == "windows" {
-		t.Skip("scoot.exe logs in so: cmd/scoot/exe_windows_test.go")
+		t.Skip("scoot.exe logs in so: cmd/scoot/exe_authentication_windows_test.go")
 	}
 	// A user and a password beside it change nothing: there is no fallback.
 	cfg := Config{Host: "sql01.invalid", Port: 1433, Database: "analytics", Authentication: "windows", User: "loader", Password: "a-password"}
