@@ -38,6 +38,14 @@ _Avoid_: Destination, sink
 A named set of connection settings for the SQL Server instance a run writes to, such as dev or prod. Every run uses exactly one.
 _Avoid_: Target (a target is a table), profile, connection
 
+**Windows authentication**:
+Logging in to a SQL Server as the Windows account that scoot is running as, with no user or password given. An environment or a SQL Server source asks for it by name; scoot never falls back to it.
+_Avoid_: Integrated authentication (that would take in Kerberos from Linux, which scoot does not do), trusted connection, single sign-on
+
+**Env file**:
+A file of `NAME=value` lines that gives scoot environment variables the shell has not set. It is a developer's own, kept beside the project and out of its repository.
+_Avoid_: Dotenv, "secrets file" (it may hold any variable), "override" (it changes no project file, and the shell's value wins over it)
+
 **Extract**:
 The set of rows one pipeline run reads from its source.
 _Avoid_: Batch, payload

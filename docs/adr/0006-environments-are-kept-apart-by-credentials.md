@@ -10,3 +10,15 @@ Three alternatives were turned down. A write guard in the project (an `allow_wri
 - A developer who has the production variables can write to production with `--environment prod`. Scoot does not notice.
 - A pipeline with a three-part target writes to a database of that name on whichever instance the environment names. Dev and prod are kept apart for it only when they are separate instances.
 - Passwords never appear in logs, `plan` output, error messages or the state schema; scoot scrubs them from errors relayed by the drivers and the servers ("by the extensions" until each extension goes; ADR 0018). Host, port, user, database and service name may be printed.
+
+## Amendment: a developer's env file
+
+*Added 30 December 2026.*
+
+Setting every variable by hand in each shell is tedious on a developer's machine, where the binary is run directly and Docker's `--env-file` is not there to help. So scoot reads an env file: `scoot.env` in the project directory when one is there, or the file `--env-file` names. It holds `NAME=value` lines as Docker's `--env-file` takes them, so one file serves the image and the binary. Project files are unchanged and still refer to variables by name.
+
+Mounted secret files were turned down above because Airflow can give a container its secrets only as variables. That reason is Airflow's and does not reach a developer's machine. Nothing changes where Airflow runs scoot: a variable set in the shell wins over the file, so no file can replace what Airflow sets, and a deployed project has no `scoot.env` because the file is never committed.
+
+Scoot does not look at what the file holds. A developer who puts the production password in it can write to production, as one who exports it in a shell can today. The file changes how a variable gets set, not who is able to set it. A switch that refused the file for some environments was turned down for the reason the write guard was: it is configuration the same developer can change.
+
+The file is never read silently. A command that reads it says so in one INFO line, naming the file and how many variables it took from it. `validate` reads no variables and so does not read it.
