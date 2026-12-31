@@ -12,7 +12,9 @@ import (
 
 // What tidies up after a stop has one limit as a whole (#511): each piece
 // has a time of its own, and none of them lasts past the limit, counted from
-// the cancel.
+// the cancel. A piece's context ends half a second before the limit: a
+// statement in flight then has the half second scoot gives the server to
+// confirm a cancel, and is over by the limit, its connection closed.
 func TestWhatTidiesUpAfterAStopEndsAtTheStopsLimit(t *testing.T) {
 	t.Parallel()
 	const slack = 200 * time.Millisecond
@@ -44,7 +46,24 @@ func TestWhatTidiesUpAfterAStopEndsAtTheStopsLimit(t *testing.T) {
 		}
 	})
 
-	t.Run("a piece that would pass the limit ends at it", func(t *testing.T) {
+	t.Run("a piece that would pass the limit ends half a second before it", func(t *testing.T) {
+		t.Parallel()
+		run, cancel := context.WithCancel(context.Background())
+		run, release := mssql.WithStopLimit(run, 2*time.Second)
+		defer release()
+		cancel()
+		time.Sleep(600 * time.Millisecond)
+		piece, done := mssql.AfterStop(run, 2*time.Second)
+		defer done()
+		if got := left(t, piece); got > 900*time.Millisecond || got < 900*time.Millisecond-slack {
+			t.Errorf("0.6s after the cancel of a run with a limit of 2s the piece has %s, want 0.9s: what is left, less the half second a statement in flight has to end in", got)
+		}
+		if err := mssql.StopGaveUp(run); err != nil {
+			t.Errorf("a stop with 1.4s left gives up what is left: %v", err)
+		}
+	})
+
+	t.Run("a piece that starts in the last half second has no time", func(t *testing.T) {
 		t.Parallel()
 		run, cancel := context.WithCancel(context.Background())
 		run, release := mssql.WithStopLimit(run, time.Second)
@@ -53,8 +72,12 @@ func TestWhatTidiesUpAfterAStopEndsAtTheStopsLimit(t *testing.T) {
 		time.Sleep(600 * time.Millisecond)
 		piece, done := mssql.AfterStop(run, 2*time.Second)
 		defer done()
-		if got := left(t, piece); got > 400*time.Millisecond || got < 400*time.Millisecond-slack {
-			t.Errorf("0.6s after the cancel of a run with a limit of 1s the piece has %s, want the 0.4s that are left", got)
+		if piece.Err() == nil {
+			t.Error("the piece's context is live 0.6s after the cancel of a run with a limit of 1s: a statement of it could end after the limit")
+		}
+		want := "a stopped run has 1 seconds for what it has left to do, and they are used up"
+		if err := mssql.StopGaveUp(run); err == nil || err.Error() != want {
+			t.Errorf("what is left is given up with %v, want %q", err, want)
 		}
 	})
 
@@ -70,7 +93,7 @@ func TestWhatTidiesUpAfterAStopEndsAtTheStopsLimit(t *testing.T) {
 		if piece.Err() == nil {
 			t.Error("the piece's context is live 0.3s after the cancel of a run with a limit of 0.1s")
 		}
-		want := "the run was stopped 0.1 seconds ago, and a stopped run gives up then what it has left to do"
+		want := "a stopped run has 0.1 seconds for what it has left to do, and they are used up"
 		if err := mssql.StopGaveUp(run); err == nil || err.Error() != want {
 			t.Errorf("what is left is given up with %v, want %q", err, want)
 		}
@@ -79,14 +102,14 @@ func TestWhatTidiesUpAfterAStopEndsAtTheStopsLimit(t *testing.T) {
 	t.Run("the limit counts from the cancel, not from the first piece", func(t *testing.T) {
 		t.Parallel()
 		run, cancel := context.WithCancel(context.Background())
-		run, release := mssql.WithStopLimit(run, time.Second)
+		run, release := mssql.WithStopLimit(run, 2*time.Second)
 		defer release()
 		cancel()
 		time.Sleep(600 * time.Millisecond)
 		piece, done := mssql.AfterStop(run, time.Minute)
 		defer done()
-		if got := left(t, piece); got > 400*time.Millisecond {
-			t.Errorf("the first piece, 0.6s after the cancel, has %s of a limit of 1s", got)
+		if got := left(t, piece); got > 900*time.Millisecond {
+			t.Errorf("the first piece, 0.6s after the cancel, has %s of a limit of 2s, want 0.9s at most", got)
 		}
 	})
 
@@ -95,7 +118,7 @@ func TestWhatTidiesUpAfterAStopEndsAtTheStopsLimit(t *testing.T) {
 	t.Run("a piece begun before the stop ends at the limit of a stop that comes meanwhile", func(t *testing.T) {
 		t.Parallel()
 		run, cancel := context.WithCancel(context.Background())
-		run, release := mssql.WithStopLimit(run, 300*time.Millisecond)
+		run, release := mssql.WithStopLimit(run, 800*time.Millisecond)
 		defer release()
 		piece, done := mssql.AfterStop(run, time.Minute)
 		defer done()
@@ -108,10 +131,10 @@ func TestWhatTidiesUpAfterAStopEndsAtTheStopsLimit(t *testing.T) {
 		select {
 		case <-piece.Done():
 			if took := time.Since(stopped); took < 300*time.Millisecond-slack || took > 300*time.Millisecond+slack {
-				t.Errorf("the piece ended %s after the stop, want at its limit of 0.3s", took)
+				t.Errorf("the piece ended %s after the stop, want 0.3s after: half a second before its limit of 0.8s", took)
 			}
 		case <-time.After(5 * time.Second):
-			t.Error("the piece goes on 5s after the stop of a run with a limit of 0.3s")
+			t.Error("the piece goes on 5s after the stop of a run with a limit of 0.8s")
 		}
 	})
 
@@ -205,6 +228,26 @@ func TestTheRollbackOfAStoppedRunOnAServerThatSaysNothingEndsAtTheStopsLimit(t *
 		tx.Rollback()
 		if took := time.Since(start); took > 3*time.Second || took < time.Second {
 			t.Errorf("Rollback returned after %s, want at the stop's limit of 1.5s", took)
+		}
+		rolledBack(t, through, spid)
+	})
+
+	// A pipeline run fails on a server that says nothing, and the run is
+	// stopped while the rollback of its control transaction waits.
+	t.Run("a stop that comes while the rollback waits ends the wait at its limit", func(t *testing.T) {
+		tx, through, cancel, spid := begin(t, 30*time.Second, 1500*time.Millisecond)
+		through.Hold()
+		var stopped time.Time
+		time.AfterFunc(500*time.Millisecond, func() {
+			stopped = time.Now()
+			cancel()
+		})
+		tx.Rollback()
+		if stopped.IsZero() {
+			t.Fatal("Rollback returned before the stop, on a server that says nothing")
+		}
+		if took := time.Since(stopped); took > 3*time.Second || took < time.Second {
+			t.Errorf("Rollback returned %s after the stop, want at the stop's limit of 1.5s", took)
 		}
 		rolledBack(t, through, spid)
 	})

@@ -101,7 +101,7 @@ func (s *Server) Begin(ctx context.Context) (*Tx, error) {
 	// nothing else can ask the connection for it.
 	socket := s.sockets.under(conn)
 	var begun *sql.Tx
-	err = ended(ctx, socket, s.endWait, func() (err error) {
+	err = ended(ctx, socket, s.endWait, cancelGrace, func() (err error) {
 		begun, err = conn.BeginTx(context.WithoutCancel(ctx), nil)
 		return err
 	})
@@ -139,10 +139,10 @@ var errUnanswered = errors.New("the server did not answer, and scoot closed the 
 
 // ended runs do, which begins or ends a transaction on the connection the
 // socket is under and cannot be given a context to stop it by. It waits for
-// it as long as wait, or a little past the cancel of ctx; then it closes the
+// it as long as wait, or for grace past the end of ctx; then it closes the
 // socket, at which do returns: closing the connection would wait as do does.
 // What do asked of the server may then have been done or not.
-func ended(ctx context.Context, socket *socket, wait time.Duration, do func() error) error {
+func ended(ctx context.Context, socket *socket, wait, grace time.Duration, do func() error) error {
 	done := make(chan error, 1)
 	go func() { done <- do() }()
 	limit := time.NewTimer(wait)
@@ -152,12 +152,12 @@ func ended(ctx context.Context, socket *socket, wait time.Duration, do func() er
 		return err
 	case <-limit.C:
 	case <-ctx.Done():
-		grace := time.NewTimer(cancelGrace)
-		defer grace.Stop()
+		moment := time.NewTimer(grace)
+		defer moment.Stop()
 		select {
 		case err := <-done:
 			return err
-		case <-grace.C:
+		case <-moment.C:
 		case <-limit.C:
 		}
 	}
@@ -354,7 +354,7 @@ func (tx *Tx) Commit(ctx context.Context) error {
 	}
 	tx.done = true
 	close(tx.stop)
-	err := ended(ctx, tx.socket, tx.s.endWait, tx.tx.Commit)
+	err := ended(ctx, tx.socket, tx.s.endWait, cancelGrace, tx.tx.Commit)
 	if err != nil {
 		discard(tx.conn)
 	}
@@ -391,17 +391,17 @@ func (tx *Tx) Rollback() {
 // finish rolls back whatever is open and releases the connection. A
 // rollback the server does not answer in time ends with the socket closed,
 // at which the server rolls the transaction back itself. In a stop that time
-// ends at the stop's limit (WithStopLimit): the rollback is the same one,
-// whoever carries it out. The connection of a transaction that failed is
+// ends at the stop's limit (WithStopLimit), with no moment more, whether the
+// stop came before the rollback or while it waited: the rollback is the same
+// one, whoever carries it out. The connection of a transaction that failed is
 // closed, not used again: what state the session is in is not known.
 func (tx *Tx) finish() {
 	tx.done = true
 	close(tx.stop)
-	wait := tx.s.endWait
-	if by, stopped := stopDeadline(tx.begun); stopped {
-		wait = min(wait, max(time.Until(by), 0))
-	}
-	err := ended(context.Background(), tx.socket, wait, tx.tx.Rollback)
+	// The stop may be there already, or come while the rollback waits.
+	limit, release := atStopLimit(tx.begun)
+	defer release()
+	err := ended(limit, tx.socket, tx.s.endWait, 0, tx.tx.Rollback)
 	if err == nil {
 		err = tx.failed
 	}

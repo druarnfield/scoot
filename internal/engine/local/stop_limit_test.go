@@ -98,7 +98,7 @@ func TestARunStoppedOnAServerThatSaysNothingReturnsAtTheStopsLimit(t *testing.T)
 				t.Errorf("%d rows of the stopped run were left running, want 2: the server said nothing; after the cancellation:\n%s", left, strings.Join(run.after, "\n"))
 			}
 			for _, row := range []string{"could not record dst as interrupted in _scoot.pipeline_runs", "could not close the run's record in _scoot.runs"} {
-				want := "state_unwritable: " + row + ": the run was stopped 7 seconds ago, and a stopped run gives up then what it has left to do; the row stays running until the next run marks it interrupted"
+				want := "state_unwritable: " + row + ": a stopped run has 7 seconds for what it has left to do, and they are used up; the row stays running until the next run marks it interrupted"
 				said := false
 				for _, ev := range run.sink.list {
 					said = said || ev.Level == engine.LevelWarn && ev.Message == want
@@ -110,7 +110,7 @@ func TestARunStoppedOnAServerThatSaysNothingReturnsAtTheStopsLimit(t *testing.T)
 
 			// The load table is made in the load, and its drop is given up too.
 			if stage == engine.StageLoad {
-				want := "the load table " + testdb.Database() + "." + f.Table("scoot_load_dst") + " was not dropped, because the run was stopped 7 seconds ago, and a stopped run gives up then what it has left to do; the next run of the pipeline drops it"
+				want := "the load table " + testdb.Database() + "." + f.Table("scoot_load_dst") + " was not dropped, because a stopped run has 7 seconds for what it has left to do, and they are used up; the next run of the pipeline drops it"
 				if said := notDropped(run.sink); len(said) != 1 || said[0] != want {
 					t.Errorf("of its load table the run warned:\n  %s\nwant:\n  %s", strings.Join(said, "\n  "), want)
 				}
