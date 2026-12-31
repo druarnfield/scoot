@@ -36,8 +36,12 @@ type Environment struct {
 	Port Value[int] `yaml:"port" default:"1433"`
 	// Database is the default database: the one a two-part target is in.
 	Database Value[string] `yaml:"database" scoot:"required"`
-	User     Value[string] `yaml:"user" scoot:"required"`
-	Password Value[string] `yaml:"password" scoot:"required,ref"`
+	// Authentication is one of AuthenticationValues and defaults to
+	// password. User and Password are required unless it is the literal
+	// windows, which refuses them (authentication.go).
+	Authentication Value[string] `yaml:"authentication" default:"\"password\""`
+	User           Value[string] `yaml:"user"`
+	Password       Value[string] `yaml:"password" scoot:"ref"`
 	// TrustServerCertificate defaults to false.
 	TrustServerCertificate Value[bool]   `yaml:"trust_server_certificate" default:"false"`
 	HostNameInCertificate  Value[string] `yaml:"host_name_in_certificate"`
@@ -120,8 +124,12 @@ type SQLServerSource struct {
 	// Port defaults to 1433.
 	Port     Value[int]    `yaml:"port" default:"1433"`
 	Database Value[string] `yaml:"database" scoot:"required"`
-	User     Value[string] `yaml:"user" scoot:"required"`
-	Password Value[string] `yaml:"password" scoot:"required,ref"`
+	// Authentication is one of AuthenticationValues and defaults to
+	// password. User and Password are required unless it is the literal
+	// windows, which refuses them (authentication.go).
+	Authentication Value[string] `yaml:"authentication" default:"\"password\""`
+	User           Value[string] `yaml:"user"`
+	Password       Value[string] `yaml:"password" scoot:"ref"`
 	// TrustServerCertificate defaults to false.
 	TrustServerCertificate Value[bool]   `yaml:"trust_server_certificate" default:"false"`
 	HostNameInCertificate  Value[string] `yaml:"host_name_in_certificate"`

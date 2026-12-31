@@ -268,6 +268,9 @@ func TestWhatIsTestedHasTheTutorialAndTheColdRead(t *testing.T) {
 	pageHas(t, whatIsTestedPage, "## The how-to pages", "read cold on 30 December 2026")
 }
 
+// windowsAuthenticationPage is the how-to page that needs a Windows machine.
+const windowsAuthenticationPage = "log-in-to-sql-server-with-windows-authentication.md"
+
 // The release page says of the five pages run on containers alone which are
 // read cold and which two are followed again, and of the SQL Server
 // certificate page which half is a container's (3N).
@@ -283,11 +286,18 @@ func TestTheReleasePageAccountsForThePagesRunOnContainersAlone(t *testing.T) {
 		if listed[m[1]] {
 			continue
 		}
-		containers++
 		if !strings.Contains(section, "](../how-to/"+m[1]+")") {
 			t.Errorf("%s, %q, does not link %s, which was run on containers alone", releasePage, runAgainHeading, m[1])
 		}
+		// The page on Windows authentication (issue #506) was run on
+		// neither: no container and no dev server can log in so. The
+		// release page says who follows it.
+		if m[1] == windowsAuthenticationPage {
+			continue
+		}
+		containers++
 	}
+	pageHas(t, releasePage, runAgainHeading, "**One page is followed on neither**", "](../how-to/"+windowsAuthenticationPage+")", "a Windows machine")
 	if containers != 5 {
 		t.Fatalf("%s: %d how-to pages name no server, and five were run on containers alone", whatIsTestedPage, containers)
 	}

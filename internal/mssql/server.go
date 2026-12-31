@@ -22,8 +22,11 @@ type Config struct {
 	Port int
 	// Database is the database the connection opens in.
 	Database string
-	User     string
-	Password string
+	// Authentication is password or windows. Empty is password. Under
+	// windows User and Password are not used (windowsauth.go).
+	Authentication string
+	User           string
+	Password       string
 	// TrustServerCertificate accepts the server's certificate unverified.
 	TrustServerCertificate bool
 	// HostNameInCertificate is the name the certificate was issued for, when

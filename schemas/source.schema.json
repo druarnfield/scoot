@@ -133,7 +133,58 @@
     },
     {
       "additionalProperties": false,
+      "oneOf": [
+        {
+          "properties": {
+            "authentication": {
+              "const": "windows"
+            },
+            "password": {
+              "not": {}
+            },
+            "user": {
+              "not": {}
+            }
+          },
+          "required": [
+            "authentication"
+          ],
+          "title": "Windows authentication: no user and no password"
+        },
+        {
+          "not": {
+            "properties": {
+              "authentication": {
+                "const": "windows"
+              }
+            },
+            "required": [
+              "authentication"
+            ]
+          },
+          "required": [
+            "user",
+            "password"
+          ],
+          "title": "A user and a password"
+        }
+      ],
       "properties": {
+        "authentication": {
+          "default": "password",
+          "oneOf": [
+            {
+              "enum": [
+                "password",
+                "windows"
+              ],
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/envRef"
+            }
+          ]
+        },
         "certificate": {
           "oneOf": [
             {
@@ -231,9 +282,7 @@
       "required": [
         "type",
         "host",
-        "database",
-        "user",
-        "password"
+        "database"
       ],
       "title": "A SQL Server source",
       "type": "object"

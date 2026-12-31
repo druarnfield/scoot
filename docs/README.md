@@ -22,6 +22,7 @@ New here? [Load your first CSV file](tutorials/load-your-first-csv-file.md) take
 | Run it on a schedule | [Call scoot from Airflow](how-to/call-scoot-from-airflow.md) |
 | Connect to a SQL Server that refuses the certificate | [Connect to a SQL Server whose certificate is refused](how-to/connect-to-a-sql-server-whose-certificate-is-refused.md) |
 | Connect to Oracle with TLS | [Connect to Oracle over TCPS](how-to/connect-to-oracle-over-tcps.md) |
+| Log in to SQL Server with no password, on Windows | [Log in to SQL Server with Windows authentication](how-to/log-in-to-sql-server-with-windows-authentication.md) |
 
 ### Load something
 
@@ -78,6 +79,7 @@ One goal a page, for a reader with real servers. Each opens with what you'll nee
 - [Load a workbook](how-to/load-a-workbook.md): a draft from `scoot suggest`, a check with `scoot preview`, then a run.
 - [Load an encrypted workbook](how-to/load-an-encrypted-workbook.md): the key that gives scoot the password, and how to draft, preview and run with it.
 - [Load only changed rows](how-to/load-only-changed-rows.md): a merge that reads on from a watermark, and an overlap for the rows that arrive late.
+- [Log in to SQL Server with Windows authentication](how-to/log-in-to-sql-server-with-windows-authentication.md): the key that has `scoot.exe` log in as the account it runs as, and what a failed login tells you.
 - [Read an SSAS model in chunks](how-to/read-an-ssas-model-in-chunks.md): how to split a DAX or MDX statement by a column's values, and load only the periods you name.
 - [Read data files from SFTP, FTP or S3](how-to/read-data-files-from-sftp-ftp-or-s3.md): the three sources, and `scoot doctor` to check each.
 - [Recover from a failed or interrupted run](how-to/recover-from-a-failed-run.md): what the run left behind, and how to run it again.

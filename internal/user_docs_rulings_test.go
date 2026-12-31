@@ -116,6 +116,7 @@ func TestTheColdReadsWrapperSetsTheVariablesTheHowToPagesName(t *testing.T) {
 		"AW_MODEL_USER":                 "the SSAS VM's",
 		"AW_MODEL_PASSWORD":             "the SSAS VM's",
 		"AW_MODEL_DATABASE":             "the SSAS VM's",
+		"WAREHOUSE_AUTHENTICATION":      "Windows authentication's (issue #506), which no container can log in under",
 	}
 	wrapper := readDoc(t, coldReadWrapper)
 	name := regexp.MustCompile(`\b(?:WAREHOUSE|AW_[A-Z]+)_[A-Z_]+\b`)

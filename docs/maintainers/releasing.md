@@ -83,6 +83,8 @@ A page that no longer holds is corrected, with the output it shows, and its row 
 
 **The five pages whose row names the dev machine's containers alone** are not in that list. Three are read cold, below. The other two, [Load an encrypted workbook](../how-to/load-an-encrypted-workbook.md) and [Read data files from SFTP, FTP or S3](../how-to/read-data-files-from-sftp-ftp-or-s3.md), are followed again on the dev machine's containers (`make databases`), with the dataset's files: no test and no reader runs them.
 
+**One page is followed on neither**: [Log in to SQL Server with Windows authentication](../how-to/log-in-to-sql-server-with-windows-authentication.md) needs a Windows machine, and an account of it with a login on a SQL Server. No dev server and no container can log in so. The Windows job runs its keys and reads its two `doctor` lines for every change and every release (`cmd/scoot/exe_authentication_windows_test.go`), with a local account. If a Windows machine in a domain turns up, follow the page there before the tag and change [its row](../reference/what-is-tested.md#the-how-to-pages).
+
 **The cold read** is a reader who has never seen the repository following seven pages from the docs alone: [how a cold read is done](the-cold-read.md). Whatever the reader had to guess is corrected on the page, and a new reader reads the corrected page again.
 
 - On containers alone: [the tutorial](../tutorials/load-your-first-csv-file.md), [Load a folder of CSV files, each once](../how-to/load-a-folder-of-csv-files-each-once.md), [Load a workbook](../how-to/load-a-workbook.md) and [Get past a broken or changed data file](../how-to/get-past-a-broken-or-changed-data-file.md).

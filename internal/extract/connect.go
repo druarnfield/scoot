@@ -189,7 +189,7 @@ type cataloguedSource[O any] struct {
 	src     catalogued[O]
 	parse   func(string) (O, error)
 	missing func(error) bool
-	note    func() string
+	note    func(context.Context) (string, error)
 }
 
 // open reads the columns and holds nothing on the source. A query is
@@ -239,11 +239,11 @@ func (s *cataloguedSource[O]) openStartable(ctx context.Context, statement strin
 }
 
 // check has nothing left to ask: connecting asked a trivial query.
-func (s *cataloguedSource[O]) check(context.Context) (string, error) {
+func (s *cataloguedSource[O]) check(ctx context.Context) (string, error) {
 	if s.note == nil {
 		return "", nil
 	}
-	return s.note(), nil
+	return s.note(ctx)
 }
 
 func (s *cataloguedSource[O]) close() { s.src.Close() }

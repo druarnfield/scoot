@@ -137,6 +137,19 @@ func splice(good, fragment string, also ...string) string {
 	return strings.Join(kept, "\n") + "\n" + fragment
 }
 
+// loginKeys are the keys that go from a known-good file with a fragment that
+// says how to log in: `authentication` decides whether a user and a password
+// are required or refused (issue #506), so a fragment that gives it gives
+// the login whole.
+func loginKeys(fragment string) []string {
+	for _, line := range strings.Split(fragment, "\n") {
+		if m := topLevelKey.FindStringSubmatch(line); m != nil && m[1] == "authentication" {
+			return []string{"authentication", "user", "password"}
+		}
+	}
+	return nil
+}
+
 func indented(text string) string {
 	var out []string
 	for _, line := range strings.Split(strings.TrimRight(text, "\n"), "\n") {
@@ -271,13 +284,13 @@ func fragmentTries(t *testing.T, kind, fragment string) [][]string {
 	switch kind {
 	case "an environment":
 		tries = append(tries, validateProblems(t, map[string]string{
-			"scoot_project.yaml": goodProjectHead + indented(splice(goodEnvironment, fragment)),
+			"scoot_project.yaml": goodProjectHead + indented(splice(goodEnvironment, fragment, loginKeys(fragment)...)),
 		}))
 	case "a source file":
 		for _, good := range goodSources {
 			tries = append(tries, validateProblems(t, map[string]string{
 				"scoot_project.yaml": project,
-				"sources/src.yaml":   splice(good.text, fragment),
+				"sources/src.yaml":   splice(good.text, fragment, loginKeys(fragment)...),
 			}))
 		}
 	case "a pipeline file":

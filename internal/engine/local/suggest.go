@@ -201,7 +201,7 @@ func (e *Engine) Suggest(ctx context.Context, req engine.SuggestRequest) (result
 	lookup := e.lookup()
 	c.setRedactor(p, lookup)
 	src := p.Source(pipeline.File.Source)
-	if err := missingVariables(e.opts, append(src.EnvVars(), pipeline.EnvVars()...)); err != nil {
+	if err := missingVariables(e.opts, append(src.NeededEnvVars(lookup), pipeline.EnvVars()...)); err != nil {
 		return engine.SuggestResult{}, err
 	}
 	if problems := src.ResolveProblems(lookup); len(problems) > 0 {

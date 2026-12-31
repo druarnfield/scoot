@@ -56,7 +56,7 @@ func (e *Engine) Preview(ctx context.Context, req engine.PreviewRequest) (result
 		return engine.PreviewResult{}, engine.Errorf(engine.CodeUnknownPipeline, "there is no pipeline %q: the project %s has no file for it", req.Pipeline, p.File.Name)
 	}
 	src := p.Source(pipeline.File.Source)
-	if err := missingVariables(e.opts, append(src.EnvVars(), pipeline.EnvVars()...)); err != nil {
+	if err := missingVariables(e.opts, append(src.NeededEnvVars(lookup), pipeline.EnvVars()...)); err != nil {
 		return engine.PreviewResult{}, err
 	}
 	if problems := src.ResolveProblems(lookup); len(problems) > 0 {
