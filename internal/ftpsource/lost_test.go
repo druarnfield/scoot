@@ -21,7 +21,7 @@ import (
 // huge is the size of a file the server cannot have sent before the relay cuts
 // it. What the buffers between the two hold counts as sent: of 8 MiB they may
 // hold all that is left, and the server then says 226 of a transfer that was
-// cut. A run finds that by the count of the bytes (internal/extract).
+// cut. The size it gave before the fetch finds that (size_test.go).
 const huge = 1 << 30
 
 func TestADataConnectionCutAloneIsALostConnectionAndTheSessionGoesOn(t *testing.T) {

@@ -237,8 +237,8 @@ func (l *listedFiles) fetchOne(ctx context.Context, dir string, f ListedFile) (f
 		case err != nil:
 			err = fmt.Errorf("the data file %w", err)
 		case arrived < f.Size:
-			// Not every server says that a transfer was cut (#456), and the
-			// count cannot tell that from a file that shrank.
+			// An FTP server without SIZE may call a cut transfer whole
+			// (#456), and the count cannot tell that from a file that shrank.
 			err = fmt.Errorf("the data file %s changed while it was fetched or its transfer was cut short: its listing gave it %s and %s arrived; nothing of it is loaded: run again, which cures both",
 				f.Name, numtext.Count(f.Size, "byte"), numtext.Count(arrived, "byte"))
 		case arrived > f.Size:

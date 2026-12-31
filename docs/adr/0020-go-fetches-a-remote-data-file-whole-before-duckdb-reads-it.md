@@ -33,3 +33,13 @@ Reading the bytes as they arrive, with no copy, was turned down too. Parquet and
 - **The fetch runs against an SFTP server, FTP servers and an S3-compatible store in every full run of the tests,** each in a container. It has not been run against S3 itself, nor against an IIS or appliance FTP server.
 - **The folder's lock is tested on Windows too,** a killed process included. It is not tested on a network file system.
 - **On Windows the folder is not kept from other accounts.** Scoot asks for a folder of its own account's, which Linux gives and Windows does not: there it has the permissions of the folder it is in. So where `SCOOT_TEMP_DIR` names a folder other accounts can read, they can read the copies while a run holds them.
+
+## Amendment: the FTP driver asks a file's size before it fetches it
+
+*Added 1 January 2027, decided with the owner (#456).*
+
+An FTP server says that a transfer is complete once the last byte has left it. What is then in the buffers of a proxy or a firewall can still be lost, and the driver had no error to give: the run failed the file as one that changed, which is not tried again, though nothing had changed and a second run cured it.
+
+- **The FTP driver asks `SIZE` before `RETR` and takes fewer bytes than that for a lost connection,** which the run tries again as any other: three attempts, each on a new connection and from the first byte.
+- **The costs are accepted.** It is one more command a file. A file that really shrank is fetched up to three times before it fails as changed, where the text above says that a changed file is not retried.
+- **A server without `SIZE` stays as it was:** the bytes are counted against the listed size alone, and fewer fail the pipeline run with the message that names both causes.
