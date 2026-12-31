@@ -98,6 +98,10 @@ func failed(ctx context.Context, cfg Config, err error, at doing) error {
 		return &Error{Text: fmt.Sprintf("could not connect to %s: the server closed the connection during the handshake", where), Cause: err}
 	case at == connecting && errors.As(err, &dial):
 		return &Error{Text: fmt.Sprintf("could not connect to %s: %v", where, dial.Err), Cause: err}
+	case at == connecting && cfg.WindowsAuthentication():
+		// Windows' own refusal to make the login comes here: the driver gives
+		// it no type, and no server sent it.
+		return &Error{Text: fmt.Sprintf("could not connect to %s as %s: %v", where, account(), err), Cause: err}
 	case at == connecting:
 		return &Error{Text: fmt.Sprintf("could not connect to %s: %v", where, err), Cause: err}
 	case lost(err):

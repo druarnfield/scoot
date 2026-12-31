@@ -13,6 +13,8 @@ import (
 	"testing"
 
 	"github.com/druarnfield/scoot/internal/engine"
+	"github.com/druarnfield/scoot/internal/mssql"
+	"github.com/druarnfield/scoot/internal/sqltext"
 	"github.com/druarnfield/scoot/internal/testdb"
 )
 
@@ -119,9 +121,10 @@ func TestExeRunsAPipelineUnderWindowsAuthentication(t *testing.T) {
 	}
 }
 
-// A login that fails names the account Windows reports for the process: here
-// the server takes the account and refuses it a database that is not there.
-func TestExeNamesTheWindowsAccountWhoseLoginFailed(t *testing.T) {
+// A connection that fails under Windows authentication names the account
+// Windows reports for the process: here the server takes the account and has
+// no such database to open for it. No login is refused.
+func TestExeNamesTheWindowsAccountWhoseDatabaseIsNotThere(t *testing.T) {
 	exe(t)
 	current, err := user.Current()
 	if err != nil {
@@ -149,6 +152,42 @@ func TestExeNamesTheWindowsAccountWhoseLoginFailed(t *testing.T) {
 	want := fmt.Sprintf("the Windows account %s: ", current.Username)
 	if !strings.Contains(message, "environment_unreachable") || !strings.Contains(strings.ToLower(message), strings.ToLower(want)) {
 		t.Errorf("the message does not hold environment_unreachable and %q: %s", want, message)
+	}
+}
+
+// Scoot never falls back to the account when a password is refused. It is
+// tried here because the account has a login: a scoot that fell back would
+// connect. That it does not rests on the driver, which takes a user for
+// Windows' or the server's by the user's text.
+func TestExeRefusedAPasswordDoesNotLogInAsTheWindowsAccount(t *testing.T) {
+	exe(t)
+	current, err := user.Current()
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := testdb.New(t)
+	if mssql.Null(f.Query("SELECT SUSER_ID(" + sqltext.NString(current.Username) + ")")[0][0]) {
+		t.Fatalf("%s has no login on the server to fall back to: scripts/windows-runner/setup.ps1 gives it one", current.Username)
+	}
+	f.Exec("CREATE TABLE " + f.Table("src") + " (id int NOT NULL)")
+	dir := imageProject(t, f, map[string]string{
+		"orders": "source: src\ntable: " + f.Table("src") + "\ntarget: " + f.Table("orders") + "\nstrategy: full\n",
+	}, map[string]string{
+		"scoot_project.yaml": strings.Replace(f.ProjectFile("authentication: password"), "engine: 0.0.0", "engine: "+projectEngine(), 1),
+	})
+
+	message := wantExitTwo(t, runExe(t, dir, with(f.Env(), testdb.EnvMSSQLPassword, "not-the-password"), "run"))
+	t.Logf("the message: %s", message)
+	// The server names the login it refused: the project's user.
+	want := " refused the login: Login failed for user '" + f.Env()[testdb.EnvMSSQLUser] + "'."
+	if !strings.Contains(message, "environment_unreachable") || !strings.Contains(message, want) {
+		t.Errorf("the message does not hold environment_unreachable and %q: %s", want, message)
+	}
+	if strings.Contains(message, "the Windows account") {
+		t.Errorf("the message names a Windows account, and the login was a password's: %s", message)
+	}
+	if !mssql.Null(f.Query("SELECT OBJECT_ID(N'" + f.Table("orders") + "')")[0][0]) {
+		t.Error("the run made the target, though its password was refused")
 	}
 }
 
