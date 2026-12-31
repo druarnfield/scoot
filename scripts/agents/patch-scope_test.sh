@@ -31,7 +31,7 @@ cat >go.mod <<'MOD'
 module scoot
 
 require (
-	github.com/duckdb/duckdb-go/v2 v2.20001.0
+	github.com/duckdb/duckdb-go/v2 v2.1.0
 	golang.org/x/text v0.1.0
 )
 
@@ -61,7 +61,7 @@ branch migration; sed -i 's/^}$/\t{"ALTER TABLE a ADD y int"},\n}/' internal/sta
 out=$(scope migration); [ $? -eq 1 ]; check "a new migration is out of scope" $?
 grep -q "a migration" <<<"$out"; check "and the migration is named" $?
 
-branch duckdb; sed -i 's/v2.20001.0/v2.20002.0/' go.mod; commit
+branch duckdb; sed -i 's/v2.1.0/v2.2.0/' go.mod; commit
 out=$(scope duckdb); [ $? -eq 1 ]; check "a moved DuckDB is out of scope" $?
 grep -q "a pinned module" <<<"$out"; check "and the pin is named" $?
 
