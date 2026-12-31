@@ -26,7 +26,7 @@ Name and content together get each of these right. A file copied over itself doe
 
 Once scoot knows a file has changed, the right thing to do depends on what the target can take back.
 
-Under `append` the rows of the old bytes are in the target, and an append can't take them back. So a changed file stops the pipeline before the target is touched. Under `merge` each row replaces the target's row of its key, so the changed file is read again, whole, and a corrected file corrects its rows. Under `full` every matching file is read on every run anyway.
+Under `append` the rows of the old bytes are in the target, and an append can't take them back. So a changed file stops the pipeline before the target is touched. The exception is a file that held no rows when scoot loaded it: there's nothing to take back, so when it comes again with rows, scoot loads it as new. Under `merge` each row replaces the target's row of its key, so the changed file is read again, whole, and a corrected file corrects its rows. Under `full` every matching file is read on every run anyway.
 
 `group_replace` needed a rule of its own. Say January comes as two files, the second a day after the first. A run that read only the second would replace January with half of itself, and nothing would say so. So group replace reads whole groups: when one file of a group is new or changed, every matching file of that group is read again. Two simpler rules were turned down. Leaving loaded files out, as `append` does, is cheap and loses the first file's rows in silence. Reading every matching file on every run is always right, and fetches years of files each night for one new one. [The decision record](../adr/0022-group-replace-reads-whole-groups-of-data-files.md) has both.
 

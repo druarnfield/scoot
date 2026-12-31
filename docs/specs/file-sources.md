@@ -564,7 +564,7 @@ A text column loads the number as shown from a cell that holds a number, and sco
 | Strategy | The file set | Notes |
 |---|---|---|
 | `full` | Every matching file | Rewrites the list |
-| `append` | Matching files that are not loaded files | A changed file fails the pipeline run before the target is touched (`changed_file`), naming the files; nothing else of the set loads |
+| `append` | Matching files that are not loaded files, and changed files whose record shows 0 rows and `accepted: false`, read as new (#514) | Any other changed file, an accepted one included, fails the pipeline run before the target is touched (`changed_file`), naming the files; nothing else of the set loads |
 | `merge` | Matching files that are not loaded files, and changed files, read again whole | The closing line counts changed files apart |
 | `group_replace` | Whole groups: every matching file that shares its grouping values from the file's name with a file that is not loaded, or with a changed file | With no grouping column from the file's name, every matching file is one group: all are read when one is new or changed, none when nothing has moved |
 
