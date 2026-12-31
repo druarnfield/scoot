@@ -30,8 +30,11 @@ func TestAFailedWindowsLoginNamesTheAccountOfTheProcess(t *testing.T) {
 	}
 
 	err = failed(context.Background(), cfg, untrusted, connecting)
-	if want := `could not connect to the SQL Server at sql01:1433 as the Windows account CORP\svc_scoot: Login failed. The login is from an untrusted domain and cannot be used with Integrated authentication. (SQL Server error 18452, state 1)`; err.Error() != want {
+	if want := `the SQL Server at sql01:1433 refused the login of the Windows account CORP\svc_scoot: Login failed. The login is from an untrusted domain and cannot be used with Integrated authentication. (SQL Server error 18452, state 1)`; err.Error() != want {
 		t.Errorf("an untrusted domain:\n got %s\nwant %s", err, want)
+	}
+	if !LoginRefused(err) {
+		t.Error("a login the server could not check is not LoginRefused")
 	}
 
 	// An account Windows does not give is said to be unknown, not left out.

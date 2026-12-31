@@ -26,8 +26,8 @@ func TestAUserWithABackslashIsSentAsAWindowsAccount(t *testing.T) {
 		}
 		_, err := mssql.Connect(ctx, as(`CORP\svc_scoot`))
 		e := sqlError(t, err)
-		if e.Number != 18452 {
-			t.Errorf("authentication %q: %v; want the server's 18452, its answer to a Windows account", authentication, err)
+		if e.Number != 18452 || !mssql.LoginRefused(err) || !strings.Contains(e.Text, " refused the login: ") {
+			t.Errorf("authentication %q: %v; want the server's 18452, its answer to a Windows account, worded as a refused login", authentication, err)
 		}
 		_, sourceErr := mssql.OpenSession(ctx, nil, as(`CORP\svc_scoot`))
 		if sourceErr == nil || sourceErr.Error() != err.Error() {

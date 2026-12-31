@@ -157,7 +157,7 @@ func TestExeSaysWhyAWindowsAccountWithItsPasswordDidNotLogIn(t *testing.T) {
 	account, password := windowsUser(t, envWindowsUser)
 	stranger, _ := windowsUser(t, envWindowsStranger)
 	for name, c := range map[string]struct{ user, password, says string }{
-		"a wrong password": {account, "not-the-password", "(SQL Server error 18452, "},
+		"a wrong password": {account, "not-the-password", " refused the login: Login failed. The login is from an untrusted domain and cannot be used with Integrated authentication. (SQL Server error 18452, "},
 		"no login":         {stranger, password, "Login failed for user '" + stranger + "'. (SQL Server error 18456, "},
 	} {
 		t.Run(name, func(t *testing.T) {

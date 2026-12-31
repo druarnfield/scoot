@@ -26,8 +26,10 @@ import (
 
 // loginRefused is the numbers with which a server refuses a login. A number
 // is added when a test has shown it (ADR 0018): a locked or expired login
-// (18486, 18487, 18488) is not here until one has.
-var loginRefused = map[int]bool{18456: true}
+// (18486, 18487, 18488) is not here until one has. 18452 is the server's
+// answer to a Windows account it could not check, a wrong password among the
+// causes (issue #519), whatever its text says of domains.
+var loginRefused = map[int]bool{18456: true, 18452: true}
 
 // LoginRefused reports whether the error is the server refusing the login.
 // Every other error of OpenSession is that scoot could not connect.
