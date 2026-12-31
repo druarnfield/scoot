@@ -143,7 +143,7 @@ Set `WAREHOUSE_AUTHENTICATION` to `windows` on the server and to `password` else
 
 ## What scoot doesn't do
 
-- It logs in as the account it runs as, and takes no other account's name and password.
+- It logs in as the account it runs as. Logging in as another Windows account, named with its password, isn't offered.
 - It has no key for the server's SPN.
 - It offers no Kerberos from Linux.
 - An SSAS source is separate: it has a `user` and a `password` of its own ([An SSAS source](../reference/ssas-source.md)).

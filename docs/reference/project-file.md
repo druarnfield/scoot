@@ -64,13 +64,13 @@ authentication: windows
 
 - **Only the Windows binary logs in so.** `validate` accepts the key on every platform. The Linux binary and the image fail when they connect, with `Windows authentication needs the Windows binary, scoot.exe; this binary is for linux`.
 - **Scoot never falls back,** to the account when a password is refused or missing, or to a password when the account is refused.
-- **The account is the one the process runs as:** a person's own, or the one a scheduled task or a service is set to run as. Scoot takes no other account's name and password.
+- **The account is the one the process runs as:** a person's own, or the one a scheduled task or a service is set to run as. Under `windows` there is no key that names another.
 - `validate` refuses `user` or `password` beside the literal `windows` with `it cannot be combined with authentication: windows`, a missing `user` or `password` beside anything else with `missing required key`, and any other value with `is not one of password, windows`.
 - **A reference has no default.** Its variable unset, or set to nothing, stops every command that connects with `missing_env_var`, which names it. One that holds anything but `password` or `windows`, in lower case, stops it with `invalid_project`.
 - **No variable keeps two environments apart under `windows`.** What guards the environment is what that account may do on the server, which is managed there.
 - `doctor` names the account, as the server gives it after the login: `connected to sql01.example.internal:1433 with Windows authentication as CORP\svc_scoot, database analytics` for the environment, and `connected and answered a query; Windows authentication as CORP\svc_scoot` for a source. Under a reference that holds `windows` it does not check the variables of `user` and `password`.
 - A login that fails names the account Windows reports for the process: `refused the login of the Windows account CORP\svc_scoot`.
-- A key for the server's SPN, an account named with its password, and Kerberos from Linux are not offered. An SSAS source logs in its own way: [An SSAS source](ssas-source.md).
+- A key for the server's SPN, a Windows account named with its password, and Kerberos from Linux are not offered, and none is tested. An SSAS source logs in its own way: [An SSAS source](ssas-source.md).
 
 [Log in to SQL Server with Windows authentication](../how-to/log-in-to-sql-server-with-windows-authentication.md) sets it up. [What is tested](what-is-tested.md#windows-authentication) says what was tested.
 
