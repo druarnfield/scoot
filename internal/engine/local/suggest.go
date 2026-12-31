@@ -201,7 +201,7 @@ func (e *Engine) Suggest(ctx context.Context, req engine.SuggestRequest) (result
 	lookup := e.lookup()
 	c.setRedactor(p, lookup)
 	src := p.Source(pipeline.File.Source)
-	if missing := project.MissingEnvVars(lookup, append(src.EnvVars(), pipeline.EnvVars()...)); len(missing) > 0 {
+	if missing := project.MissingEnvVars(lookup, append(src.NeededEnvVars(lookup), pipeline.EnvVars()...)); len(missing) > 0 {
 		noun := "the environment variable"
 		if len(missing) > 1 {
 			noun = "the environment variables"

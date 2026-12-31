@@ -674,7 +674,7 @@ func (e *Engine) prepareWith(c *call, projectDir, environment string, selection 
 
 	// The sources the selected pipelines use, each once, when they are read.
 	var used []*project.Source
-	needed := env.EnvVars()
+	needed := env.NeededEnvVars(lookup)
 	for _, pipeline := range pipelines {
 		if src := p.Source(pipeline.File.Source); sources && src != nil && !slices.Contains(used, src) {
 			used = append(used, src)
@@ -686,7 +686,7 @@ func (e *Engine) prepareWith(c *call, projectDir, environment string, selection 
 		}
 	}
 	for _, src := range used {
-		needed = append(needed, src.EnvVars()...)
+		needed = append(needed, src.NeededEnvVars(lookup)...)
 	}
 	if missing := project.MissingEnvVars(lookup, needed); len(missing) > 0 {
 		noun := "the environment variable"
@@ -728,7 +728,8 @@ func (e *Engine) connect(ctx context.Context, prep *prepared) (*duck.DB, *mssql.
 
 func instanceConfig(s project.ResolvedEnvironment) mssql.Config {
 	return mssql.Config{
-		Host: s.Host, Port: s.Port, Database: s.Database, User: s.User, Password: s.Password,
+		Host: s.Host, Port: s.Port, Database: s.Database,
+		Authentication: s.Authentication, User: s.User, Password: s.Password,
 		TrustServerCertificate: s.TrustServerCertificate, HostNameInCertificate: s.HostNameInCertificate,
 		Encrypt: s.Encrypt, Certificate: s.Certificate, ServerCertificate: s.ServerCertificate, TLSMin: s.TLSMin,
 	}
