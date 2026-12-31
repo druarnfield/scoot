@@ -10,6 +10,8 @@ For the operator: what `scoot doctor` checks, what it does for each source kind,
 
 Every driver is compiled into scoot, so `doctor` always tries the environment and every source whose variables are set.
 
+Under [Windows authentication](project-file.md#how-scoot-logs-in), `environment_connects` and `source_connects` say `Windows authentication as` and the account, which is the server's own name for the login it took. A failed login names the account Windows reports for the process.
+
 For an SSAS source, `doctor` looks the instance up when the source names one, logs in and runs one fixed statement, `EVALUATE ROW("ok", 1)`. It never sends a pipeline's own statement. Its message says which step failed: the SQL Server Browser, the instance, the login or the database. A run that fails at the same step says the same.
 
 For a `local` file source, `doctor` checks that the root exists, is a folder and can be listed, and opens no data file. For an `sftp` source it connects, logs in and lists the root, and fetches nothing ([File sources](operating-file-sources.md)). For an `ftp` source it does the same, and says whether the server offers `MLSD`. For an `s3` source it lists the root with the source's keys, and fetches nothing.

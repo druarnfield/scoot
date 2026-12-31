@@ -6,6 +6,7 @@ Scoot reaches the environment's SQL Server through the Go driver a [SQL Server s
 
 What scoot sets, none of it a setting of yours but the encryption:
 
+- The login is the environment's `user` and `password`. Under `authentication: windows` it is the Windows account scoot is running as, on every connection, and scoot gives the driver no user and no password: [How scoot logs in](project-file.md#how-scoot-logs-in). Windows chooses between Kerberos and NTLM, and scoot names the server to it as `MSSQLSvc/<host>:<port>`.
 - The whole session is encrypted and the certificate is checked, unless [the encryption keys](sqlserver-encryption.md) say otherwise.
 - Packets are 16 K.
 - No connection timeout is set.
@@ -26,6 +27,7 @@ What to expect:
 - **A load that fails or is cancelled** leaves the target untouched and at most a load table, which scoot tries to drop.
 - The first failure stops the other load connections.
 - **Errors.** As for a SQL Server source: the server's message, then `(SQL Server error N, state S)`, with procedure and line when there are any.
+- **A login that fails under Windows authentication** names the account Windows reports for the process, before the server's message: `the SQL Server at <host>:<port> refused the login of the Windows account <account>` for error 18456, and `could not connect to the SQL Server at <host>:<port> as the Windows account <account>` for any other error of the login. A binary that is not the Windows one fails before it dials, with `Windows authentication needs the Windows binary, scoot.exe`.
 - `sql_error_number` is the first error of the reply of severity 11 or higher.
 - `lock_timeout` is SQL Server's error 1222 anywhere in the reply.
 - **A refused TLS version can end someone else's session, on SQL Server 2019 on Linux.** When any client, scoot or not, asks for a TLS version the server does not have, the server refuses it, and may then end a healthy encrypted session at some later moment. A load it hits fails with `the connection to the SQL Server at … was lost`, the target is untouched, and the next run loads it. The server's error log then has error 4014 with `input error: -2146893052`. If you see it, look for a client, or a security scanner, that offers only TLS versions the server lacks. Seen with CU32 on Linux; not tried on Windows or on another version.

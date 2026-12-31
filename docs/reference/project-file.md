@@ -7,6 +7,7 @@ For the person who writes a project's files: every key of the project file, `sco
 | `name` | [The project's name](#the-projects-name) |
 | `engine`, `default_environment`, `environments` | [The file](#the-file) |
 | `host`, `port`, `database`, `user`, `password`, `create_schemas`, `lock_wait_seconds`, `load_connections` | [The file](#the-file) |
+| `authentication` | [How scoot logs in](#how-scoot-logs-in) |
 | `encrypt`, `trust_server_certificate`, `host_name_in_certificate`, `certificate`, `server_certificate`, `tls_min` | [Encrypting a SQL Server connection](sqlserver-encryption.md) |
 | `retention_days` | [How long runs are kept](#how-long-runs-are-kept) |
 
@@ -24,6 +25,7 @@ environments:
     host: {env: SCOOT_DEV_HOST}
     port: 1433                        # optional, default 1433
     database: analytics_dev           # the default database
+    authentication: password          # optional, default password
     user: {env: SCOOT_DEV_USER}
     password: {env: SCOOT_DEV_PASSWORD}
     trust_server_certificate: false   # optional, default false
@@ -38,10 +40,39 @@ environments:
 - Any connection value may be `{env: NAME}`, and a `password` must be: a literal password is refused.
 - A variable that is set but empty counts as unset.
 - There are no secret files and no `${VAR}` interpolation.
-- Logins are SQL logins.
+- The login is a SQL login, given by `user` and `password`, unless `authentication` says `windows`: [How scoot logs in](#how-scoot-logs-in).
 - SQL Server connections are encrypted by default: [Encrypting a SQL Server connection](sqlserver-encryption.md) has the keys, the same on an environment and on a SQL Server source.
 - On an `engine` mismatch every command except `validate` and `doctor` refuses to run.
 - `retention_days` is the environment's retention period: [How long runs are kept](#how-long-runs-are-kept).
+
+## How scoot logs in
+
+`authentication` says how scoot logs in to the environment's SQL Server. A SQL Server source has the same key, with the same rules.
+
+| Value | The login | `user` and `password` |
+|---|---|---|
+| `password`, the default | A SQL login | Required |
+| `windows` | The Windows account scoot is running as: **Windows authentication** | Refused |
+| `{env: NAME}` | Whichever of the two the variable holds | Required in the file; their variables are read only when the variable holds `password` |
+
+```yaml
+# part of an environment
+host: sql01.example.internal
+database: analytics
+authentication: windows
+```
+
+- **Only the Windows binary logs in so.** `validate` accepts the key on every platform. The Linux binary and the image fail when they connect, with `Windows authentication needs the Windows binary, scoot.exe; this binary is for linux`.
+- **Scoot never falls back,** to the account when a password is refused or missing, or to a password when the account is refused.
+- **The account is the one the process runs as:** a person's own, or the one a scheduled task or a service is set to run as. Scoot takes no other account's name and password.
+- `validate` refuses `user` or `password` beside the literal `windows` with `it cannot be combined with authentication: windows`, a missing `user` or `password` beside anything else with `missing required key`, and any other value with `is not one of password, windows`.
+- **A reference has no default.** Its variable unset, or set to nothing, stops every command that connects with `missing_env_var`, which names it. One that holds anything but `password` or `windows`, in lower case, stops it with `invalid_project`.
+- **No variable keeps two environments apart under `windows`.** What guards the environment is what that account may do on the server, which is managed there.
+- `doctor` names the account, as the server gives it after the login: `connected to sql01.example.internal:1433 with Windows authentication as CORP\svc_scoot, database analytics` for the environment, and `connected and answered a query; Windows authentication as CORP\svc_scoot` for a source. Under a reference that holds `windows` it does not check the variables of `user` and `password`.
+- A login that fails names the account Windows reports for the process: `refused the login of the Windows account CORP\svc_scoot`.
+- A key for the server's SPN, an account named with its password, and Kerberos from Linux are not offered. An SSAS source logs in its own way: [An SSAS source](ssas-source.md).
+
+[Log in to SQL Server with Windows authentication](../how-to/log-in-to-sql-server-with-windows-authentication.md) sets it up. [What is tested](what-is-tested.md#windows-authentication) says what was tested.
 
 ## The project's name
 
