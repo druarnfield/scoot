@@ -10,6 +10,10 @@ Scoot loads data from source systems into tables on a SQL Server target. This gl
 The directory of files that declares a set of sources and pipelines loading one SQL Server instance.
 _Avoid_: Repo, workspace
 
+**Starter project**:
+The project `scoot init` writes: a project file with one environment, and no source or pipeline. It is valid as written.
+_Avoid_: Scaffold (a starter project is finished, only empty), template (nothing is filled in from the author's answers), skeleton, "example" for it (the tutorial's project is an example: it loads data)
+
 **Source**:
 A named connection to a system that pipelines read from or, for a file source, a named place where files live. The table or view a pipeline reads in it is a source object; an SSAS source and a file source have none.
 _Avoid_: Connection, source system; "source" for the table or the files read
