@@ -39,3 +39,23 @@ func FirstRecordWidth(file DataFile, written CSVKeys) (int, error) {
 	first, err := head.first()
 	return len(first), err
 }
+
+// PassOverSheet passes over the first sheet of a read's one workbook with a
+// context, as Into does once it has the workbook open: a test can so give it
+// one that is cancelled already, which Into itself sees before it opens the
+// workbook.
+func PassOverSheet(ctx context.Context, r Read) error {
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	book, f, err := openBook(r.Files[0], r.Excel.Password)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	places, err := sheetsOf(book, r.Excel)
+	if err != nil {
+		return err
+	}
+	_, err = (&excelReader{ctx: ctx, cancel: cancel, read: r}).sheet(nil, r.Files[0], book, places[0])
+	return err
+}

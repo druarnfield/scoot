@@ -209,13 +209,16 @@ func (r *excelReader) sheet(to *tablefunc.Batches, file DataFile, book *workbook
 	if table.depth > 1 {
 		// The merged cells stand after the rows, and the header is read
 		// by them: one more pass, which the pass over the rows checks.
-		ahead, err := book.Layout(place.sheet)
+		ahead, err := book.Layout(r.ctx, place.sheet)
 		if err != nil {
+			if r.ctx.Err() != nil {
+				return nil, context.Cause(r.ctx)
+			}
 			return nil, fmt.Errorf("the data file %s could not be read: %w", file.Name, err)
 		}
 		table.merges(ahead.Merged)
 	}
-	if layout, err = book.Rows(place.sheet, table.row); err != nil {
+	if layout, err = book.Rows(r.ctx, place.sheet, table.row); err != nil {
 		if r.ctx.Err() != nil {
 			return nil, context.Cause(r.ctx)
 		}
@@ -450,8 +453,6 @@ func (t *sheetTable) row(row *workbook.Row) error {
 		return nil // a row with nothing in the cells looked in is a row the sheet does not hold
 	case !t.header.found:
 		return t.above(row.N, cells)
-	case row.N&1023 == 0 && t.r.ctx.Err() != nil:
-		return context.Cause(t.r.ctx)
 	case t.totalsRow(row.N, cells):
 		return nil
 	}
