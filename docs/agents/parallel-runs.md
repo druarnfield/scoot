@@ -9,6 +9,7 @@ Read this before launching, or working as, one of several agents that each build
 
 ## How many at once, and what each owns
 
+- **Land a batch behind one run.** `land.sh <n> <m>` takes several tickets whose files do not meet. `git merge-tree --write-tree` between the reported branches says beforehand whether they do; a run is split only when it fails.
 - **Three or four implementers at a time.** More than that and the merges cost more than the waiting saved: the orchestrator reads every report, and each landing is a full run.
 - **Each ticket of a batch owns its files.** In the run of spec #321 four of the first eight tickets met in the same four files, two guides, one Go file and one image test, and each merge took a merger agent on the strongest model. Before a batch starts, the orchestrator tells each implementer, in `launch.sh`'s `extra`, which section of a shared guide is its own and that its tests go in a file of their own.
 - **A list every ticket adds a case to is a seam.** A list of source kinds or strategies, `validate`, a generated schema, a contract test, `compose.yaml`: add your case beside the others and change no case that is not yours, so that two tickets merge by keeping both. In the run of spec #394 two source kinds built side by side met in 24 files. The `spec-tickets` skill makes the slots beforehand where it can.
@@ -22,7 +23,7 @@ Read this before launching, or working as, one of several agents that each build
 - Full suites side by side on one machine against shared databases produced false failures and hid a real one.
 - The run tests the committed head, so commit first. Image tests belong to that run and are not run locally.
 - A full run reports against a clean machine with its own databases: treat every failure it reports as real. When the database could be the cause, read its logs, which a failed run keeps (`docs/maintainers/testing.md`). For a deadlock (error 1205) they hold SQL Server's own report of both sides: read it before the ledger line is written.
-- **Read the integration branch's own runs too.** Every landing runs there again, and in the run of spec #286 three of those failed while the ticket branches passed, and nobody saw it for a day. `land.sh` stops at a failed run that is not in the flake ledger. Once the failed run of a merged state is in the ledger, `land.sh` runs its failed jobs again by itself. Before the pull request, `scripts/agents/integration.sh --wait` must pass.
+- **A landing is run once, on the integration branch.** `land.sh` pushes the merged state there and waits for that run; it is not run on a ticket branch first. Until the release of 0.3.1 it was run on both, and with a draft pull request open on a third: sixteen tickets made some fifty full runs, each tree tested three times. In the run of spec #286 three runs of the integration branch failed while the ticket branches passed, and nobody saw it for a day, so `land.sh` stops at a failed run that is not in the flake ledger. Once the failed run of a merged state is in the ledger, `land.sh` runs its failed jobs again by itself. Before the pull request, `scripts/agents/integration.sh --wait` must pass.
 
 ## The flake ledger
 
