@@ -998,19 +998,28 @@ func TestASweepDropsNoRowAtTheStartThatAnOverrideRoundsBelowIt(t *testing.T) {
 func TestASweepDoesNotReadAHeapOnceForEachRowItFinds(t *testing.T) {
 	t.Parallel()
 	f := testdb.New(t)
-	src, dst := f.Table("src"), f.Table("dst")
-	changedRows(f, "(20000, N'a', '2026-02-01T00:00:00')")
-	f.Exec("INSERT INTO " + src + " SELECT TOP (19999) n, N'a', DATEADD(minute, n, '2026-01-01') FROM (SELECT ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS n FROM sys.all_objects a CROSS JOIN sys.all_objects b) AS v")
-	dir := projectOf(t, f, map[string]string{"dst": watermarkPipeline(f, "src", "dst", "changed_at")})
+	// The server tells what a statement read in its plan cache only while it
+	// keeps the plan there, which it need not (#452). So the target is in a
+	// database of the test's own that keeps what every statement read.
+	d := testdb.NewDatabase(t)
+	keepPlans(t, d)
+	execute(t, d, "CREATE TABLE dbo.src (id int NOT NULL, note nvarchar(5) NOT NULL, changed_at datetime2(3) NULL)")
+	execute(t, d, "INSERT INTO dbo.src VALUES (20000, N'a', '2026-02-01T00:00:00')")
+	execute(t, d, "INSERT INTO dbo.src SELECT TOP (19999) n, N'a', DATEADD(minute, n, '2026-01-01') FROM (SELECT ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS n FROM sys.all_objects a CROSS JOIN sys.all_objects b) AS v")
+	dir := writeProject(t, map[string]string{
+		"scoot_project.yaml": strings.Replace(f.ProjectFile(), "database: "+testdb.Database()+"\n", "database: "+d.Database()+"\n", 1),
+		"sources/src.yaml":   d.SourceFile(),
+		"pipelines/dst.yaml": "source: src\ntable: dbo.src\ntarget: dbo.dst\nstrategy: merge\nkey: [id]\nwatermark: changed_at\n",
+	})
 	first, _, err := runIn(t, f, dir)
 	succeeded(t, first, err)
 
 	// 400 rows that are different, 30 that are missing, one the target holds
 	// twice, once as the source has it, and 300 the source does not have.
-	f.Exec("UPDATE " + dst + " SET changed_at = DATEADD(second, -1, changed_at) WHERE id BETWEEN 5001 AND 5400; " +
-		"DELETE " + dst + " WHERE id BETWEEN 6001 AND 6030; " +
-		"INSERT INTO " + dst + " SELECT id, N'b', DATEADD(second, -1, changed_at) FROM " + src + " WHERE id = 7000; " +
-		"INSERT INTO " + dst + " SELECT id + 30000, N'c', changed_at FROM " + src + " WHERE id BETWEEN 8001 AND 8300")
+	execute(t, d, "UPDATE dbo.dst SET changed_at = DATEADD(second, -1, changed_at) WHERE id BETWEEN 5001 AND 5400; "+
+		"DELETE dbo.dst WHERE id BETWEEN 6001 AND 6030; "+
+		"INSERT INTO dbo.dst SELECT id, N'b', DATEADD(second, -1, changed_at) FROM dbo.src WHERE id = 7000; "+
+		"INSERT INTO dbo.dst SELECT id + 30000, N'c', changed_at FROM dbo.src WHERE id BETWEEN 8001 AND 8300")
 	result, _, err := sweep(t, f, dir)
 	p := succeeded(t, result, err)
 	if got := found(p); got != "20000 compared, 30 missing, 400 different, 2 ranges" {
@@ -1020,20 +1029,38 @@ func TestASweepDoesNotReadAHeapOnceForEachRowItFinds(t *testing.T) {
 		t.Errorf("the sweep counted %d rows the source no longer has, want 300", got)
 	}
 
+	// What the server tells below does not rest on a plan it still has.
+	execute(t, d, "ALTER DATABASE SCOPED CONFIGURATION CLEAR PROCEDURE_CACHE")
+	pages := mssql.Int(value(t, d, "SELECT SUM(used_page_count) FROM sys.dm_db_partition_stats WHERE object_id = OBJECT_ID(N'dbo.dst')"))
 	for what, text := range map[string]string{
 		"the comparison": "WITH k AS (SELECT k.%",
 		"the count of the rows the source no longer has": "SELECT COUNT[_]BIG(*) FROM % AS t WHERE NOT EXISTS (SELECT 1 FROM %$keys] AS k WHERE %",
 	} {
-		cost := f.Query("SELECT s.last_logical_reads, (SELECT SUM(used_page_count) FROM sys.dm_db_partition_stats WHERE object_id = OBJECT_ID(N'" + dst + "')) " +
-			"FROM sys.dm_exec_query_stats AS s CROSS APPLY sys.dm_exec_sql_text(s.sql_handle) AS x " +
-			"WHERE x.text LIKE N'" + text + "' AND x.text LIKE N'%" + f.Schema + "%' AND x.text NOT LIKE N'%dm_exec_query_stats%'")
-		if len(cost) != 1 {
-			t.Fatalf("the server tells of %d statements that are %s, want 1", len(cost), what)
-		}
-		if read, pages := mssql.Int(cost[0][0]), mssql.Int(cost[0][1]); read > 20*pages {
+		if read := pagesRead(t, d, text); read > 20*pages {
 			t.Errorf("%s read %d pages of a target of %d: it read the target once for each row it found", what, read, pages)
 		} else {
 			t.Logf("%s read %d pages of a target of %d", what, read, pages)
+		}
+	}
+}
+
+// pagesRead is the pages read by the one statement LIKE the pattern that a
+// database has kept (keepPlans). The server writes there in the background, so
+// a statement that has ended may not be in it yet.
+func pagesRead(t *testing.T, d *testdb.OwnDatabase, pattern string) int64 {
+	t.Helper()
+	for deadline := time.Now().Add(time.Minute); ; time.Sleep(200 * time.Millisecond) {
+		rows, err := d.Query(t.Context(), "SELECT s.last_logical_io_reads FROM sys.query_store_query_text AS x JOIN sys.query_store_query AS q ON q.query_text_id = x.query_text_id "+
+			"JOIN sys.query_store_plan AS p ON p.query_id = q.query_id JOIN sys.query_store_runtime_stats AS s ON s.plan_id = p.plan_id "+
+			"WHERE x.query_sql_text LIKE "+sqltext.NString(pattern))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(rows) == 1 {
+			return mssql.Int(rows[0][0])
+		}
+		if len(rows) > 1 || time.Now().After(deadline) {
+			t.Fatalf("the server tells of %d statements LIKE %s, want 1", len(rows), pattern)
 		}
 	}
 }
