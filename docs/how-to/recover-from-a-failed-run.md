@@ -12,7 +12,7 @@ Scoot never runs a failed pipeline run again by itself. Within a pipeline run it
 
 The examples are a project of four pipelines that load tables of Adventure Works: `customers` and `order_lines` from a SQL Server source, `orders` and `products` from an Oracle source.
 
-Not run for this page: Windows, a lock that is held, `outcome_unknown` and a leftover load table. [What is tested](../reference/what-is-tested.md#the-how-to-pages) has its row.
+Not run for this page: Windows and `outcome_unknown`. [What is tested](../reference/what-is-tested.md#the-how-to-pages) has its row.
 
 ## See what happened
 
@@ -99,8 +99,10 @@ Run it again as you would a failed run. Under the same run key `customers` is sk
 
 - At the start of every `scoot run`, scoot marks as `interrupted` every run of the same project and environment that is still `running` with its lock free. A row that another session holds at that moment is left for a later run.
 - Nothing is judged by elapsed time, and you never clear anything by hand.
-- SIGTERM and SIGINT stop scoot within about 5 seconds: it rolls back, records `interrupted`, starts nothing else, and exits 143 or 130.
-- It has 1.5 seconds of that to record `interrupted`. When the server doesn't answer in that time, scoot warns with `state_unwritable` for each row it couldn't record, and exits. You have nothing to mend: the rows stay `running` in the state schema until a later run of the project and environment marks them, and `scoot status` shows them as `interrupted` meanwhile.
+- SIGTERM and SIGINT stop scoot within about 5 seconds when the target's server answers: it rolls back, records `interrupted`, starts nothing else, and exits 143 or 130.
+- It has 1.5 seconds of that to record `interrupted`. When the server doesn't answer in that time, scoot warns with `state_unwritable` for each row it couldn't record, and exits. You have nothing to mend: the rows stay `running` in the state schema until a later run of the project and environment marks them.
+- `scoot status` shows those rows as `interrupted` meanwhile, once SQL Server has dropped the stopped run's connection. Until then it shows them as `running`.
+- When the server answers nothing at all, the stop takes longer, because scoot waits up to 10 seconds for the rollback first: 11 to 14 seconds were seen.
 - A run started straight after a stop can fail with `target_lock_held`, because SQL Server may still be rolling the stopped run back. Run it again: it succeeds once that is done.
 - If it has not stopped 15 seconds after the signal it logs a warning and exits with the signal's code anyway; a second signal ends it at once. A run ended that way may be left `running` in the state schema, and a later run records it as `interrupted`.
 - On Windows Ctrl+C stops a run in the same way, and it exits 130.

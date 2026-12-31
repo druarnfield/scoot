@@ -4,8 +4,6 @@ For the operator who puts scoot on a server: how to install the image or the bin
 
 Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
 
-This page installs scoot 0.3.0, which isn't released yet. Until it is, there is no image of that tag to pull and no archive to download.
-
 You'll need:
 
 - the version that your project's `engine` key names, which is 0.3.0 on this page;

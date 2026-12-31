@@ -179,7 +179,7 @@ var migrations = [][]string{
 	sweep_ranges int NULL,
 	sweep_ms bigint NULL`,
 	},
-	// 5: file sources (issue 394). Open: the tickets of that spec add to it.
+	// 5: file sources (issue 394).
 	{
 		// What a pipeline run of a pipeline that reads data files records
 		// besides: its file pattern as declared, how many names its source

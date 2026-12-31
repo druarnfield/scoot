@@ -2,8 +2,6 @@
 
 For someone who has never used scoot: in this tutorial you load a CSV file of 500 sales orders into a table on a SQL Server, and see that a second run doesn't load it twice. It takes about 20 minutes.
 
-This tutorial needs scoot 0.3.0, which isn't released yet. Until it is, step 4 has no image to download.
-
 Along the way you write a small **project**: three YAML files that say where the data is, what to read and where it goes. The words in bold are scoot's own, and the [glossary](../../GLOSSARY.md) defines them.
 
 ## Before you start
