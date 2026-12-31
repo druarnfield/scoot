@@ -137,7 +137,7 @@ If you have a project already, go on to [the next section](#check-that-the-serve
 
 2. In `scoot_project.yaml`, set `host` and `database` to your own server and the database to load into.
 
-3. Put the login in `scoot.env`, after each `=` and with no quotes.
+3. Put the login in `scoot.env`, after each `=` and with no quotes. If you use the image, rename the file to `dev.env` and fill it in there: you then give it to Docker, and it can be readable by you alone. [Keep your variables in one file on your own machine](#keep-your-variables-in-one-file-on-your-own-machine) has the commands.
 
 On Windows, `scoot init --windows-auth` leaves the login out, and scoot logs in as your Windows account. [`scoot init`](../reference/scoot-init.md) has every flag, and what it does with files that are there already.
 
@@ -164,10 +164,10 @@ environments:
    docker run --rm --env-file /etc/scoot/prod.env -v /srv/adventure_works:/project:ro ghcr.io/druarnfield/scoot:0.3.0 doctor
    ```
 
-   With the binary, set the variables in the shell, or name the same file with `--env-file`. Run it in the project's directory, or name the directory.
+   With the binary, set the variables in the shell. Run it in the project's directory, or name the directory.
 
    ```sh
-   scoot doctor --env-file /etc/scoot/prod.env --project-dir /srv/adventure_works
+   scoot doctor --project-dir /srv/adventure_works
    ```
 
 2. Read the last line: the number of checks is your project's own, and none should have failed. `doctor` checks the versions, every variable the project refers to, the environment's connection and every source, and writes nothing to a database: [the checks](../reference/doctor-checks.md) has each of them.
@@ -214,6 +214,8 @@ On the machine where you write pipelines, you can put your variables in one file
    scoot doctor --env-file dev.env
    ```
 
+   The image also reads a `scoot.env` in the project, for what `dev.env` lacks, and the binary given `--env-file` doesn't. So keep your variables in one of the two: with both there, a variable you left out of `dev.env` can work in the image and be missing for the binary.
+
    The binary says which file it read and how many variables it took from it. A variable that your shell sets wins over the file, and isn't counted.
 
    ```text
@@ -232,7 +234,7 @@ The other pages write `scoot run`, as the binary takes it, where the image takes
 scoot() { docker run --rm --env-file /etc/scoot/prod.env -v /srv/adventure_works:/project:ro ghcr.io/druarnfield/scoot:0.3.0 "$@"; }
 ```
 
-A run writes nothing into the project, so `:ro` stays for every command.
+A run writes nothing into the project, so `:ro` stays for every command but `init`, which writes the project and has [a line of its own](#start-a-project).
 
 The image sees only what you mount. A folder that a [`local` source](../reference/local-source.md) reads needs a `-v` of its own, and the source's `root` is the path inside the container: a variable that `root` refers to goes in the env file with the others. Mount it at the path it has on the server, and one path serves both:
 

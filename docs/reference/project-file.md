@@ -40,7 +40,7 @@ environments:
 - Any connection value may be `{env: NAME}`, and a `password` must be: a literal password is refused.
 - A variable that is set but empty counts as unset.
 - A project file names no secret file and has no `${VAR}` interpolation; an [env file](variables.md#the-env-file) can set the variables it refers to.
-- The login is a SQL login, given by `user` and `password`, unless `authentication` says `windows`: [How scoot logs in](#how-scoot-logs-in).
+- The login is a SQL login, given by `user` and `password`, unless `authentication` says `windows`: [How scoot logs in](#how-scoot-logs-in). A `user` that names a Windows account is not tested ([issue #519](https://github.com/druarnfield/scoot/issues/519)).
 - SQL Server connections are encrypted by default: [Encrypting a SQL Server connection](sqlserver-encryption.md) has the keys, the same on an environment and on a SQL Server source.
 - On an `engine` mismatch every command except `validate` and `doctor` refuses to run.
 - `retention_days` is the environment's retention period: [How long runs are kept](#how-long-runs-are-kept).
@@ -51,7 +51,7 @@ environments:
 
 | Value | The login | `user` and `password` |
 |---|---|---|
-| `password`, the default | A SQL login | Required |
+| `password`, the default | A SQL login; a Windows account given as `user` is not tested | Required |
 | `windows` | The Windows account scoot is running as: **Windows authentication** | Refused |
 | `{env: NAME}` | Whichever of the two the variable holds | Required in the file; their variables are read only when the variable holds `password` |
 
@@ -66,11 +66,11 @@ authentication: windows
 - **Scoot never falls back,** to the account when a password is refused or missing, or to a password when the account is refused.
 - **The account is the one the process runs as:** a person's own, or the one a scheduled task or a service is set to run as. Under `windows` there is no key that names another.
 - `validate` refuses `user` or `password` beside the literal `windows` with `it cannot be combined with authentication: windows`, a missing `user` or `password` beside anything else with `missing required key`, and any other value with `is not one of password, windows`.
-- **A reference has no default.** Its variable unset, or set to nothing, stops every command that connects with `missing_env_var`, which names it. One that holds anything but `password` or `windows`, in lower case, stops it with `invalid_project`.
+- **A reference has no default.** Where its variable is unset, or set to nothing, every command that connects stops with `missing_env_var`, which names it, but `doctor`, which reports it as a failed `env_var_set` and goes on. Where it holds anything but `password` or `windows`, in lower case, they stop with `invalid_project`, and `doctor` reports a failed `environment_connects` or `source_connects`.
 - **No variable keeps two environments apart under `windows`.** What guards the environment is what that account may do on the server, which is managed there.
-- `doctor` names the account, as the server gives it after the login: `connected to sql01.example.internal:1433 with Windows authentication as CORP\svc_scoot, database analytics` for the environment, and `connected and answered a query; Windows authentication as CORP\svc_scoot` for a source. Under a reference that holds `windows` it does not check the variables of `user` and `password`.
+- `doctor` names the account, as the server gives it after the login: `connected to sql01.example.internal:1433 with Windows authentication as CORP\svc_scoot, database analytics` for the environment, and `connected and answered a query; Windows authentication as CORP\svc_scoot` for a source. Under a reference that holds `windows`, `env_var_set` leaves out the variables of `user` and `password`. A password that is set all the same, and is shorter than 6 characters, is still warned of (`short_password`).
 - A login that fails names the account Windows reports for the process: `refused the login of the Windows account CORP\svc_scoot`.
-- A key for the server's SPN, a Windows account named with its password, and Kerberos from Linux are not offered, and none is tested. An SSAS source logs in its own way: [An SSAS source](ssas-source.md).
+- A key for the server's SPN and Kerberos from Linux are not offered, and neither is tested. An SSAS source logs in its own way: [An SSAS source](ssas-source.md).
 
 [Log in to SQL Server with Windows authentication](../how-to/log-in-to-sql-server-with-windows-authentication.md) sets it up. [What is tested](what-is-tested.md#windows-authentication) says what was tested.
 

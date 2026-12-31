@@ -22,3 +22,12 @@ Mounted secret files were turned down above because Airflow can give a container
 Scoot does not look at what the file holds. A developer who puts the production password in it can write to production, as one who exports it in a shell can today. The file changes how a variable gets set, not who is able to set it. A switch that refused the file for some environments was turned down for the reason the write guard was: it is configuration the same developer can change.
 
 The file is never read silently. A command that reads it says so in one INFO line, naming the file and how many variables it took from it. `validate` reads no variables and so does not read it.
+
+## Amendment: a variable set to nothing, and the log's level
+
+*Added 31 December 2026, decided with the owner (#507).*
+
+Two sentences of the amendment above say more than scoot does.
+
+- **"No file can replace what Airflow sets" is true only of a variable set to a value.** One set to nothing counts as unset, so it takes the file's value. The image reads a `scoot.env` in the mounted project, so a Connection with an empty field would there take the file's host, user or password, where without the file the run stops and names the variable. That a deployed project has no `scoot.env` is a custom that nothing enforces. The image goes on reading the file, and the page on Airflow says to mount none.
+- **"The file is never read silently" holds at `info`.** The line is an INFO line, so `--log-level warn` or `error` hides it, as it does every other.

@@ -59,7 +59,7 @@ authentication: windows
 - **`engine`** is the version of the scoot that ran `init`.
 - **The name made of a directory's name** is in lower case, with `_` for every character but the letters `a` to `z`, the digits and `_`: `Sales DW` gives `sales_dw`. Where no letter or digit is left, or the name is longer than 128 characters, `init` writes nothing and asks for `--name`.
 - **A directory that holds a `scoot_project.yaml` is refused** (`project_exists`, exit 2), and nothing is written.
-- **Any other file that is there is left as it is,** a `scoot.env` included, with one exception: a `.gitignore` gains whichever of its two lines it lacks, at its end.
+- **Any other file that is there is left as it is,** a `scoot.env` included, with one exception: a `.gitignore` gains whichever of its two lines it lacks, at its end. A line counts as lacking where git would not heed it: where it ends in a tab, or a later line that starts with `!` takes the file back in.
 - `scoot.env` has ordinary permissions, so other accounts of the machine may be able to read it. The image runs as a user of its own and stops at a `scoot.env` it cannot read.
 - The project file is written last. An `init` that could not write a file leaves what it had written, and can be run again.
 
