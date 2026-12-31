@@ -134,19 +134,19 @@ environments:
 - `default_environment` is required and must name an entry, even when there is one.
 - The environment is chosen by `--environment` (`-e`), else `SCOOT_ENVIRONMENT`, else `default_environment`.
 - `retention_days` was added by #277: the environment's retention period, a whole number, at least 7. Unset keeps everything (section 10).
-- SQL logins only. No Windows authentication or Kerberos.
+- SQL logins only. No Windows authentication or Kerberos. *(Superseded in part: the Windows binary has Windows authentication, #506, ADR 0028. Kerberos from Linux is still not offered.)*
 - `engine` must equal the running engine's version exactly, patch included. On a mismatch every command except `validate` and `doctor` refuses to run, naming both versions; those two report it as a failed check. A build with no stamped version reports `dev` and skips the check with a warning (`dev_build` in `doctor`).
 
 **Source file.** `type` is `oracle` or `sqlserver`. One connection per source, with no per-environment variants.
 
 - `oracle`: `host`, `port` (default 1521), `service_name`, `user`, `password`. No wallets, TNS aliases or SID.
-- `sqlserver`: `host`, `port`, `database`, `user`, `password`, `trust_server_certificate`, `host_name_in_certificate`. *(Four encryption keys added by ADR 0017, #225; see `docs/reference/sqlserver-encryption.md`.)*
+- `sqlserver`: `host`, `port`, `database`, `user`, `password`, `trust_server_certificate`, `host_name_in_certificate`. *(Four encryption keys added by ADR 0017, #225; see `docs/reference/sqlserver-encryption.md`. `authentication` added by #506, here and on an environment; with `windows`, `user` and `password` are refused.)*
 
 **References to environment variables.**
 
-- Any connection value may be `{env: NAME}`. A `password` must be one; a literal password is refused by `validate`. There are no secret files and no `${VAR}` interpolation.
+- Any connection value may be `{env: NAME}`. A `password` must be one; a literal password is refused by `validate`. There are no secret files and no `${VAR}` interpolation. *(Superseded in part: an env file can set the variables, `scoot.env` or the one `--env-file` names, #507, ADR 0006. A project file still names no secret file.)*
 - A variable that is set but empty counts as unset. A referenced value is read by the field's type, as a literal is.
-- `plan` and `run` require the variables of the chosen environment and of the sources the selected pipelines use, and no others. All are checked before anything connects; one engine error `missing_env_var` names every unset one. `doctor` checks every source in the project.
+- `plan` and `run` require the variables of the chosen environment and of the sources the selected pipelines use, and no others. All are checked before anything connects; one engine error `missing_env_var` names every unset one. `doctor` checks every source in the project. *(Superseded in part by #506: where a variable gives a connection's `authentication` and does not hold `password`, the variables of its `user` and `password` are not required.)*
 - `trust_server_certificate: true` together with `host_name_in_certificate` is rejected: by `validate` when both are literals, otherwise when the values are resolved.
 - Scoot always encrypts. There is no `encrypt` key and it never sends `Encrypt=no`. *(Amended by ADR 0017, #201: once SQL Server is reached through the Go driver, encryption is set by named keys, and a project that sets none is encrypted as before.)*
 
@@ -842,7 +842,7 @@ A **check** is something this container needs in order to run and that can be te
 | `ca_bundle` | The path | When `SSL_CERT_FILE` or `SSL_CERT_DIR` is set: the path exists, is readable by the container's user and, for the file, holds at least one certificate. The image presets `SSL_CERT_FILE`, so it always runs | Yes |
 | `temp_dir` | The path | The temp directory is writable. The message gives its free space; no amount of free space fails it | Yes |
 | `memory_limit` | The engine | Always. Reports the DuckDB memory limit in effect | Yes |
-| `env_var_set` | The variable's name | Each variable the project's sources and the chosen environment refer to is set. Names only, never values | No |
+| `env_var_set` | The variable's name | Each variable the project's sources and the chosen environment refer to is set. Names only, never values *(Superseded in part by #506: not the variables of a `user` and a `password` whose connection's `authentication` is a variable that does not hold `password`.)* | No |
 | `environment_connects` | The environment | The environment's instance connects | No |
 | `state_schema` | The environment | No state schema is found (by the definition in section 10; the message says that it is missing or is not visible to this login, and that the first run creates it if it is missing: changed by #428, since SQL Server shows a login only what it has some right on), older than the engine (the next run migrates it) or current (the message gives its version). Fails when it is newer than the engine, naming both versions, or when its version cannot be read. Under a newer schema `doctor` reads none of scoot's records and makes its other checks, and the `target_without_pipeline` warning is left out | No |
 | `database_exists` | The database | Once for each distinct database the environment's default or any pipeline's target names: the database exists. Scoot never creates one. A pass reports the recovery model (`exists; recovery model SIMPLE`) | No |
@@ -867,9 +867,9 @@ A **check** is something this container needs in order to run and that can be te
 
 **Streams.** stdout carries only a command's result: the `plan` table, the `status` table, `doctor`'s lines, `validate`'s problems, or the one JSON document under `--format json`. stderr carries log lines and errors. `run` has no result document: everything it prints is a log line on stderr. Validation problems found by `plan` or `run` use `validate`'s `path:line: message` lines, on stderr, followed by one `ERROR` line.
 
-**Flags.** `--log-format text|json` (also `SCOOT_LOG_FORMAT`), default `text`, never chosen by detecting a terminal. `--log-level debug|info|warn|error`, default `info`; SQL statements appear only at `debug`. Colour only when stderr is a terminal and `NO_COLOR` is unset. `--format json` on `plan`, `status`, `doctor` and `validate`; with exit 0 or 1 the document is complete, with exit 2 stdout is empty.
+**Flags.** `--log-format text|json` (also `SCOOT_LOG_FORMAT`), default `text`, never chosen by detecting a terminal. `--log-level debug|info|warn|error`, default `info`; SQL statements appear only at `debug`. Colour only when stderr is a terminal and `NO_COLOR` is unset. `--format json` on `plan`, `status`, `doctor` and `validate` (`files` added by #394, `init` added by #518); with exit 0 or 1 the document is complete, with exit 2 stdout is empty.
 
-**Text line** (not a contract): UTC timestamp to the second, level, pipeline name or `-`, message. Numbers carry thousands separators. The full run id is in the first and closing lines only.
+**Text line** (not a contract): UTC timestamp to the second, level, pipeline name or `-`, message. Numbers carry thousands separators. The full run id is in the first and closing lines only. *(Superseded in part by #507: where an env file is read, the line that says so comes before the first line of the run.)*
 
 **JSON line** (a contract): an event with `time` added (UTC, RFC 3339 with milliseconds) and the message as `msg`. Every line has `time`, `level`, `msg`, `run_id`, `event`; lines about a pipeline add `pipeline` and, where they apply, `stage`, `rows`, `duration_ms`, `outcome`, `error`. `signal_received` is one more `event` value, written by the CLI itself.
 
@@ -982,10 +982,10 @@ A good test here checks what a user or a caller can observe: the rows in a targe
 - Build-order steps 2 to 6: watermark *(added by #286, under merge)*, window and fingerprints; file sources; SSAS; the UI; the Windows client.
 - `scoot serve --stdio`, `scoot ui`, and the engine interface as a wire protocol.
 - Dependencies between pipelines. `depends_on` is reserved only.
-- Any command that writes project files, a canonical file layout, and `scoot fmt`.
+- Any command that writes project files *(superseded in part by #518: `scoot init` starts a project)*, a canonical file layout, and `scoot fmt`.
 - Adopting an existing table as a managed target.
 - Checks on data (row-count bounds, uniqueness), schema drift policy and light shaping beyond what a query does.
-- Windows authentication, Kerberos, Oracle wallets, TNS aliases, secret files.
+- Windows authentication *(superseded by #506, with the Windows binary)*, Kerberos, Oracle wallets, TNS aliases, secret files *(superseded in part by #507: an env file sets variables)*.
 - A write guard, prompt or hostname check between environments.
 - Per-environment database aliases for three-part targets.
 - Primary keys, nonclustered indexes, columnstore.

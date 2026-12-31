@@ -119,8 +119,9 @@ FAILED   environment_connects prod: the SQL Server at warehouse.example.internal
 
 | The message says | Do this |
 |---|---|
-| `refused the login of the Windows account`, with the account you meant | The account has no login on that server, or may not open the database. Ask the administrator, who can read the reason in the server's error log |
+| `refused the login of the Windows account`, with the account you meant | The account has no login on that server. Ask the administrator, who can read the reason in the server's error log |
 | `refused the login of the Windows account`, with another account | Run scoot as the account you meant, or give this one a login |
+| `could not connect to the SQL Server at … as the Windows account`, with `Cannot open database` | The server took the login. The database isn't there, or the account may not open it: check `database`, then ask the administrator for a user in it for the account |
 | `could not connect to the SQL Server at … as the Windows account`, with `untrusted domain` | The server doesn't know the account's domain. That is for the two domains' administrators: scoot offers no key for it |
 | `Windows authentication needs the Windows binary, scoot.exe` | This is the Linux binary or the image. Run `scoot.exe`, or give that connection a `user` and a `password` |
 
@@ -143,7 +144,7 @@ Set `WAREHOUSE_AUTHENTICATION` to `windows` on the server and to `password` else
 
 ## What scoot doesn't do
 
-- It logs in as the account it runs as. Logging in as another Windows account, named with its password, isn't offered.
+- It logs in as the account it runs as. Logging in as another Windows account, given as `user` with its password, isn't tested ([issue #519](https://github.com/druarnfield/scoot/issues/519)), so don't rely on it.
 - It has no key for the server's SPN.
 - It offers no Kerberos from Linux.
 - An SSAS source is separate: it has a `user` and a `password` of its own ([An SSAS source](../reference/ssas-source.md)).

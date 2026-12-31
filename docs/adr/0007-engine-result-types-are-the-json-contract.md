@@ -39,3 +39,9 @@ The consequence above says that lists are never `null`. Four lists of the plan d
 **They stay `null`, and they are the only exception.** To make them empty lists would change a released contract. `TestNoListOfADocumentACommandPrintsIsNull` (`internal/engine`) walks every document a command prints and names the four, so that a fifth fails it.
 
 **Documents are printed in one place.** A command hands its result to `engine.Document` (`internal/engine/document.go`), which prints every list the engine left out as `[]`, but for a field tagged as one of the four. No command marshals a result itself, which `TestEveryCommandPrintsItsDocumentThroughTheEnginesPrinter` (`internal/cli`) holds. A caller that takes the Go types and marshals them itself has to do the same.
+
+## Amendment: `scoot init` calls no operation
+
+*Added 31 December 2026, decided with the owner (#518).*
+
+`scoot init` is the exception to one engine operation per command: it writes the files of a project that is not there yet, so it has no project to read and nothing to connect to, and the command line does all of it. Its document is still a type of the engine (`InitResult`), printed by `engine.Document` and under the contract above.

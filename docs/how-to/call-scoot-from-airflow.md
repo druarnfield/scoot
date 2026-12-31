@@ -179,6 +179,7 @@ with DAG("adventure_works_sweep", schedule="0 5 * * 6", start_date=datetime(2026
 ### Connections and passwords
 
 - **Environment from Connections.** Put every variable the environment and the sources refer to in `environment`, and fill them from Airflow Connections with templates. Do not write passwords into the DAG file.
+- **Mount no `scoot.env`.** Scoot reads a file of that name in the mounted project for what `environment` lacks, and a variable set to nothing counts as lacking: one from a Connection with an empty field takes [the file's value](../reference/variables.md#the-env-file). Without the file, the task fails with `missing_env_var` and names the variable.
 - To load into another environment than the project's default, add `SCOOT_ENVIRONMENT` to `ENVIRONMENT`, as text: `"SCOOT_ENVIRONMENT": "test"` for an environment named `test`.
 - **Name every password variable with `PASSWORD` in it.** Airflow then redacts it in Rendered Templates. Scoot also replaces the values of its `password` variables with `***` in everything it prints.
 

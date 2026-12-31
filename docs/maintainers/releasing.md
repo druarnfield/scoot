@@ -55,9 +55,21 @@ The how-to pages hold the version too, and the same commit sets it there:
 - [Install scoot](../how-to/install-scoot.md): the image tag, the names of the archive and of the saved image, `engine:` in its project file, and what it shows `doctor` and `scoot --version` printing. The line near its top that says the version isn't released yet goes;
 - [Upgrade scoot](../how-to/upgrade-scoot.md): the version it moves to, in its text, its image tags, its project file and the messages it shows. The version it moves from, 0.1.0, stays;
 - [Call scoot from Airflow](../how-to/call-scoot-from-airflow.md): `engine:` in its project file and `IMAGE` in its DAG, and the same two in `infra/airflow/`, which a test holds to the page;
-- [Connect to a SQL Server whose certificate is refused](../how-to/connect-to-a-sql-server-whose-certificate-is-refused.md): its image tags.
+- [Connect to a SQL Server whose certificate is refused](../how-to/connect-to-a-sql-server-whose-certificate-is-refused.md): `engine:` in its project file and its image tag;
+- [Log in to SQL Server with Windows authentication](../how-to/log-in-to-sql-server-with-windows-authentication.md): `engine:` in its project file.
+
+**Install scoot runs `init` through the image, and the tag there must be of the first release that has `init`, or of a later one.** Release 0.3.0 has no `init`, so until the cut that line fails as written. Run it once with the new image before the tag.
 
 `TestHowToPagesAreAtTheTutorialsVersion` holds every image tag and every `engine:` of those pages to the tutorial's version, but for 0.1.0. It does not read the archive names or the shown output: search `docs/how-to/` for the old version.
+
+Four reference pages hold the version too, and the same commit sets it there:
+
+- [scoot init](../reference/scoot-init.md): `engine:` in the project file it shows, and the version in that file's link, which is to the files of the release. `TestTheInitPageShowsWhatInitWritesAndPrints` holds the two to each other;
+- [The variables scoot reads](../reference/variables.md): `engine:` in its example;
+- [The project file](../reference/project-file.md): `engine:` in its example;
+- [scoot doctor](../reference/scoot-doctor.md): the engine's version in the JSON document it shows.
+
+`TestTheReleasePageNamesEveryPageThatHoldsTheVersion` fails when a page holds the tutorial's version in one of these forms and neither list has it.
 
 Two acts of the install page can't be run with the tag the page names until that tag is published: `docker pull`, and `docker load` answering `Loaded image:` with that name. Run both once the image is published, and correct the page's row of [what is tested](../reference/what-is-tested.md#the-how-to-pages).
 
@@ -83,7 +95,7 @@ A page that no longer holds is corrected, with the output it shows, and its row 
 
 **The five pages whose row names the dev machine's containers alone** are not in that list. Three are read cold, below. The other two, [Load an encrypted workbook](../how-to/load-an-encrypted-workbook.md) and [Read data files from SFTP, FTP or S3](../how-to/read-data-files-from-sftp-ftp-or-s3.md), are followed again on the dev machine's containers (`make databases`), with the dataset's files: no test and no reader runs them.
 
-**One page is followed on neither**: [Log in to SQL Server with Windows authentication](../how-to/log-in-to-sql-server-with-windows-authentication.md) needs a Windows machine, and an account of it with a login on a SQL Server. No dev server and no container can log in so. The Windows job runs its keys and reads its two `doctor` lines for every change and every release (`cmd/scoot/exe_authentication_windows_test.go`), with a local account. If a Windows machine in a domain turns up, follow the page there before the tag and change [its row](../reference/what-is-tested.md#the-how-to-pages).
+**One page is followed on neither**: [Log in to SQL Server with Windows authentication](../how-to/log-in-to-sql-server-with-windows-authentication.md) needs a Windows machine, and an account of it with a login on a SQL Server. No dev server and no container can log in so. The Windows job runs its keys and reads its two `doctor` lines for every change but one to documents alone, and for every release (`cmd/scoot/exe_authentication_windows_test.go`), with a local account. If a Windows machine in a domain turns up, follow the page there before the tag and change [its row](../reference/what-is-tested.md#the-how-to-pages).
 
 **The cold read** is a reader who has never seen the repository following seven pages from the docs alone: [how a cold read is done](the-cold-read.md). Whatever the reader had to guess is corrected on the page, and a new reader reads the corrected page again.
 
