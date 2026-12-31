@@ -16,8 +16,11 @@ import (
 const EventSignalReceived engine.EventKind = "signal_received"
 
 // DefaultStopWithin is how long a cancelled command is given to stop. A
-// cancelled run stops in a few seconds; this is well past that, for the
-// statement the server is silent on and scoot cannot leave.
+// cancelled run stops in a few seconds, and gives up by itself what it has
+// not tidied up 7 seconds after the signal: the engine's limit of a stop
+// (#511). This limit is a second one, behind the engine's and well after it,
+// for what the engine's does not reach: a statement scoot cannot leave, in
+// DuckDB or on a source.
 const DefaultStopWithin = 15 * time.Second
 
 // signals turns SIGINT and SIGTERM into the cancellation of a command. The

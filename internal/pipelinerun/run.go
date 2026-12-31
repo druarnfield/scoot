@@ -975,7 +975,7 @@ func (r *run) resolve(ctx context.Context, commitErr error) *failure {
 	read, wait := ctx, rereadWait
 	if ctx.Err() != nil {
 		var cancel context.CancelFunc
-		read, cancel = context.WithTimeout(context.WithoutCancel(ctx), interruptedDropLimit)
+		read, cancel = mssql.AfterStop(ctx, interruptedDropLimit)
 		defer cancel()
 		wait = interruptedRereadWait
 	}
@@ -1433,7 +1433,16 @@ func (r *run) dropMade(ctx context.Context) {
 		limit, lockWait = interruptedDropLimit, interruptedDropLockWait
 		holder = fmt.Sprintf("the lock on %s is still held, by this run's own transaction while SQL Server rolls it back or by another run", r.Target)
 	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), limit)
+	// A stopped run whose limit has come asks the server nothing more.
+	if gaveUp := mssql.StopGaveUp(ctx); gaveUp != nil {
+		for _, table := range made {
+			r.warn("%s %s was not dropped, because %v; the next run of the pipeline drops it", r.called(table), table, gaveUp)
+		}
+		return
+	}
+	// After a cancel the drop does not last past the limit of the stop as a
+	// whole; a run that was not cancelled has no such limit.
+	ctx, cancel := mssql.AfterStop(ctx, limit)
 	defer cancel()
 	dropWait := limit - 500*time.Millisecond
 	granted, err := r.dropLocked(ctx, made, lockWait, dropWait)
@@ -1443,10 +1452,7 @@ func (r *run) dropMade(ctx context.Context) {
 		granted, err = r.dropLocked(ctx, made, lockWait, dropWait)
 	}
 	for _, table := range made {
-		called := "the load table"
-		if table != definition.LoadTable(r.Target) {
-			called = "the key table"
-		}
+		called := r.called(table)
 		switch {
 		case err != nil:
 			r.warn("%s %s could not be dropped; the next run of the pipeline drops it: %v", called, table, err)
@@ -1454,6 +1460,14 @@ func (r *run) dropMade(ctx context.Context) {
 			r.warn("%s %s was not dropped, because %s; the next run of the pipeline drops it", called, table, holder)
 		}
 	}
+}
+
+// called is what a warning calls a table the pipeline run made.
+func (r *run) called(table definition.Table) string {
+	if table != definition.LoadTable(r.Target) {
+		return "the key table"
+	}
+	return "the load table"
 }
 
 // dropLocked drops tables in a transaction that holds the target's lock, and
