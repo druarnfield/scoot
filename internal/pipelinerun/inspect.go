@@ -121,6 +121,10 @@ type Facts struct {
 	MarkFiles func(column string) error
 	// Address is where the data files are; nil when there was no listing.
 	Address *extract.Address
+	// LoginRefused is what a source said that refused the login of a new
+	// connection, made to list its files once the first was lost; empty
+	// otherwise. It is not to be asked again.
+	LoginRefused string
 	// query is the source query, once its columns are read.
 	query *extract.SourceQuery
 	// listed is the source query of a pipeline that reads data files, kept
@@ -328,6 +332,9 @@ func (f *Facts) readSource(ctx context.Context, s Subject) {
 		return
 	case err != nil:
 		f.Input.Source.MetadataError = err.Error()
+		if errors.Is(err, extract.ErrLoginRefused) {
+			f.LoginRefused = err.Error()
+		}
 		return
 	}
 	f.query, f.Input.Source.Columns = query, query.Columns()

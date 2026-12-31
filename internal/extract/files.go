@@ -326,6 +326,9 @@ type fileSource struct {
 	// lost one; nil for a local source, which has none to lose. The error of
 	// a login the source refused has ErrLoginRefused in its chain.
 	dial func(ctx context.Context) (filesource.Driver, error)
+	// dead says the last call on driver lost its connection and no new one
+	// took its place: the source then carries no other source query.
+	dead bool
 	// note is what Check says of a connection that is not fully checked.
 	note string
 	// ageUnknown is why the times this source lists do not say how old a
@@ -366,20 +369,27 @@ func (s *fileSource) open(ctx context.Context, q Query, o Options) (opened, erro
 	if !deep && s.address.Kind != project.SourceS3 {
 		wide = under[:strings.LastIndex(under, "/")+1]
 	}
-	every, err := s.driver.List(ctx, wide, deep)
-	whole := err == nil
-	if !whole && wide != under && !errors.Is(err, filesource.ErrLost) {
-		// It may have failed over an entry the pattern never asked for,
-		// which is no reason to fail the run. One it did ask for fails this
-		// listing too.
-		wide = under
-		every, err = s.driver.List(ctx, under, deep)
-	}
+	var every []filesource.File
+	var whole bool // says every is what the wide listing gave
+	// The connection may have died since the source query before this one, or
+	// since it was made: a plan's stands idle between two pipelines.
+	err = s.attempts(ctx, "", o.Progress.Retried, func(driver filesource.Driver) error {
+		var err error
+		every, err = driver.List(ctx, wide, deep)
+		whole = err == nil
+		if !whole && wide != under && !errors.Is(err, filesource.ErrLost) {
+			// It may have failed over an entry the pattern never asked for,
+			// which is no reason to fail the run. One it did ask for fails
+			// this listing too.
+			every, err = driver.List(ctx, under, deep)
+		}
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}
 	files := every
-	if wide != under {
+	if whole && wide != under {
 		files = nil
 		for _, f := range every {
 			if strings.HasPrefix(f.Name, under) {
@@ -441,6 +451,7 @@ func (s *fileSource) withSlashes(ctx context.Context, q Files) int {
 	under, deep := pattern.From()
 	files, err := s.driver.List(ctx, under, deep)
 	if err != nil {
+		s.dead = s.dead || errors.Is(err, filesource.ErrLost)
 		return 0
 	}
 	fits := func(p *filepattern.Pattern, name string) bool {
@@ -601,10 +612,10 @@ func (l *listedFiles) readFiles(names []string) error {
 }
 
 // close deletes what was fetched for the query. The connection can carry
-// another.
+// another, unless it died under this one.
 func (l *listedFiles) close() (reusable bool) {
 	l.source.copies.remove()
-	return true
+	return !l.source.dead
 }
 
 // extract reads the file set into the table, one data file after another in

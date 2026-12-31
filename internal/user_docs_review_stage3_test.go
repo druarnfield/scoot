@@ -8,22 +8,23 @@ import (
 	"testing"
 )
 
-// Of the two listings of a remote source, only the one made again once the
-// files are fetched is tried again after a lost connection
-// (internal/extract/fetch.go, unchanged). The one that finds a pipeline
-// run's files is made once (internal/extract/files.go), as
+// Both listings of a remote source are tried again after a lost connection:
+// the one made once the files are fetched (internal/extract/fetch.go,
+// unchanged) and, since #451, the one that finds a pipeline run's files
+// (internal/extract/files.go, open), as
 // docs/reference/operating-file-sources.md says.
 func TestTheRunPageSaysWhichListingIsTriedAgain(t *testing.T) {
 	const page = "docs/explanation/how-a-run-works.md"
 	text := readDoc(t, page)
-	for _, gone := range []string{"and the listing of a remote source."} {
+	for _, gone := range []string{"and the listing of a remote source.", "is made once."} {
 		if strings.Contains(text, gone) {
-			t.Errorf("%s says %q, and the listing that finds the files is made once", page, gone)
+			t.Errorf("%s says %q, and a run lists twice, and tries both again", page, gone)
 		}
 	}
 	for _, stands := range []string{
 		"the second listing of a remote source, which checks that no file changed while it was fetched",
-		"The first listing, which finds the files to read, is made once.",
+		"attempts at four things",
+		"the first listing of a remote source, which finds the files to read",
 	} {
 		if !strings.Contains(text, stands) {
 			t.Errorf("%s does not say %q", page, stands)

@@ -82,7 +82,9 @@ type Options struct {
 	// unlimited and does not look at it.
 	TimeLimit time.Duration
 	// Once says nothing that fails while the source query is opened is
-	// tried again: a plan asks once.
+	// tried again: a plan asks once. The listing of a file source whose
+	// connection was lost is the exception: a plan's connection stands idle
+	// between two pipelines, and may have died meanwhile.
 	Once bool
 	// Progress is told how the read goes.
 	Progress Progress
@@ -130,7 +132,7 @@ type Retry struct {
 	// the read is not chunked, and for a first connection to the source.
 	Chunk *string
 	// File is the data file the attempt was to fetch, by its name under the
-	// root; empty for any other attempt.
+	// root; empty for any other attempt, a listing's among them.
 	File string
 	// Attempt is the attempt that failed, counted from 1, and Of how many
 	// there can be.
