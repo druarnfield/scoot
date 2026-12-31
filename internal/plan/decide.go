@@ -638,9 +638,10 @@ func (in Input) FileSet() *FileSet {
 		case in.readsAgain() && (known || files.List == nil && in.holdsRows()):
 			// With no list nothing says which files are new.
 			set.Read = append(set.Read, PlannedFile{File: file, Reason: engine.FileReread})
-		case every || !known:
+		case every || !known || in.newAgain(file):
 			// Under a full pipeline every file is read as a new one is: the
-			// list says nothing of what a run does.
+			// list says nothing of what a run does. An append reads one that
+			// gave the target nothing so too.
 			set.Read = append(set.Read, PlannedFile{File: file, Reason: engine.FileNew})
 		case again[file.Group] && !loaded.changed(file):
 			// The group replaces its rows in the target, this file's too.
@@ -761,10 +762,20 @@ func shown(names []string) string {
 	return named
 }
 
+// newAgain says an append loads a matching file as new though its name is in
+// the list: its bytes are not those that were loaded, and its record says that
+// scoot loaded it itself and it held no rows, so the target got nothing from
+// it (the owner's ruling on issue #514). An accepted file is not one: it may
+// stand for rows scoot did not count (GaveRows).
+func (in Input) newAgain(file File) bool {
+	loaded, known := in.Source.Files.List[file.Name]
+	return in.Strategy == project.StrategyAppend && known && loaded.changed(file) && !in.Source.Files.GaveRows(file.Name)
+}
+
 // changedFiles is the block of an append whose loaded files changed. What it
 // says of a file goes by the rows its record has. One with rows has them in
-// the target. One with none, accepted or not, may have none there or rows
-// scoot did not count (GaveRows), which the record cannot tell apart: it is
+// the target. One with none is an accepted file (newAgain), and may have none
+// there or rows scoot did not count, which the record cannot tell apart: it is
 // told how to forget the file, for the case that the target holds none.
 func (in Input) changedFiles(changed []string) Decision {
 	var none, some []string
@@ -795,21 +806,25 @@ func (in Input) changedFiles(changed []string) Decision {
 		return blocked(engine.BlockChangedFile, "%s: %s; %s in the target and an append pipeline cannot take them back, so nothing is loaded: %s",
 			head, shown(some), its, back)
 	case len(some) == 0:
-		from, then, otherwise := "it", "the next run loads it as new", "otherwise"
+		from, then, otherwise := "it when it was accepted", "the next run loads it as new", "otherwise"
 		if len(none) > 1 {
 			// One forgotten is loaded only once the others are settled too.
-			from, then, otherwise = "them", "a run loads it as new once no changed file blocks", "for any other"
+			from, then, otherwise = "them when they were accepted", "a run loads it as new once no changed file blocks", "for any other"
 		}
 		return blocked(engine.BlockChangedFile, "%s: %s; scoot recorded no rows from %s, so nothing is loaded: %s and %s; %s %s",
 			head, shown(none), from, forget, then, otherwise, back)
+	}
+	accepted := "it was"
+	if len(none) > 1 {
+		accepted = "they were"
 	}
 	other, them := "the other", "it"
 	if len(some) > 1 {
 		other, them = "the other "+numtext.Grouped(len(some)), "them"
 	}
 	return blocked(engine.BlockChangedFile,
-		"%s, so nothing is loaded; scoot recorded no rows from %s of them: %s; %s and a run loads it as new once no changed file blocks; the rows of %s are in the target and an append pipeline cannot take them back: %s; for %s, and for any file not forgotten, %s",
-		head, numtext.Grouped(len(none)), shown(none), forget, other, shown(some), them, back)
+		"%s, so nothing is loaded; scoot recorded no rows from %s of them when %s accepted: %s; %s and a run loads it as new once no changed file blocks; the rows of %s are in the target and an append pipeline cannot take them back: %s; for %s, and for any file not forgotten, %s",
+		head, numtext.Grouped(len(none)), accepted, shown(none), forget, other, shown(some), them, back)
 }
 
 // files gives the decision made from the target its file set, where the
