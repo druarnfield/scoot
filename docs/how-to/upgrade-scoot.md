@@ -89,7 +89,7 @@ environments:
 
 ## What you may meet on the way
 
-**The first run on a new engine may not be previewed.** Where the state schema is older than the engine, `plan`, `status` and every `scoot files` command refuse with exit code 2 and say that the next run will migrate it. Go on to step 5:
+**The first run on a new engine may not be previewed.** Where the state schema is older than the engine, `plan`, `status` and every `scoot files` command refuse with exit code 2 and say that the next run will migrate it; a `scoot files` command for a pipeline that reads no data files is refused for that first, with `files_refused`. Go on to step 5:
 
 ```
 $ docker run --rm --env-file /etc/scoot/prod.env -v /srv/adventure_works:/project:ro ghcr.io/druarnfield/scoot:0.3.1 plan

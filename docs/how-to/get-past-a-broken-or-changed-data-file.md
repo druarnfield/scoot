@@ -119,6 +119,8 @@ The first acceptance makes the list, and the pipeline is no longer stopped: **ev
 
 A file accepted this way has `0` under `ROWS` in the list, because scoot loaded none of its rows itself.
 
+If the target has no column `source_file` yet, the next run adds it, and `plan` and the run warn that the rows of the accepted files stay NULL there (`loaded_files_lack_column`): [Each file loads once](../reference/loaded-files.md#each-file-loads-once). A `DELETE` by `source_file` doesn't find those rows.
+
 ## To check what the list holds
 
 ```sh
