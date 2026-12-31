@@ -53,6 +53,8 @@ The orchestrator puts each owner decision to the owner as the report arrives, no
 
 An audit is a read-only agent with one lens over the whole integration branch: it reads across tickets, which no implementer does. The lenses are prompts in `scripts/agents/audits/`. Each auditor changes nothing, starts no agent of its own, and writes one findings file. In the run of spec #394 five of them found, by reading, what 40 tickets' own tests and every full run had passed: a file name that loaded another file's rows, a dropped target rebuilt without its loaded files, cell values in the run's record.
 
+**A patch release has no audits.** A run that builds a patch release (`docs/maintainers/releasing.md`, "A patch release") has one code review of the integration branch in their place, and its fix pass works from that review. The audits read where features meet, and fixes that share no code meet little. Until 0.3.1 every run had them, and that release of three features had four.
+
 A finding from reading is a claim. Its fix starts with a test that fails for the reason the finding gives; where no such test can be made, the finding did not hold, and the report says so.
 
 ## Long measurements
