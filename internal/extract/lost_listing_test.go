@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/druarnfield/scoot/internal/extract"
+	"github.com/druarnfield/scoot/internal/filesource"
 	"github.com/druarnfield/scoot/internal/filesource/fakesource"
 )
 
@@ -127,3 +128,30 @@ func TestAConnectionThatDiedUnderASourceQueryIsNotReused(t *testing.T) {
 
 // cut is a fetch whose connection is lost before its first byte.
 var cut = fakesource.Fault{Then: fakesource.Cut}
+
+// The listing that asks what a backslash as / would match fails nothing, and
+// a connection it loses is not offered to the next source query.
+func TestAConnectionLostWhereAFailureSaysNothingIsNotReused(t *testing.T) {
+	server := fakesource.New()
+	driver := &losing{fails: []error{nil, filesource.Lost(errors.New("the connection to fake.example was lost"))}}
+	conn, err := extract.OverDriver(context.Background(), duckDB(t), func(ctx context.Context) (filesource.Driver, error) {
+		var err error
+		driver.Driver, err = server.Connect(ctx)
+		return driver, err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(conn.Close)
+	query, err := conn.Open(context.Background(), ordersOf(`in\orders-*.csv`), extract.Options{Once: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(driver.asked) != 2 {
+		t.Fatalf("%d listings were made, want the first and the one with slashes: %q", len(driver.asked), driver.asked)
+	}
+	query.Close()
+	if !conn.Spent() {
+		t.Error("the connection that died is offered to the next source query")
+	}
+}
