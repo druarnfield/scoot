@@ -45,8 +45,9 @@ func (a App) filesCommand(ctx context.Context, args []string) (int, error) {
 	} else {
 		takes["--dry-run"] = &dryRun
 	}
+	var env envFile
 	var log logOptions
-	err := a.parse(log.add(takes), command, args[2:])
+	err := a.parse(log.add(env.add(takes)), command, args[2:])
 	if err == nil {
 		err = a.applyLog(log)
 	}
@@ -58,6 +59,9 @@ func (a App) filesCommand(ctx context.Context, args []string) (int, error) {
 	}
 	if sub != filesList && len(files) == 0 {
 		return 0, usageError(command + " needs --file: exact names, or a file pattern in quotes")
+	}
+	if err := a.useEnvFile(env, projectDir, log); err != nil {
+		return 0, err
 	}
 	opts := a.engineOptions()
 	if environment == "" {

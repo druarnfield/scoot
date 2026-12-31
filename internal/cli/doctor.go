@@ -17,10 +17,11 @@ import (
 // document; when the engine could not examine anything, stdout stays empty.
 func (a App) doctorCommand(ctx context.Context, args []string) (int, error) {
 	projectDir, environment, format := "", "", formatText
+	var env envFile
 	var log logOptions
-	err := a.parse(log.add(flags{
+	err := a.parse(log.add(env.add(flags{
 		"--project-dir": &projectDir, "--environment": &environment, "-e": &environment, "--format": &format,
-	}), "doctor", args)
+	})), "doctor", args)
 	if err == nil {
 		err = a.applyLog(log)
 	}
@@ -37,6 +38,9 @@ func (a App) doctorCommand(ctx context.Context, args []string) (int, error) {
 		if _, err := os.Stat(filepath.Join(".", engine.ProjectFileName)); err == nil {
 			projectDir = "."
 		}
+	}
+	if err := a.useEnvFile(env, projectDir, log); err != nil {
+		return 0, err
 	}
 	a.warnOfXMLATrace()
 	opts := a.engineOptions()

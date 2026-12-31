@@ -3,7 +3,6 @@ package local
 import (
 	"context"
 	"errors"
-	"strings"
 
 	"github.com/druarnfield/scoot/internal/engine"
 	"github.com/druarnfield/scoot/internal/extract"
@@ -57,12 +56,8 @@ func (e *Engine) Preview(ctx context.Context, req engine.PreviewRequest) (result
 		return engine.PreviewResult{}, engine.Errorf(engine.CodeUnknownPipeline, "there is no pipeline %q: the project %s has no file for it", req.Pipeline, p.File.Name)
 	}
 	src := p.Source(pipeline.File.Source)
-	if missing := project.MissingEnvVars(lookup, append(src.EnvVars(), pipeline.EnvVars()...)); len(missing) > 0 {
-		noun := "the environment variable"
-		if len(missing) > 1 {
-			noun = "the environment variables"
-		}
-		return engine.PreviewResult{}, engine.Errorf(engine.CodeMissingEnvVar, "%s %s must be set and not empty", noun, strings.Join(missing, ", "))
+	if err := missingVariables(e.opts, append(src.EnvVars(), pipeline.EnvVars()...)); err != nil {
+		return engine.PreviewResult{}, err
 	}
 	if problems := src.ResolveProblems(lookup); len(problems) > 0 {
 		return engine.PreviewResult{}, invalidProject(problems)

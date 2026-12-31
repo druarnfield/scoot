@@ -248,10 +248,14 @@ func (d *doctor) envVars() {
 	for _, pipeline := range d.project.Pipelines {
 		names = append(names, pipeline.EnvVars()...)
 	}
+	unset := "not set, or set to nothing"
+	if file := d.engine.opts.EnvFile; file != "" {
+		unset += ", in both the shell and the env file " + file
+	}
 	slices.Sort(names)
 	for _, name := range slices.Compact(names) {
 		if len(project.MissingEnvVars(d.lookup, []string{name})) > 0 {
-			d.check(engine.CheckEnvVarSet, name, false, "not set, or set to nothing")
+			d.check(engine.CheckEnvVarSet, name, false, "%s", unset)
 			continue
 		}
 		d.check(engine.CheckEnvVarSet, name, true, "set")

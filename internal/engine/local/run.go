@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/druarnfield/scoot/internal/definition"
@@ -688,12 +687,8 @@ func (e *Engine) prepareWith(c *call, projectDir, environment string, selection 
 	for _, src := range used {
 		needed = append(needed, src.EnvVars()...)
 	}
-	if missing := project.MissingEnvVars(lookup, needed); len(missing) > 0 {
-		noun := "the environment variable"
-		if len(missing) > 1 {
-			noun = "the environment variables"
-		}
-		return nil, engine.Errorf(engine.CodeMissingEnvVar, "%s %s must be set and not empty", noun, strings.Join(missing, ", "))
+	if err := missingVariables(e.opts, needed); err != nil {
+		return nil, err
 	}
 	settings, problems := env.Resolve(lookup)
 	// The sources the selected pipelines use are read now too: a value that

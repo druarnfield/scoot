@@ -9,6 +9,7 @@ For the operator: every flag of `scoot files list`, `forget` and `accept`, their
 | `--format text\|json` | `list` | `text` | The form of the result on stdout. `json` prints [the JSON document](#the-json-document) |
 | `--project-dir DIR` | `list`, `forget`, `accept` | The working directory | The project's directory, the one that holds `scoot_project.yaml` |
 | `--environment NAME`, `-e NAME` | `list`, `forget`, `accept` | `SCOOT_ENVIRONMENT`, then the project's `default_environment` | The [environment](project-file.md) whose records are read or changed |
+| `--env-file PATH` | `list`, `forget`, `accept` | `scoot.env` in the project's directory, when it is there | The [env file](variables.md#the-env-file) that gives the variables the shell has not set. A `PATH` that does not exist is an error |
 | `--log-format text\|json` | `list`, `forget`, `accept` | `SCOOT_LOG_FORMAT`, then `text` | The form of the log lines on stderr |
 | `--log-level debug\|info\|warn\|error` | `list`, `forget`, `accept` | `info` | The lowest level logged. SQL statements are logged at `debug` |
 
@@ -34,7 +35,7 @@ scoot files forget sales_orders --file 'in/sales-orders-2026-11*.csv' --dry-run
 | Code | When |
 |---|---|
 | 0 | The list was shown, or the change was made, or `--dry-run` printed it. `list` with a `--file` that picks no loaded file shows none and exits 0 |
-| 2 | Nothing was shown or changed: a usage error, a project that is not valid (`invalid_project`), no project (`no_project`), a variable that is not set (`missing_env_var`), an environment the project lacks (`unknown_environment`) or that cannot be connected to (`environment_unreachable`), a pipeline the project lacks (`unknown_pipeline`), a request that is refused as a whole, such as a pipeline that reads no data files or a `--file` of `forget` or `accept` that picks no file (`files_refused`), a target whose lock a run holds when `forget` or `accept` asks for it (`target_lock_held`), a source that `accept` cannot reach (`source_unreachable`), a state schema that is newer than this engine knows (`state_schema_newer`), or older than it needs or, for `accept`, not there yet (`state_schema_older`), a change that could not be written (`state_unwritable`), or any other error: [the codes](codes.md) has each. Stdout is empty |
+| 2 | Nothing was shown or changed: a usage error, an env file that cannot be read, a project that is not valid (`invalid_project`), no project (`no_project`), a variable that is not set (`missing_env_var`), an environment the project lacks (`unknown_environment`) or that cannot be connected to (`environment_unreachable`), a pipeline the project lacks (`unknown_pipeline`), a request that is refused as a whole, such as a pipeline that reads no data files or a `--file` of `forget` or `accept` that picks no file (`files_refused`), a target whose lock a run holds when `forget` or `accept` asks for it (`target_lock_held`), a source that `accept` cannot reach (`source_unreachable`), a state schema that is newer than this engine knows (`state_schema_newer`), or older than it needs or, for `accept`, not there yet (`state_schema_older`), a change that could not be written (`state_unwritable`), or any other error: [the codes](codes.md) has each. Stdout is empty |
 
 ## The JSON document
 
