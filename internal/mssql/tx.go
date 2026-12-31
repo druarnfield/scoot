@@ -38,6 +38,9 @@ type Tx struct {
 	// server does not confirm.
 	socket *socket
 	tx     *sql.Tx
+	// begun is the context the transaction was begun under. It says whether
+	// the run it belongs to was stopped, and when that stop's limit comes.
+	begun context.Context
 
 	mu sync.Mutex
 	// failed is the first statement error. No COMMIT is ever sent after it.
@@ -109,7 +112,7 @@ func (s *Server) Begin(ctx context.Context) (*Tx, error) {
 		s.release(conn, err)
 		return nil, s.failed(ctx, err, reading)
 	}
-	tx := &Tx{s: s, conn: conn, socket: socket, tx: begun, stop: make(chan struct{})}
+	tx := &Tx{s: s, conn: conn, socket: socket, tx: begun, begun: ctx, stop: make(chan struct{})}
 	// First, before any lock: no statement of the transaction runs without
 	// it. Sent as a batch with no parameters, or it is undone when the
 	// statement returns.
@@ -387,13 +390,18 @@ func (tx *Tx) Rollback() {
 
 // finish rolls back whatever is open and releases the connection. A
 // rollback the server does not answer in time ends with the socket closed,
-// at which the server rolls the transaction back itself. The connection of
-// a transaction that failed is closed, not used again: what state the
-// session is in is not known.
+// at which the server rolls the transaction back itself. In a stop that time
+// ends at the stop's limit (WithStopLimit): the rollback is the same one,
+// whoever carries it out. The connection of a transaction that failed is
+// closed, not used again: what state the session is in is not known.
 func (tx *Tx) finish() {
 	tx.done = true
 	close(tx.stop)
-	err := ended(context.Background(), tx.socket, tx.s.endWait, tx.tx.Rollback)
+	wait := tx.s.endWait
+	if by, stopped := stopDeadline(tx.begun); stopped {
+		wait = min(wait, max(time.Until(by), 0))
+	}
+	err := ended(context.Background(), tx.socket, wait, tx.tx.Rollback)
 	if err == nil {
 		err = tx.failed
 	}

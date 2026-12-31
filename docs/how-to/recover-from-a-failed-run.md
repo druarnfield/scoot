@@ -102,7 +102,8 @@ Run it again as you would a failed run. Under the same run key `customers` is sk
 - SIGTERM and SIGINT stop scoot within about 5 seconds when the target's server answers: it rolls back, records `interrupted`, starts nothing else, and exits 143 or 130.
 - It has 1.5 seconds of that to record `interrupted`. When the server doesn't answer in that time, scoot warns with `state_unwritable` for each row it couldn't record, and exits. You have nothing to mend: the rows stay `running` in the state schema until a later run of the project and environment marks them.
 - `scoot status` shows those rows as `interrupted` meanwhile, once SQL Server has dropped the stopped run's connection. Until then it shows them as `running`.
-- When the server answers nothing at all, the stop takes longer, because scoot waits up to 10 seconds for the rollback first: 11 to 14 seconds were seen.
+- A stop has 7 seconds as a whole. When the server answers nothing at all, scoot waits that long for the rollback and then closes its connection, at which SQL Server rolls back by itself.
+- At those 7 seconds it gives up what's left, the drop of the load table and its own records, with a warning for each, and exits. A later run drops the table and marks the rows.
 - A run started straight after a stop can fail with `target_lock_held`, because SQL Server may still be rolling the stopped run back. Run it again: it succeeds once that is done.
 - If it has not stopped 15 seconds after the signal it logs a warning and exits with the signal's code anyway; a second signal ends it at once. A run ended that way may be left `running` in the state schema, and a later run records it as `interrupted`.
 - On Windows Ctrl+C stops a run in the same way, and it exits 130.
