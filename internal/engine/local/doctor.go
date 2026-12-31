@@ -288,6 +288,9 @@ func (d *doctor) environment() {
 			return
 		}
 		as = "with Windows authentication as " + account
+		// The checks below name the login, which under Windows
+		// authentication is this account.
+		settings.User = account
 	}
 	d.check(engine.CheckEnvironmentConnects, d.envName, true, "%s", noted(
 		fmt.Sprintf("connected to %s:%d %s, database %s", settings.Host, settings.Port, as, settings.Database),
