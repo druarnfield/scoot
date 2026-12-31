@@ -59,7 +59,7 @@ The how-to pages hold the version too, and the same commit sets it there:
 
 `TestHowToPagesAreAtTheTutorialsVersion` holds every image tag and every `engine:` of those pages to the tutorial's version, but for 0.1.0. It does not read the archive names or the shown output: search `docs/how-to/` for the old version.
 
-Two acts of the install page have never been run with the tag the page names, because that tag was not published when the page was written: `docker pull`, and `docker load` answering `Loaded image:` with that name. Run both once the image is published, and correct the page's row of [what is tested](../reference/what-is-tested.md#the-how-to-pages).
+Two acts of the install page can't be run with the tag the page names until that tag is published: `docker pull`, and `docker load` answering `Loaded image:` with that name. Run both once the image is published, and correct the page's row of [what is tested](../reference/what-is-tested.md#the-how-to-pages).
 
 ## The pages run again by hand
 
@@ -141,7 +141,7 @@ Before anything is published, the scoot last released loads targets and then the
 
 **A failure stops the release:** it fails the job that **Archives** and **Publish** wait for. `TestAFailedUpgradeTestStopsTheRelease` (`internal/release_workflow_test.go`) holds the workflow to that on every pull request.
 
-**It finds the last release by itself,** and no release needs an edit to it. It takes from GitHub the highest version published below the new one, or the highest of all for a rehearsal's `0.0.0`, and pulls that version's image from GHCR. Drafts and versions with a suffix, such as `1.2.0-rc1`, are passed over. It has a pipeline for each strategy: when a release brings a new one, add its pipeline once that release is out, since the older engine must know it too. **Merge is owed:** v0.1.0 has none, so its pipeline, with a watermark, joins this test and the [saved records](#saving-a-releases-records) after the first release that holds it. **So is a sweep:** no released engine has one, so once one does, a run with `--sweep` joins the scenario of the saved records, and later engines are then tested on what it recorded.
+**It finds the last release by itself,** and no release needs an edit to it. It takes from GitHub the highest version published below the new one, or the highest of all for a rehearsal's `0.0.0`, and pulls that version's image from GHCR. Drafts and versions with a suffix, such as `1.2.0-rc1`, are passed over. It has a pipeline for each strategy: when a release brings a new one, add its pipeline once that release is out, since the older engine must know it too. **Merge is owed:** v0.1.0 has none, and 0.3.0, the first release that holds it, is out, so its pipeline, with a watermark, joins this test. The [saved records](#saving-a-releases-records) of 0.3.0 have it already, with a run with `--sweep` and a pipeline that reads data files, so later engines are tested on what each recorded.
 
 To run it by hand, with Docker and `gh` logged in, on an image that is there:
 
@@ -235,13 +235,13 @@ Every later engine must load on from what a released one left in the state schem
 
 | Path | What it is |
 |---|---|
-| `<version>/project/` | The small project the release ran, whose names are all made up |
-| `<version>/records.sql` | The database it left, as a T-SQL script: the state schema, the targets and the sources, each table with its keys, indexes and rows. `$(database)` stands for the database's name. The login and host name of whoever ran it are replaced by made-up ones |
+| `<version>/project/` | The small project the release ran, whose names are all made up. From 0.3.0 it has a `local` source, and `files/` in it holds the data files that source had |
+| `<version>/records.sql` | The database it left, as a T-SQL script: the state schema, the targets and the sources, each table with its keys, defaults, indexes and rows. `$(database)` stands for the database's name, and `$(files)` for the root of the `local` source. The login and host name of whoever ran it are replaced by made-up ones |
 
 To save the records of 1.2.3, once it is published:
 
 1. **Copy the project of the last release** to `internal/testdb/testdata/records/1.2.3/project/` and set its `engine` key to 1.2.3.
-2. **Extend it if the release records something new**: a strategy, say. Add the pipeline to the copy and its steps to `saveScenario` in `internal/testdb/records_save_test.go`, which says what the runs are. An older release's records do not have the addition, so the test must ask for it only where it is there.
+2. **Extend it if the release records something new**: a strategy, say. Add the pipeline to the copy and its steps to `saveScenario` in `internal/testdb/records_save_test.go`, which says what the runs are. An older release's records do not have the addition, so the scenario makes it, and the test asks for it, only where the project has the pipeline. 0.3.0 added a merge past a watermark, a run with `--sweep` and an append over data files. The scenario puts each data file under a root of its own with one fixed modified time, and a restore gives the test's copy that time again, so the files are those the list of loaded files holds.
 3. **Run `make save-records RELEASE=1.2.3`** on Linux, with Docker and `gh` logged in. It downloads the published Linux archive, checks it against the release's `SHA256SUMS`, runs its scoot through the scenario in a database it makes and drops on the test SQL Server, and writes `records.sql` and the checksums. It fails, and writes nothing, if a run does not end as the scenario says, if the database holds something the script cannot (it names it), or if the script does not make the same database again.
 4. **Check that `releasedMigrations` holds every migration of the release**, in `internal/state/released_test.go`: it was [closed](#closing-a-migration) before the tag.
 5. **Read `records.sql`** for anything that is not made up, run `make test-one RUN='^TestARunGoesOnFrom' PKG=./internal/engine/local`, and commit.

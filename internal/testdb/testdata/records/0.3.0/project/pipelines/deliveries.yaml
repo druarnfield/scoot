@@ -1,0 +1,12 @@
+# append over data files: the folder gains a file a night, each loads once,
+# and the day in its name is a column.
+source: drop
+files: 'in/deliveries-{day}.csv'
+format: csv
+target: mart.deliveries
+strategy: append
+columns:
+  delivery_no: nvarchar(20)
+  parcels: int
+  signed_by: nvarchar(60)
+  day: {type: date, format: yyyy-MM-dd}

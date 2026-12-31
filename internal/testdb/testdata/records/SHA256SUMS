@@ -7,3 +7,17 @@ e5ac223ac2bedee39e5cd5100da3d3b35efaa7148f44e77d2c325c6680d1d0de  0.1.0/project/
 b85b68a85f0f7400a2760ad742c66a243232b14256cf19ec5df03be2197be4f2  0.1.0/project/scoot_project.yaml
 e00638931bb7db99b2ba81dbedb0e175c046820d0e51fdbe66a95fb011cbe365  0.1.0/project/sources/shop.yaml
 45a189807cf78dff57901ccae358c4f10f9f0202f8ecba56ffaf594b3f3c96b1  0.1.0/records.sql
+292a3bcf7ee6f6bacf609785051b1fe5cd825ec069a32c50079c8adcd66389ee  0.3.0/project/files/in/deliveries-2026-12-01.csv
+1fe6c5f9b30c0489cba6daf6390c8c2e84386cdda2a82e3bc412d2179b8bb3b0  0.3.0/project/files/in/deliveries-2026-12-02.csv
+e1c07cd7a9fbf867fb4da1fd23a1f1b7ddc6b32f8b9c9a924e38c32402a24c65  0.3.0/project/pipelines/customers.yaml
+7d859d4cafc3475eacfd86f73a4624ac6a6dcd2dd76f0faa9e56e08bc67889a4  0.3.0/project/pipelines/deliveries.yaml
+c5f2d6d7fe647e1c959ae41a5d9122ef9c87f4881053353777d5926e03d37bb5  0.3.0/project/pipelines/orders.yaml
+37f1724f065f6fec65a358bda1caa2c996ac6de9356b1ddeb4914e3268f615fa  0.3.0/project/pipelines/payments.yaml
+8c66207d1d9f4a0b46a374963381fd41bb6ff1065fcb5abf4eabc5ee0168a75f  0.3.0/project/pipelines/refunds.yaml
+73de21af753b8a83a05a6322e95187854ca6944ab5bc8d97fc17d5c20a0a36db  0.3.0/project/pipelines/shipments.yaml
+e5ac223ac2bedee39e5cd5100da3d3b35efaa7148f44e77d2c325c6680d1d0de  0.3.0/project/pipelines/stock_levels.yaml
+9685f4b2d003c30eef242c4d6a25e0c220fbfef5eb6fb8f1d0dea8a75886fce1  0.3.0/project/queries/stock_levels.sql
+b6fb356348a2e607b56552237f7d4ef8bb82e991d3dcea836b5898595c07f25a  0.3.0/project/scoot_project.yaml
+1c93e7e7478df1a50f3bca1b7a4f03886ac778f4ce7abd6cc90a43dfd5bad65d  0.3.0/project/sources/drop.yaml
+e00638931bb7db99b2ba81dbedb0e175c046820d0e51fdbe66a95fb011cbe365  0.3.0/project/sources/shop.yaml
+e6cca1fbdb5961bfca10bb08782e67f13eeba512c487966bb885c59b9e0d9912  0.3.0/records.sql
