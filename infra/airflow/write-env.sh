@@ -42,7 +42,7 @@ fernet() { python3 -c 'import base64, os; print(base64.urlsafe_b64encode(os.uran
 	echo "AIRFLOW__API_AUTH__JWT_SECRET=$(kept AIRFLOW__API_AUTH__JWT_SECRET hex)"
 	echo "SCOOT_IMAGE=$(kept SCOOT_IMAGE echo scoot:dev-servers)"
 	echo "SCOOT_PROJECT_DIR=$(pwd)/project"
-	echo "SCOOT_ADVENTURE_WORKS_IMAGE=$(kept SCOOT_ADVENTURE_WORKS_IMAGE echo scoot:0.3.0-dev-servers)"
+	echo "SCOOT_ADVENTURE_WORKS_IMAGE=$(kept SCOOT_ADVENTURE_WORKS_IMAGE echo scoot:0.3.1-dev-servers)"
 	echo "SCOOT_ADVENTURE_WORKS_PROJECT_DIR=$(pwd)/adventure-works"
 } >"$out.new"
 

@@ -58,7 +58,7 @@ The how-to pages hold the version too, and the same commit sets it there:
 - [Connect to a SQL Server whose certificate is refused](../how-to/connect-to-a-sql-server-whose-certificate-is-refused.md): `engine:` in its project file and its image tag;
 - [Log in to SQL Server with Windows authentication](../how-to/log-in-to-sql-server-with-windows-authentication.md): `engine:` in its project file.
 
-**Install scoot runs `init` through the image, and the tag there must be of the first release that has `init`, or of a later one.** Release 0.3.0 has no `init`, so until the cut that line fails as written. Run it once with the new image before the tag.
+**Install scoot runs `init` through the image, and the tag there must be of the first release that has `init`, or of a later one.** Release 0.3.0 has no `init`, and 0.3.1 is the first that does: the line was run before its tag, with an image built from that commit.
 
 `TestHowToPagesAreAtTheTutorialsVersion` holds every image tag and every `engine:` of those pages to the tutorial's version, but for 0.1.0. It does not read the archive names or the shown output: search `docs/how-to/` for the old version.
 

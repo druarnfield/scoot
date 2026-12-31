@@ -1,6 +1,6 @@
 # scoot_project.yaml
 name: first_csv_file
-engine: 0.3.0
+engine: 0.3.1
 default_environment: dev
 environments:
   dev:

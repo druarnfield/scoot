@@ -68,7 +68,7 @@ func pageFile(t *testing.T, page, path string) string {
 // machine and its servers, which are these pairs and nothing else.
 var airflowFilesOnTheDevMachine = strings.NewReplacer(
 	// The image is a build of the branch, and the project is in the checkout.
-	`IMAGE = "ghcr.io/druarnfield/scoot:0.3.0"`, `IMAGE = os.environ["SCOOT_ADVENTURE_WORKS_IMAGE"]`,
+	`IMAGE = "ghcr.io/druarnfield/scoot:0.3.1"`, `IMAGE = os.environ["SCOOT_ADVENTURE_WORKS_IMAGE"]`,
 	`PROJECT_DIR = "/srv/adventure_works"`, `PROJECT_DIR = os.environ["SCOOT_ADVENTURE_WORKS_PROJECT_DIR"]`,
 	"from datetime import datetime\n", "import os\nfrom datetime import datetime\n",
 	// The Connections that infra/airflow/write-env.sh makes.
