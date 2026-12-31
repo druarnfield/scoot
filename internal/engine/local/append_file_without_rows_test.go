@@ -87,3 +87,26 @@ func TestAFileLoadedWithNoRowsWaitsBehindAChangedFileAndIsStillNew(t *testing.T)
 	loaded(t, first(s.run(t)))
 	theyAre(t, "once the first file is put back the target holds", s.orderNumbers(t), "A-0001 A-0002 A-0003")
 }
+
+// Forgetting a file leaves its rows in the target, and its record goes with
+// what they were: the file is new when it comes back with no rows, and new
+// again when it then comes with some (docs/reference/loaded-files-by-hand.md).
+func TestAFileForgottenWithItsRowsLeftIsNewWithNoRowsAndNewAgainWithRows(t *testing.T) {
+	t.Parallel()
+	s := newDrop(t, testdb.New(t), "in/orders-*.csv", "append")
+	s.put(t, "in/orders-1.csv", mondayOrders)
+	loaded(t, first(s.run(t)))
+	if _, err := s.engine().ForgetFiles(within(t), engine.FilesChangeRequest{ProjectDir: s.dir, Pipeline: "orders", Files: []string{"in/orders-1.csv"}}); err != nil {
+		t.Fatal(err)
+	}
+
+	s.put(t, "in/orders-1.csv", ordersHeader)
+	empty := first(s.run(t))
+	loaded(t, empty)
+	sameLines(t, "after it came back with no rows the list is", s.list(t, empty.RunID), []string{loadedLine("in/orders-1.csv", ordersHeader, 0, "this run")})
+	theyAre(t, "the target holds", s.orderNumbers(t), "A-0001 A-0002")
+
+	s.put(t, "in/orders-1.csv", mondayOrders)
+	loaded(t, first(s.run(t)))
+	theyAre(t, "after it came with rows the target holds", s.orderNumbers(t), "A-0001 A-0001 A-0002 A-0002")
+}
