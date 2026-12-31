@@ -286,7 +286,7 @@ func (a *attempt) connect() *extract.Connection {
 
 func (a *attempt) connectCancelled() {
 	a.t.Helper()
-	a.cancelled("Connect", a.relay.Held(), func(ctx context.Context) error {
+	a.cancelled("Connect", a.heldAndReached(), func(ctx context.Context) error {
 		conn, err := extract.Connect(ctx, a.db, a.server.through(a.relay), noVariables, extract.ConnectOptions{Retry: true})
 		if err == nil {
 			conn.Close()
@@ -297,6 +297,29 @@ func (a *attempt) connectCancelled() {
 		a.t.Error("the connect was cancelled before it reached the server")
 	}
 	a.nothingLeft()
+}
+
+// heldAndReached is closed once the relay holds and has taken a connection.
+// A relay told to hold before anything is sent holds with no connect made
+// yet, and a busy machine may be long in making one.
+func (a *attempt) heldAndReached() <-chan struct{} {
+	reached := make(chan struct{})
+	ended := a.t.Context().Done()
+	go func() {
+		for made := 0; made == 0; made, _ = a.relay.Counts() {
+			select {
+			case <-ended:
+				return
+			case <-time.After(5 * time.Millisecond):
+			}
+		}
+		select {
+		case <-ended:
+		case <-a.relay.Held():
+			close(reached)
+		}
+	}()
+	return reached
 }
 
 // cancelled makes a call, cancels it a moment after the fault has begun, and
