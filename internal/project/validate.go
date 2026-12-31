@@ -97,7 +97,7 @@ func (l *loader) validateProjectFile() {
 
 // maxProjectName is the longest project name the records hold, in UTF-16
 // code units: every table of the state schema keeps it in an nvarchar(128).
-const maxProjectName = 128
+const maxProjectName = engine.MaxProjectName
 
 // minRetentionDays is the shortest retention period. Pruning forgets run
 // keys, and a retry that comes after its key is gone loads again.

@@ -22,8 +22,11 @@ const (
 // flags are the flags a command takes, by name, each with where its value
 // goes: a *string for a flag that takes one value, a *[]string for one that
 // takes one or more (--select a b, --select a --select b and --select=a all
-// work), a *bool for one that takes none.
+// work), a *bool for one that takes none. Under argument is the *string of
+// the one argument of a command that takes it anywhere on its line.
 type flags map[string]any
+
+const argument = ""
 
 func (f flags) parse(command string, args []string) error {
 	for i := 0; i < len(args); i++ {
@@ -31,7 +34,17 @@ func (f flags) parse(command string, args []string) error {
 		target, known := f[name]
 		switch {
 		case !strings.HasPrefix(name, "-"):
-			return usageError(fmt.Sprintf("%s takes no argument, found %q", command, args[i]))
+			given, takes := f[argument].(*string)
+			switch {
+			case !takes:
+				return usageError(fmt.Sprintf("%s takes no argument, found %q", command, args[i]))
+			case args[i] == "":
+				return usageError(fmt.Sprintf("the argument of %s must not be empty", command))
+			case *given != "":
+				return usageError(fmt.Sprintf("%s takes one argument, found %q as well", command, args[i]))
+			}
+			*given = args[i]
+			continue
 		case !known:
 			return usageError(fmt.Sprintf("%s has no flag %q", command, name))
 		}
@@ -81,7 +94,7 @@ var errFlagsAsked = errors.New("the command was asked for its flags only")
 // reads nothing.
 func (a App) parse(f flags, command string, args []string) error {
 	if a.flagsAsked != nil {
-		*a.flagsAsked = slices.Sorted(maps.Keys(f))
+		*a.flagsAsked = slices.DeleteFunc(slices.Sorted(maps.Keys(f)), func(name string) bool { return name == argument })
 		return errFlagsAsked
 	}
 	return f.parse(command, args)

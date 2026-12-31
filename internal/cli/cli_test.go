@@ -63,7 +63,7 @@ func TestAUsageErrorExitsTwo(t *testing.T) {
 		"an unknown command":    {"frobnicate"},
 		"an argument too many":  {"--version", "extra"},
 		"a flag given a value":  {"--version=yes"},
-		"a command not built":   {"init"},
+		"a command not built":   {"deploy"},
 		"an empty argument":     {""},
 		"a single dash":         {"-"},
 		"version as a command":  {"version"},

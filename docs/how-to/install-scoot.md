@@ -1,6 +1,6 @@
 # Install scoot
 
-For the operator who puts scoot on a server: how to install the image or the binary, carry the image to a server that can't reach the registry, check that the server can run your project, and give the image the commands the other pages write.
+For the operator who puts scoot on a server: how to install the image or the binary, carry the image to a server that can't reach the registry, start a project, check that the server can run it, and give the image the commands the other pages write.
 
 Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
 
@@ -118,9 +118,32 @@ Tested in part: [what is tested](../reference/what-is-tested.md#the-windows-bina
 
 [A release](../reference/releases.md#what-an-archive-holds) says what else each archive holds.
 
+## Start a project
+
+If you have a project already, go on to [the next section](#check-that-the-server-can-run-your-project). Otherwise `scoot init` writes one that is valid as it stands: a project file with one environment, `dev`, the folders a project has, and a `scoot.env` for your login that its `.gitignore` keeps out of the repository. It has no source or pipeline yet.
+
+1. On the machine where you write pipelines, make the project. The folder's name becomes the project's.
+
+   ```sh
+   scoot init adventure_works
+   ```
+
+   With the image, make the folder first and mount it so that it can be written to. `--user` makes the files yours, where they'd otherwise belong to the image's own user or not be written at all, and `--name` is needed because the folder is always `/project` inside.
+
+   ```sh
+   mkdir adventure_works
+   docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/adventure_works":/project ghcr.io/druarnfield/scoot:0.3.0 init --name adventure_works
+   ```
+
+2. In `scoot_project.yaml`, set `host` and `database` to your own server and the database to load into.
+
+3. Put the login in `scoot.env`, after each `=` and with no quotes.
+
+On Windows, `scoot init --windows-auth` leaves the login out, and scoot logs in as your Windows account. [`scoot init`](../reference/scoot-init.md) has every flag, and what it does with files that are there already.
+
 ## Check that the server can run your project
 
-A project is a folder with a file `scoot_project.yaml`, a folder `sources` and a folder `pipelines`: [the layout of a project](../reference/project-layout.md). To start a project, write this file in a new folder: `name` is the name scoot's records keep the project's runs under, and `database` is the database it loads into. Its `engine` key must equal the engine's version exactly, patch included, for the image and for a binary:
+A project is a folder with a file `scoot_project.yaml`, a folder `sources` and a folder `pipelines`: [the layout of a project](../reference/project-layout.md). To start a project, write this file in a new folder, or have [`scoot init`](#start-a-project) write one like it: `name` is the name scoot's records keep the project's runs under, and `database` is the database it loads into. Its `engine` key must equal the engine's version exactly, patch included, for the image and for a binary:
 
 ```yaml
 # scoot_project.yaml
@@ -175,7 +198,7 @@ On the machine where you write pipelines, you can put your variables in one file
    WAREHOUSE_PASSWORD=not-a-real-one
    ```
 
-2. Keep it out of the project's repository, because it holds your passwords. Add these two names to the project's `.gitignore`:
+2. Keep it out of the project's repository, because it holds your passwords. Add these two names to the project's `.gitignore`, where a project that `scoot init` started has them already:
 
    ```text
    dev.env

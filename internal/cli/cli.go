@@ -28,6 +28,15 @@ const (
 )
 
 const usage = `Usage:
+  scoot init [DIR] [--name NAME] [--windows-auth] [--format text|json]
+             [LOG FLAGS]
+                     start a project in DIR, or in the working directory: a
+                     project file with one environment, dev, which validate
+                     accepts as written; the directories sources, pipelines
+                     and queries; a scoot.env to fill in with the login; and a
+                     .gitignore that keeps it out of the repository. A file that is there already is left as it
+                     is, but for the lines a .gitignore lacks. Refused, with
+                     nothing written, where there is a project already
   scoot run [--project-dir DIR] [--environment NAME] [--env-file PATH]
             [--select SELECTOR...] [--exclude SELECTOR...] [--run-key KEY]
             [--full-refresh | --reread | --reread-from VALUE | --sweep]
@@ -125,6 +134,13 @@ const usage = `Usage:
   scoot --version    print the engine and DuckDB versions
   scoot --help       print this help
 
+  --name NAME        the new project's name, and its dev environment's
+                     database; the default is made of the directory's name:
+                     in lower case, with _ for every character but a to z, 0
+                     to 9 and _
+  --windows-auth     have the new project's dev environment log in as the
+                     Windows account scoot runs as, with no user, password or
+                     scoot.env
   --project-dir DIR  the project directory; the default is the working directory
   --environment NAME, -e NAME
                      the environment to run or plan against; the default is
@@ -133,7 +149,7 @@ const usage = `Usage:
                      that gives scoot the variables the shell has not set:
                      the shell's value wins. The default is scoot.env in the
                      project directory, when it is there. One log line names
-                     the file that was read. validate reads none
+                     the file that was read. validate and init read none
   --select SELECTOR...
                      the pipelines to run, plan or show: each selector is a pipeline's
                      exact name or tag:TAG, and several select the union; the
@@ -214,7 +230,7 @@ const usage = `Usage:
 Log lines are coloured only when stderr is a terminal and NO_COLOR is unset.
 
 run writes log lines to stderr and nothing to stdout. plan, status, files,
-validate, doctor and preview write their result to stdout.
+validate, doctor, preview and init write their result to stdout.
 
 Exit codes: 0 nothing bad found, 1 a problem is reported (a pipeline run
 failed, a plan has a blocked pipeline, validate found a problem,
@@ -351,6 +367,8 @@ func (a App) run(ctx context.Context, args []string) (int, error) {
 			return 0, usageError("--version takes no arguments")
 		}
 		return ExitOK, a.version(ctx)
+	case arg == "init":
+		return a.initCommand(ctx, args[1:])
 	case arg == "validate":
 		return a.validate(ctx, args[1:])
 	case arg == "run":
