@@ -19,7 +19,7 @@ Read whole: the spec file, `docs/agents/parallel-runs.md`, `scripts/agents/READM
 - State in `~/.cache/scoot-<run>/`: `reports/`, `results/`, `logs/`, `notes/`, `flake-ledger.md`, `calls.md`, `rulings.md`, `fix-list.md`, `untested.md`, `env.sh` with the variables the scripts' README names, and `brief.md` with what binds every implementer of this run.
 - Fast-forward the main checkout, which the scripts are read from, and tell the owner.
 - The integration branch `feat/<name>` from `origin/main`, in a worktree of its own.
-- A draft pull request to `main` after the first landing, with a list `Landed` you add to at each one.
+- A list `landed.md` in the state directory, which you add to at each landing. No pull request to `main` yet: an open one, draft or not, runs every push to the integration branch a second time. It is opened at the end of the stage.
 
 ## 3. Ask the owner
 
@@ -48,11 +48,11 @@ Repeat until no ticket is open.
 
 **Conflicts.** `git merge-tree --write-tree` between the tip and each reported branch, and between reported branches, tells you before `land.sh` does. A branch that conflicts is merged with a named tip, once, by its own implementer, who then marks the report's second line `MERGED <tip>`. A merger agent on the strongest model does it only when the implementer is gone, and reads the whole diff of each shared package, since a merge that applies cleanly can still be wrong.
 
-**Land.** `land.sh <n>...`. A checkpoint lands after the owner approves its pull request into the integration branch, and its own full run passes before the owner is asked.
+**Land.** `land.sh <n>...`, with every reported ticket of the batch that merges cleanly in the one call: a landing is one full run however many tickets it holds. A checkpoint lands after the owner approves its pull request into the integration branch, and its own full run passes before the owner is asked.
 
 **A failed run.** Every failure gets a ledger line with its exact text. Diagnose at the first sighting when the text points at the product: a table left behind, a call that did not return, a wrong message. Re-run the failed jobs only after the line is written.
 
-**After a landing.** Add to `Landed`, and tell the next tickets which note to read. Then bring the run's three lists up to date, since your context will be summarised and these will not: `rulings.md` (each answer of the owner's, with the date and what it settled), `fix-list.md` (what is put off to the fix pass), `untested.md` (each "not run or measured" that no later ticket picked up).
+**After a landing.** Add to `landed.md`, and tell the next tickets which note to read. Then bring the run's three lists up to date, since your context will be summarised and these will not: `rulings.md` (each answer of the owner's, with the date and what it settled), `fix-list.md` (what is put off to the fix pass), `untested.md` (each "not run or measured" that no later ticket picked up).
 
 ## 6. Keep the owner current
 
@@ -68,6 +68,6 @@ When the last ticket of a stage has landed, and before the next stage's tickets 
 4. The fix pass: implementers by area with lists that share no file (`launch.sh <name> <slug> "" "<the task>"`), each fix begun with a failing test, with `fix-list.md` among their lists. The documents' implementer lands last and merges the others' tip.
 5. The `code-review` skill on the stage's diff.
 6. Each undiagnosed ledger entry is filed as an issue with its lines, and each entry of `untested.md` that needs what no agent has (a real service, a machine, a program only the owner can open) is put to the owner.
-7. The stage's pull request to `main` is marked ready. The owner merges it, and the next stage's integration branch is cut from `main`.
+7. The stage's pull request to `main` is opened, ready and not a draft, with `landed.md`, the owner's rulings and what is untested in its body. The owner merges it, and the next stage's integration branch is cut from `main`.
 
 At the end of the last stage, remove the worktrees and every branch pushed for a measurement.

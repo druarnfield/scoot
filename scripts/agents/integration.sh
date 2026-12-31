@@ -3,10 +3,10 @@
 #
 # Every full run of the integration branch that failed and is not in the flake
 # ledger, with its failed tests. Exits 1 when there is one. A run counts as
-# seen when its id is in the ledger, with the test and the error. The runs of
-# the ticket branches do not stand in for these: a merge is run again on the
-# integration branch, and a test that fails now and then can pass on the one
-# and fail on the other.
+# seen when its id is in the ledger, with the test and the error. These are
+# the runs that verify a landing: land.sh pushes each merged state here and
+# waits for its run, and a ticket branch's own run (ci.sh) is of the ticket
+# alone.
 #
 # --wait first waits for the runs still going. Use it before the pull request.
 # land.sh runs it without, before it merges.

@@ -97,24 +97,31 @@ grep -q 'a hidden sheet counts' "$AGENT_STATE/calls.md"; check "calls.md has wha
 grep -q 'touches g' "$FAKE_LOG"; check "comment has For the merge" $?
 grep -q 'Verification' "$FAKE_LOG"; [ $? -ne 0 ]; check "comment omits other sections" $?
 
-# 2. Integration moved on: merged tree differs, run is waited for.
+# 2. Integration moved on: merged tree differs. The merged state goes to the
+# integration branch, and its run there is the one waited for: one run a
+# landing, and none on the ticket branch.
 setup
 commit_on "$T/tk" f
 commit_on "$T/integ" g; git -C "$T/integ" push -q origin feat/int
 out=$("$here/land.sh" 7 2>&1); rc=$?
 check "merged landing exits 0" $rc
-[ "$(pushed ticket/7-x)" = "$(git -C "$T/integ" rev-parse HEAD)" ]; check "merged state pushed to ticket branch" $?
+[ "$(pushed feat/int)" = "$(git -C "$T/integ" rev-parse HEAD)" ]; check "merged state pushed to the integration branch" $?
+[ -z "$(pushed ticket/7-x)" ]; check "merged state not pushed to the ticket branch" $?
+grep -q "run list --branch feat/int --commit $(git -C "$T/integ" rev-parse HEAD)" "$FAKE_LOG"; check "the run looked for is the integration branch's" $?
 grep -q 'run watch 4242' "$FAKE_LOG"; check "run watched" $?
+[ "$(grep -c 'run watch' "$FAKE_LOG")" = 1 ]; check "one run a landing" $?
 grep -q '4242' <(grep 'issue close' "$FAKE_LOG"); check "comment carries run id" $?
 
-# 3. Failed run: nothing on integration, ticket open, log saved with failed tests.
+# 3. Failed run: the merged state is on the integration branch, where it ran;
+# the ticket stays open, and the log is saved with the failed tests.
 setup
 commit_on "$T/tk" f
 commit_on "$T/integ" g; git -C "$T/integ" push -q origin feat/int
-before=$(pushed feat/int)
 out=$(FAKE_RUN_RESULT=fail "$here/land.sh" 7 2>&1); rc=$?
 [ $rc -ne 0 ]; check "failed run exits non-zero" $?
-[ "$(pushed feat/int)" = "$before" ]; check "failed run: integration not pushed" $?
+[ "$(pushed feat/int)" = "$(git -C "$T/integ" rev-parse HEAD)" ]; check "failed run: the merged state is on the integration branch" $?
+[ -z "$(pushed ticket/7-x)" ]; check "failed run: nothing pushed to the ticket branch" $?
+grep -q 'left open: 7; add its line to the ledger' <<<"$out"; check "failed run: says the ticket is open and the ledger wants a line" $?
 grep -q 'issue close' "$FAKE_LOG"; [ $? -ne 0 ]; check "failed run: ticket not closed" $?
 grep -q 'TestBroken' <<<"$out"; check "failed tests printed" $?
 ls "$AGENT_STATE"/results/7-land-4242.log >/dev/null 2>&1; check "log saved under results/" $?
