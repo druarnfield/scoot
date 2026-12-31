@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -291,6 +292,21 @@ func TestAnExistingGitignoreGainsEachLineItLacksOnce(t *testing.T) {
 		"Windows' newlines": {"*.log\r\nscoot.env\r\n", "*.log\r\nscoot.env\r\ndev.env\r\n"},
 		"a comment":         {"# scoot.env\n", "# scoot.env\nscoot.env\ndev.env\n"},
 		"empty":             {"", "scoot.env\ndev.env\n"},
+		// Git drops the spaces at a line's end and the newline's carriage
+		// return, and nothing else: with a tab the line names another file.
+		"a space at the end": {"scoot.env  \ndev.env \r\n", "scoot.env  \ndev.env \r\n"},
+		"a tab at the end":   {"scoot.env\t\ndev.env\n", "scoot.env\t\ndev.env\nscoot.env\n"},
+		// A later line that starts with ! takes a file back in.
+		"un-ignored by name":       {"scoot.env\ndev.env\n!scoot.env\n", "scoot.env\ndev.env\n!scoot.env\nscoot.env\n"},
+		"un-ignored by a pattern":  {"scoot.env\ndev.env\n!*.env\n", "scoot.env\ndev.env\n!*.env\nscoot.env\ndev.env\n"},
+		"un-ignored from the root": {"scoot.env\ndev.env\n!/dev.env\n", "scoot.env\ndev.env\n!/dev.env\ndev.env\n"},
+		"un-ignored at any depth":  {"scoot.env\ndev.env\n!**/dev.env\n", "scoot.env\ndev.env\n!**/dev.env\ndev.env\n"},
+		"un-ignored by a set":      {"scoot.env\ndev.env\n![!a-d]*.env\n", "scoot.env\ndev.env\n![!a-d]*.env\nscoot.env\n"},
+		"un-ignored by a class":    {"scoot.env\ndev.env\n![[:alpha:]]*.env\n", "scoot.env\ndev.env\n![[:alpha:]]*.env\nscoot.env\ndev.env\n"},
+		// Git heeds letter case or not by its settings, and init asks no git.
+		"un-ignored in capitals":    {"scoot.env\ndev.env\n!SCOOT.ENV\n", "scoot.env\ndev.env\n!SCOOT.ENV\nscoot.env\n"},
+		"ignored again after it":    {"!*.env\nscoot.env\ndev.env\n", "!*.env\nscoot.env\ndev.env\n"},
+		"other files taken back in": {"scoot.env\ndev.env\n!keep.env\n!conf/*.env\n!*.env/\n", "scoot.env\ndev.env\n!keep.env\n!conf/*.env\n!*.env/\n"},
 	} {
 		t.Run(what, func(t *testing.T) {
 			dir := filepath.Join(t.TempDir(), "adventure_works")
@@ -309,7 +325,33 @@ func TestAnExistingGitignoreGainsEachLineItLacksOnce(t *testing.T) {
 			if want := "  " + word + strings.Repeat(" ", 9-len(word)) + ".gitignore\n"; !strings.Contains(r.stdout, want) {
 				t.Errorf("stdout does not say %q:\n%s", want, r.stdout)
 			}
+			wantGitIgnores(t, dir, "scoot.env", "dev.env")
 		})
+	}
+}
+
+// wantGitIgnores asks git itself, in a repository made of the directory,
+// whether it ignores each file. It asks nothing where there is no git.
+func wantGitIgnores(t *testing.T, dir string, files ...string) {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Log("there is no git here to ask")
+		return
+	}
+	git := func(args ...string) (string, error) {
+		cmd := exec.Command("git", append([]string{"-C", dir, "-c", "safe.directory=*"}, args...)...)
+		// The machine's own settings may name an ignore file.
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1", "XDG_CONFIG_HOME="+t.TempDir())
+		out, err := cmd.CombinedOutput()
+		return string(out), err
+	}
+	if out, err := git("init", "--quiet"); err != nil {
+		t.Fatalf("git init: %v\n%s", err, out)
+	}
+	for _, file := range files {
+		if out, err := git("check-ignore", file); err != nil || strings.TrimSpace(out) != file {
+			t.Errorf("git does not ignore %s (%v): %s", file, err, out)
+		}
 	}
 }
 

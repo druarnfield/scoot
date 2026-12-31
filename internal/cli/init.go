@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -182,6 +183,38 @@ func writeNew(path, text string) error {
 	return errors.Join(err, f.Close())
 }
 
+// ignoredByName reports whether a .gitignore's lines hold a file's name with
+// no line after it that takes the file back in: of the lines that match a
+// file, git heeds the last.
+func ignoredByName(lines []string, name string) bool {
+	held := false
+	for _, line := range lines {
+		if line == name {
+			held = true
+		} else if pattern, negated := strings.CutPrefix(line, "!"); negated && mayMatch(pattern, name) {
+			held = false
+		}
+	}
+	return held
+}
+
+// mayMatch reports whether a pattern of a .gitignore matches a file beside
+// it. Where it cannot tell it says yes, which costs a line written twice,
+// where a wrong no costs a password in a repository: so letter case, which
+// git heeds or not by its settings, counts for nothing.
+func mayMatch(pattern, name string) bool {
+	pattern = strings.TrimPrefix(pattern, "/")
+	for strings.HasPrefix(pattern, "**/") {
+		pattern = strings.TrimPrefix(pattern, "**/")
+	}
+	if strings.Contains(pattern, "[[:") {
+		return true // a class, such as [[:alpha:]], which path.Match does not read
+	}
+	pattern = strings.ReplaceAll(pattern, "[!", "[^")
+	matched, err := path.Match(strings.ToLower(pattern), strings.ToLower(name))
+	return matched || err != nil
+}
+
 // ignoreEnvFiles writes the .gitignore, or adds to the one that is there the
 // lines it lacks, with the newline it uses. It runs no git.
 func ignoreEnvFiles(dir string, result *engine.InitResult) error {
@@ -201,12 +234,13 @@ func ignoreEnvFiles(dir string, result *engine.InitResult) error {
 	}
 	lines := strings.Split(text, "\n")
 	for i := range lines {
-		lines[i] = strings.TrimRight(lines[i], " \t\r")
+		// What git drops at a line's end. A tab it keeps, as part of the name.
+		lines[i] = strings.TrimRight(lines[i], " \r")
 	}
 	added := ""
-	for _, line := range gitignoreLines {
-		if !slices.Contains(lines, line) {
-			added += line + newline
+	for _, name := range gitignoreLines {
+		if !ignoredByName(lines, name) {
+			added += name + newline
 		}
 	}
 	if added == "" {
