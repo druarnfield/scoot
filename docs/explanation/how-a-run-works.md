@@ -43,7 +43,7 @@ Two cases are less tidy. If the process ends after the commit but before the run
 
 ## Why scoot doesn't try again by itself
 
-A failed pipeline run is never run again by scoot. Within a pipeline run it makes up to three attempts at three things, and only after a lost connection: a chunk or an unchunked extract read from an SSAS source, the fetch of a remote data file, and the second listing of a remote source, which checks that no file changed while it was fetched. The first listing, which finds the files to read, is made once. An SSAS source gets the same after one kind of lock conflict, which [Operating an SSAS source](../reference/operating-an-ssas-source.md) names. That is all. When a run fails you find out why, and you or your scheduler run it again.
+A failed pipeline run is never run again by scoot. Within a pipeline run it makes up to three attempts at three things, and only after a lost connection: a chunk or an unchunked extract read from an SSAS source, the fetch of a remote data file, and a listing of a remote source, both the first, which finds the files to read, and the second, which checks that no file changed while it was fetched. An SSAS source gets the same after one kind of lock conflict, which [Operating an SSAS source](../reference/operating-an-ssas-source.md) names. That is all. When a run fails you find out why, and you or your scheduler run it again.
 
 That is safe because of the stages above, with one exception that you should know. A second successful `append` of the same rows from a table or a query loads them twice, and scoot can't detect it. So when two pipelines are selected and one fails, running the same command again would append the other one's rows a second time.
 

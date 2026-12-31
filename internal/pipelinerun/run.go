@@ -337,6 +337,9 @@ func (r *run) stages(ctx context.Context) *failure {
 	if err != nil {
 		return r.recordsFailure(err, "could not read what is at %s", target)
 	}
+	if facts.LoginRefused != "" {
+		r.Refused.remember(r.Source.Name, facts.LoginRefused)
+	}
 	decision := plan.Decide(facts.Input)
 	// What the listing of a pipeline that reads data files found is recorded
 	// before anything is done about it, so that it stays however this ends.
