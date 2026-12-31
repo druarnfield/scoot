@@ -35,11 +35,12 @@ func (a App) suggestCommand(ctx context.Context, args []string) (int, error) {
 	req := engine.SuggestRequest{Of: args[0], ProjectDir: ".", MaxRecords: SuggestRecords, LastRecords: SuggestLastRecords}
 	format, header, records := formatText, "", ""
 	var table, allRecords bool
+	var env envFile
 	var log logOptions
-	err := a.parse(log.add(flags{
+	err := a.parse(log.add(env.add(flags{
 		"--project-dir": &req.ProjectDir, "--sheet": &req.Sheet, "--range": &req.Range, "--header": &header, "--password-env": &req.PasswordEnv,
 		"--records": &records, "--all-records": &allRecords, "--table": &table, "--format": &format,
-	}), "suggest", args[1:])
+	})), "suggest", args[1:])
 	if err == nil {
 		err = a.applyLog(log)
 	}
@@ -59,6 +60,9 @@ func (a App) suggestCommand(ctx context.Context, args []string) (int, error) {
 		if req.HeaderFirst, req.HeaderLast, err = headerRows(header); err != nil {
 			return 0, err
 		}
+	}
+	if err := a.useEnvFile(env, req.ProjectDir, log); err != nil {
+		return 0, err
 	}
 	result, err := a.Engine(a.engineOptions()).Suggest(ctx, req)
 	if err != nil {

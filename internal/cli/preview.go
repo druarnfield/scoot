@@ -51,8 +51,9 @@ func (a App) previewCommand(ctx context.Context, args []string) (int, error) {
 	pipeline, args := args[0], args[1:]
 	projectDir, file, format, records := ".", "", formatText, ""
 	var allFiles, allRecords, table bool
+	var env envFile
 	var log logOptions
-	err := a.parse(log.add(flags{"--project-dir": &projectDir, "--file": &file, "--all-files": &allFiles, "--table": &table, "--format": &format, "--records": &records, "--all-records": &allRecords}), "preview", args)
+	err := a.parse(log.add(env.add(flags{"--project-dir": &projectDir, "--file": &file, "--all-files": &allFiles, "--table": &table, "--format": &format, "--records": &records, "--all-records": &allRecords})), "preview", args)
 	if err == nil {
 		err = a.applyLog(log)
 	}
@@ -64,6 +65,9 @@ func (a App) previewCommand(ctx context.Context, args []string) (int, error) {
 	}
 	most, err := shownRecords(records, allRecords, PreviewRecords)
 	if err != nil {
+		return 0, err
+	}
+	if err := a.useEnvFile(env, projectDir, log); err != nil {
 		return 0, err
 	}
 	result, err := a.Engine(a.engineOptions()).Preview(ctx, engine.PreviewRequest{ProjectDir: projectDir, Pipeline: pipeline, File: file, AllFiles: allFiles, MaxRecords: most})

@@ -7,6 +7,7 @@ For the operator: every flag of `scoot doctor`, its exit codes and its JSON docu
 | `--project-dir DIR` | The working directory, if it holds a project | The project's directory, the one that holds `scoot_project.yaml` |
 | `--environment NAME`, `-e NAME` | `SCOOT_ENVIRONMENT`, then the project's `default_environment` | The [environment](project-file.md) the command connects to |
 | `--format text\|json` | `text` | The form of the result on stdout. `json` prints [the JSON document](#the-json-document) |
+| `--env-file PATH` | `scoot.env` in the project's directory, when it is there | The [env file](variables.md#the-env-file) that gives the variables the shell has not set. A `PATH` that does not exist is an error |
 | `--log-format text\|json` | `SCOOT_LOG_FORMAT`, then `text` | The form of the log lines on stderr. [What you may rely on](what-you-may-rely-on.md) names the fields of a JSON line |
 | `--log-level debug\|info\|warn\|error` | `info` | The lowest level logged. SQL statements are logged at `debug` |
 
@@ -27,7 +28,7 @@ For the operator: every flag of `scoot doctor`, its exit codes and its JSON docu
 |---|---|
 | 0 | No check failed. A warning does not change the exit code |
 | 1 | At least one check failed. Every line is printed, and with `--format json` the document is whole |
-| 2 | No check was made: a usage error, a project that is not valid (`invalid_project`), a `--project-dir` with no project (`no_project`), an environment the project lacks (`unknown_environment`), or any other error: [the codes](codes.md) has each. Stdout is empty |
+| 2 | No check was made: a usage error, an env file that cannot be read, a project that is not valid (`invalid_project`), a `--project-dir` with no project (`no_project`), an environment the project lacks (`unknown_environment`), or any other error: [the codes](codes.md) has each. Stdout is empty |
 
 ## The JSON document
 

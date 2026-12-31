@@ -14,6 +14,7 @@ For the person who writes a project's files or runs scoot: every flag of `scoot 
 | `--reread-from VALUE` | None | Plans a reread from `VALUE` of the watermark column on, for one selected merge with a watermark. [Reading again from a value](reread.md#reading-again-from-a-value) |
 | `--sweep` | Off | Plans [a sweep](sweep.md): the plan says which merges would compare their rows first, and on which pipelines the sweep has no effect and why |
 | `--run-key KEY` | None | Plans a run under this key: a pipeline that already succeeded under it shows as skipped, with the run it succeeded in. Up to 200 characters |
+| `--env-file PATH` | `scoot.env` in the project's directory, when it is there | The [env file](variables.md#the-env-file) that gives the variables the shell has not set. A `PATH` that does not exist is an error |
 | `--log-format text\|json` | `SCOOT_LOG_FORMAT`, then `text` | The form of the log lines on stderr. [What you may rely on](what-you-may-rely-on.md) names the fields of a JSON line |
 | `--log-level debug\|info\|warn\|error` | `info` | The lowest level logged. SQL statements are logged at `debug` |
 
@@ -43,7 +44,7 @@ The second line of the text says what the plan read:
 |---|---|
 | 0 | No selected pipeline is blocked. A skipped pipeline is not a block |
 | 1 | The plan was made and at least one pipeline is blocked. With `--format json` the document is whole |
-| 2 | No plan was made: a usage error, a project that is not valid (`invalid_project`), no project (`no_project`), a variable that is not set (`missing_env_var`), an environment the project lacks (`unknown_environment`) or that cannot be connected to (`environment_unreachable`), a selector that matches nothing (`selector_matches_nothing`), an exclusion that leaves nothing (`empty_selection`), flags refused as above (`reread_refused`, `sweep_refused`), a state schema that is newer than this engine knows (`state_schema_newer`) or older than it needs (`state_schema_older`), or any other error: [the codes](codes.md) has each. Stdout is empty |
+| 2 | No plan was made: a usage error, an env file that cannot be read, a project that is not valid (`invalid_project`), no project (`no_project`), a variable that is not set (`missing_env_var`), an environment the project lacks (`unknown_environment`) or that cannot be connected to (`environment_unreachable`), a selector that matches nothing (`selector_matches_nothing`), an exclusion that leaves nothing (`empty_selection`), flags refused as above (`reread_refused`, `sweep_refused`), a state schema that is newer than this engine knows (`state_schema_newer`) or older than it needs (`state_schema_older`), or any other error: [the codes](codes.md) has each. Stdout is empty |
 
 ## The JSON document
 

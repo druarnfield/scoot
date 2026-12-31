@@ -54,7 +54,14 @@ docker run --rm --env-file dev.env -v "$PWD":/project:ro ghcr.io/druarnfield/sco
 docker run --rm --env-file dev.env -v "$PWD":/project:ro ghcr.io/druarnfield/scoot:<version> run --select tag:nightly
 ```
 
-The same two with the binary, from the project's directory. The variables an env file gives the image are the shell's own here:
+The same two with the binary, from the project's directory. It takes the same env file, which gives it the variables the shell has not set ([The env file](variables.md#the-env-file)):
+
+```sh
+scoot plan --env-file dev.env
+scoot run --env-file dev.env --select tag:nightly
+```
+
+Or set the variables in the shell:
 
 ```sh
 export SCOOT_DEV_HOST=sql01   # and every other variable the project refers to

@@ -14,7 +14,7 @@ For the person who writes a project's files: every flag of `scoot validate`, its
 - A value follows its flag after a space or after `=`: `--format json` and `--format=json` are the same.
 - A flag given a value it does not take, a flag the command does not have and a flag with its value missing are usage errors: one `ERROR` line on stderr that ends "see scoot --help for usage", nothing on stdout, and exit 2.
 - It takes no argument: `scoot validate extra` is a usage error.
-- It needs no variable of the project to be set. It names those the project refers to, in the text form on a line "Environment variables referenced:".
+- It needs no variable of the project to be set, and does not read the [env file](variables.md#the-env-file). It names those the project refers to, in the text form on a line "Environment variables referenced:".
 - The text form prints one line for each problem, as `path:line: message`, then a count of problems and files; or one line that says the project is valid.
 
 ## Exit codes

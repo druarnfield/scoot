@@ -7,11 +7,13 @@ package local_test
 // None of these needs a database.
 
 import (
+	"context"
 	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/druarnfield/scoot/internal/engine"
+	"github.com/druarnfield/scoot/internal/engine/local"
 )
 
 // byReference is a project whose environment and whose source each take
@@ -149,4 +151,33 @@ func TestDoctorChecksOnlyTheVariablesAuthenticationNeeds(t *testing.T) {
 	}
 	absent(t, result, engine.CheckEnvironmentConnects)
 	absent(t, result, engine.CheckSourceConnects)
+}
+
+// With an env file read (issue #507), the error for the authentication's
+// variable names the file too, and doctor's env_var_set does; the user's and
+// the password's variables are still left out under windows.
+func TestAnUnsetAuthenticationVariableIsSaidToBeInNeitherTheShellNorTheEnvFile(t *testing.T) {
+	notOnWindows(t)
+	dir := byReference(t)
+	vars := tempDirOnly(t)
+	vars["DEV_AUTH"] = "windows"
+	eng := local.New(engine.Options{LookupEnv: env(vars), EnvFile: "scoot.env"})
+
+	_, err := eng.Run(context.Background(), engine.RunRequest{ProjectDir: dir})
+	if got, want := engineError(t, err, engine.CodeMissingEnvVar).Message, "the environment variable ERP_AUTH must be set and not empty: it is set in neither the shell nor the env file scoot.env"; got != want {
+		t.Errorf("message %q, want %q", got, want)
+	}
+
+	result, err := doctorOn(t, eng, engine.DoctorRequest{ProjectDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := check(t, result, engine.CheckEnvVarSet, "ERP_AUTH"); c.OK || c.Message != "not set, or set to nothing, in both the shell and the env file scoot.env" {
+		t.Errorf("env_var_set of ERP_AUTH: %+v", c)
+	}
+	for _, c := range result.Checks {
+		if c.Check == engine.CheckEnvVarSet && (strings.HasSuffix(c.Subject, "_USER") || strings.HasSuffix(c.Subject, "_PASSWORD")) {
+			t.Errorf("doctor checked a variable that is not read: %+v", c)
+		}
+	}
 }

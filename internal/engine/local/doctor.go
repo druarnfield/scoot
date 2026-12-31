@@ -63,7 +63,7 @@ func (e *Engine) Doctor(ctx context.Context, req engine.DoctorRequest) (result e
 	}
 	defer db.Close()
 
-	d := &doctor{engine: e, ctx: ctx, db: db, project: p, envName: envName, env: env, lookup: e.lookup()}
+	d := &doctor{engine: e, ctx: ctx, db: db, project: p, envName: envName, env: env, lookup: e.lookup(), envFile: e.opts.EnvFile}
 	d.engineVersion()
 	d.caBundle()
 	d.tempDir()
@@ -90,6 +90,8 @@ type doctor struct {
 	envName string
 	env     *project.Environment
 	lookup  project.Lookup
+	// envFile is the env file lookup finds variables in beside the shell.
+	envFile string
 
 	checks   []engine.Check
 	warnings []engine.DoctorWarning
@@ -250,10 +252,14 @@ func (d *doctor) envVars() {
 	for _, pipeline := range d.project.Pipelines {
 		names = append(names, pipeline.EnvVars()...)
 	}
+	unset := "not set, or set to nothing"
+	if d.envFile != "" {
+		unset += ", in both the shell and the env file " + d.envFile
+	}
 	slices.Sort(names)
 	for _, name := range slices.Compact(names) {
 		if len(project.MissingEnvVars(d.lookup, []string{name})) > 0 {
-			d.check(engine.CheckEnvVarSet, name, false, "not set, or set to nothing")
+			d.check(engine.CheckEnvVarSet, name, false, "%s", unset)
 			continue
 		}
 		d.check(engine.CheckEnvVarSet, name, true, "set")

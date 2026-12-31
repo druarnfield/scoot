@@ -13,6 +13,7 @@ For the operator, and for whoever calls scoot from a scheduler: every flag of `s
 | `--reread-from VALUE` | None | Reads again from `VALUE` of the watermark column on, for one selected merge with a watermark. [Reading again from a value](reread.md#reading-again-from-a-value) |
 | `--sweep` | Off | Has each selected merge that reads past a watermark compare the key and the watermark column of every source row with its target first, and read again what is missing or different. [A sweep](sweep.md) |
 | `--run-key KEY` | None | Skips every pipeline that already succeeded in an earlier run under the same key. Up to 200 characters |
+| `--env-file PATH` | `scoot.env` in the project's directory, when it is there | The [env file](variables.md#the-env-file) that gives the variables the shell has not set. A `PATH` that does not exist is an error |
 | `--log-format text\|json` | `SCOOT_LOG_FORMAT`, then `text` | The form of the log lines on stderr. [What you may rely on](what-you-may-rely-on.md) names the fields of a JSON line |
 | `--log-level debug\|info\|warn\|error` | `info` | The lowest level logged. SQL statements are logged at `debug` |
 
@@ -22,7 +23,7 @@ For the operator, and for whoever calls scoot from a scheduler: every flag of `s
 - A flag given a value it does not take, a flag the command does not have and a flag with its value missing are usage errors: one `ERROR` line on stderr that ends "see scoot --help for usage", nothing on stdout, and exit 2.
 - A flag written with `...` takes one or more values, up to the next flag, and may be given more than once: `--select a b` and `--select a --select b` are the same.
 - It takes no argument, and no `--format`: it has no result document.
-- **Everything it prints is a log line on stderr.** Stdout stays empty. The first line names the run's id, and the last line names it again with the run's outcome and how many pipelines succeeded, failed, were skipped or were interrupted.
+- **Everything it prints is a log line on stderr.** Stdout stays empty. The first line names the run's id, after the one line that names the [env file](variables.md#the-env-file) where one was read, and the last line names it again with the run's outcome and how many pipelines succeeded, failed, were skipped or were interrupted.
 - **A failed pipeline run does not stop the rest.** The pipelines after it still run, and the run's outcome is `failed`.
 - **`--full-refresh`, `--reread`, `--reread-from` and `--sweep` do not go together.** Any two of them are refused before anything runs (`reread_refused` or `sweep_refused`, exit 2).
 - **`--reread` is refused, with nothing run, when an append pipeline is selected** (`reread_refused`, exit 2). The message names the pipeline to leave out with `--exclude`.
@@ -63,7 +64,7 @@ In the JSON log the first of the two is the `pipeline_finished` event, with `out
 |---|---|
 | 0 | Every selected pipeline succeeded or was skipped |
 | 1 | The run ran to its end, and at least one pipeline run failed |
-| 2 | The run did not start, or it was stopped before its end. It does not start, and nothing is run, for a usage error, a project that is not valid (`invalid_project`), no project (`no_project`), a variable that is not set (`missing_env_var`), an environment the project lacks (`unknown_environment`) or that cannot be connected to (`environment_unreachable`), a selector that matches nothing (`selector_matches_nothing`), an exclusion that leaves nothing (`empty_selection`), flags refused as above (`reread_refused`, `sweep_refused`), or a state schema newer than this engine (`state_schema_newer`). It is stopped where a newer engine migrates the state schema while it is going (`state_schema_newer`) or scoot's records cannot be written (`state_unwritable`): the pipelines before the stop have run, and their targets are loaded. [When a run and a migration meet](state-schema.md#when-a-run-and-a-migration-meet) has both. Or any other error: [the codes](codes.md) has each |
+| 2 | The run did not start, or it was stopped before its end. It does not start, and nothing is run, for a usage error, an env file that cannot be read, a project that is not valid (`invalid_project`), no project (`no_project`), a variable that is not set (`missing_env_var`), an environment the project lacks (`unknown_environment`) or that cannot be connected to (`environment_unreachable`), a selector that matches nothing (`selector_matches_nothing`), an exclusion that leaves nothing (`empty_selection`), flags refused as above (`reread_refused`, `sweep_refused`), or a state schema newer than this engine (`state_schema_newer`). It is stopped where a newer engine migrates the state schema while it is going (`state_schema_newer`) or scoot's records cannot be written (`state_unwritable`): the pipelines before the stop have run, and their targets are loaded. [When a run and a migration meet](state-schema.md#when-a-run-and-a-migration-meet) has both. Or any other error: [the codes](codes.md) has each |
 | 130 | Ended by SIGINT |
 | 143 | Ended by SIGTERM |
 

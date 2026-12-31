@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/druarnfield/scoot/internal/duck"
@@ -132,6 +133,25 @@ func variable(opts engine.Options, name string) string {
 	}
 	v, _ := opts.LookupEnv(name)
 	return v
+}
+
+// missingVariables is the error that names every variable of the names that
+// is unset or empty, nil where none is. Where an env file was read, it says
+// that the file does not set them either.
+func missingVariables(opts engine.Options, names []string) error {
+	missing := project.MissingEnvVars(func(name string) (string, bool) { return variable(opts, name), true }, names)
+	if len(missing) == 0 {
+		return nil
+	}
+	noun, verb := "the environment variable", "it is"
+	if len(missing) > 1 {
+		noun, verb = "the environment variables", "they are"
+	}
+	msg := fmt.Sprintf("%s %s must be set and not empty", noun, strings.Join(missing, ", "))
+	if opts.EnvFile != "" {
+		msg += fmt.Sprintf(": %s set in neither the shell nor the env file %s", verb, opts.EnvFile)
+	}
+	return engine.Errorf(engine.CodeMissingEnvVar, "%s", msg)
 }
 
 // cancelled makes a cancelled operation return the context's error and no

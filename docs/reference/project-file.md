@@ -39,7 +39,7 @@ environments:
 - An **environment** is chosen by `--environment` (`-e`), else `SCOOT_ENVIRONMENT`, else `default_environment`.
 - Any connection value may be `{env: NAME}`, and a `password` must be: a literal password is refused.
 - A variable that is set but empty counts as unset.
-- There are no secret files and no `${VAR}` interpolation.
+- A project file names no secret file and has no `${VAR}` interpolation; an [env file](variables.md#the-env-file) can set the variables it refers to.
 - The login is a SQL login, given by `user` and `password`, unless `authentication` says `windows`: [How scoot logs in](#how-scoot-logs-in).
 - SQL Server connections are encrypted by default: [Encrypting a SQL Server connection](sqlserver-encryption.md) has the keys, the same on an environment and on a SQL Server source.
 - On an `engine` mismatch every command except `validate` and `doctor` refuses to run.

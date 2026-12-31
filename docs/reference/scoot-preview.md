@@ -11,6 +11,7 @@ For the person who writes a pipeline that reads data files: every flag of `scoot
 | `--all-files` | Off | For Parquet files: compares the columns of every matching file |
 | `--project-dir DIR` | The working directory | The project's directory, the one that holds `scoot_project.yaml` |
 | `--format text\|json` | `text` | The form of the result on stdout. `json` prints [the JSON document](#the-json-document) |
+| `--env-file PATH` | `scoot.env` in the project's directory, when it is there | The [env file](variables.md#the-env-file) that gives the variables the shell has not set. A `PATH` that does not exist is an error |
 | `--log-format text\|json` | `SCOOT_LOG_FORMAT`, then `text` | The form of the log lines on stderr. [What you may rely on](what-you-may-rely-on.md) names the fields of a JSON line |
 | `--log-level debug\|info\|warn\|error` | `info` | The lowest level logged. SQL statements are logged at `debug` |
 
@@ -36,7 +37,7 @@ For the person who writes a pipeline that reads data files: every flag of `scoot
 |---|---|
 | 0 | The preview was made and shows nothing a run would fail on |
 | 1 | The preview was made and shows what a run would fail on, such as a value that does not fit its column; or `--all-files` found that the files' columns differ. With `--format json` the document is whole |
-| 2 | No preview was made: a usage error, no project (`no_project`), a problem in the project file, in the pipeline's own file or in its source's (`invalid_project`), a pipeline the project lacks (`unknown_pipeline`), a variable of the pipeline or its source that is not set (`missing_env_var`), a refusal as above (`preview_refused`), which includes a pipeline with no matching file, or any other error: [the codes](codes.md) has each. Stdout is empty |
+| 2 | No preview was made: a usage error, an env file that cannot be read, no project (`no_project`), a problem in the project file, in the pipeline's own file or in its source's (`invalid_project`), a pipeline the project lacks (`unknown_pipeline`), a variable of the pipeline or its source that is not set (`missing_env_var`), a refusal as above (`preview_refused`), which includes a pipeline with no matching file, or any other error: [the codes](codes.md) has each. Stdout is empty |
 
 ## The JSON document
 

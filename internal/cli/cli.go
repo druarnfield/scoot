@@ -28,47 +28,52 @@ const (
 )
 
 const usage = `Usage:
-  scoot run [--project-dir DIR] [--environment NAME]
+  scoot run [--project-dir DIR] [--environment NAME] [--env-file PATH]
             [--select SELECTOR...] [--exclude SELECTOR...] [--run-key KEY]
             [--full-refresh | --reread | --reread-from VALUE | --sweep]
             [LOG FLAGS]
                      run the selected pipelines against one environment, one
                      at a time; a failed pipeline run does not stop the rest
-  scoot plan [--project-dir DIR] [--environment NAME] [--format text|json]
+  scoot plan [--project-dir DIR] [--environment NAME] [--env-file PATH]
+             [--format text|json]
              [--select SELECTOR...] [--exclude SELECTOR...] [--run-key KEY]
              [--full-refresh | --reread | --reread-from VALUE | --sweep]
              [LOG FLAGS]
                      show what a run would do to each target, reading
                      metadata only: it reads no source row but a values
                      statement's, and nothing is written
-  scoot status [--project-dir DIR] [--environment NAME] [--format text|json]
+  scoot status [--project-dir DIR] [--environment NAME] [--env-file PATH]
+               [--format text|json]
                [--select SELECTOR...] [--exclude SELECTOR...] [--run RUN_ID]
                [LOG FLAGS]
   scoot status --runs [--limit N] [--project-dir DIR] [--environment NAME]
-               [--format text|json] [LOG FLAGS]
+               [--env-file PATH] [--format text|json] [LOG FLAGS]
   scoot status --history PIPELINE [--limit N] [--project-dir DIR]
-               [--environment NAME] [--format text|json] [LOG FLAGS]
+               [--environment NAME] [--env-file PATH] [--format text|json]
+               [LOG FLAGS]
                      show each pipeline's latest outcome, error and last
                      success from the state schema, or with --run that run's
                      pipelines, or with --runs the recent runs, or with
                      --history one pipeline's pipeline runs and its target's
                      definition history. Nothing is written
   scoot files list PIPELINE [--file NAME...] [--project-dir DIR]
-             [--environment NAME] [--format text|json] [LOG FLAGS]
+             [--environment NAME] [--env-file PATH] [--format text|json]
+             [LOG FLAGS]
                      show the data files recorded as loaded into the
                      pipeline's target, from scoot's records alone
   scoot files forget PIPELINE --file NAME... [--dry-run] [--project-dir DIR]
-             [--environment NAME] [LOG FLAGS]
+             [--environment NAME] [--env-file PATH] [LOG FLAGS]
                      take data files out of that list, so that the next run
                      loads them again. The rows they gave stay in the target
   scoot files accept PIPELINE --file NAME... [--dry-run] [--project-dir DIR]
-             [--environment NAME] [LOG FLAGS]
+             [--environment NAME] [--env-file PATH] [LOG FLAGS]
                      record matching data files as loaded without loading
                      them, such as a broken one that stops its pipeline. Each
                      is read once, to hash it, so that a later change to it
                      is noticed. A full refresh reads them all the same
   scoot preview PIPELINE [--file NAME] [--records N|--all-records] [--table]
-                [--all-files] [--project-dir DIR] [--format text|json] [LOG FLAGS]
+                [--all-files] [--project-dir DIR] [--env-file PATH]
+                [--format text|json] [LOG FLAGS]
                      show what a pipeline would read from one of its data
                      files, against what it declares: the newest file that
                      matches, or the one --file names as scoot lists it. For
@@ -88,7 +93,7 @@ const usage = `Usage:
   scoot suggest PIPELINE|FILE [--sheet NAME] [--range CELLS]
                 [--header ROW|FIRST:LAST] [--password-env NAME]
                 [--records N|--all-records] [--table] [--project-dir DIR]
-                [--format text|json] [LOG FLAGS]
+                [--env-file PATH] [--format text|json] [LOG FLAGS]
                      draft the declaration of a workbook's sheet table, for
                      you to check, and then preview what the draft reads.
                      PIPELINE is a pipeline with a source, files and format:
@@ -108,8 +113,8 @@ const usage = `Usage:
                      with --table the table. It writes no file
   scoot validate [--project-dir DIR] [--format text|json] [LOG FLAGS]
                      check the project's files without connecting to anything
-  scoot doctor [--project-dir DIR] [--environment NAME] [--format text|json]
-               [LOG FLAGS]
+  scoot doctor [--project-dir DIR] [--environment NAME] [--env-file PATH]
+               [--format text|json] [LOG FLAGS]
                      check that this machine or container can run the
                      project: versions, the CA bundle, the temp directory, every
                      variable, the environment and every source. Every check
@@ -124,6 +129,11 @@ const usage = `Usage:
   --environment NAME, -e NAME
                      the environment to run or plan against; the default is
                      SCOOT_ENVIRONMENT, then the project's default_environment
+  --env-file PATH    a file of NAME=value lines, as Docker's --env-file takes,
+                     that gives scoot the variables the shell has not set:
+                     the shell's value wins. The default is scoot.env in the
+                     project directory, when it is there. One log line names
+                     the file that was read. validate reads none
   --select SELECTOR...
                      the pipelines to run, plan or show: each selector is a pipeline's
                      exact name or tag:TAG, and several select the union; the
@@ -225,6 +235,10 @@ type App struct {
 	Stdout, Stderr io.Writer
 	// LookupEnv looks up an environment variable; nil means none is set.
 	LookupEnv func(name string) (string, bool)
+	// Setenv puts a variable taken from an env file into the process's own
+	// environment, for what reads it there and not through LookupEnv: Go's
+	// TLS reads SSL_CERT_FILE and SSL_CERT_DIR so. nil means nothing does.
+	Setenv func(name, value string) error
 	// Versions is the engine's version function.
 	Versions func(context.Context, engine.Options) (engine.Versions, error)
 	// Engine makes the engine an operation runs on.
@@ -246,6 +260,8 @@ type App struct {
 
 	// log writes the log lines of the command being run.
 	log *logger
+	// envFileRead is the env file the command read, empty where it read none.
+	envFileRead string
 	// flagsAsked, where set, is given the flags the command takes in place
 	// of running it: how Flags asks.
 	flagsAsked *[]string
@@ -263,6 +279,7 @@ func Main() int {
 		Stdout:    os.Stdout,
 		Stderr:    os.Stderr,
 		LookupEnv: os.LookupEnv,
+		Setenv:    os.Setenv,
 		Versions:  local.Versions,
 		Engine:    func(opts engine.Options) engine.Engine { return local.New(opts) },
 		Terminal:  isTerminal(os.Stderr),
@@ -369,7 +386,7 @@ func (a App) version(ctx context.Context) error {
 }
 
 func (a App) engineOptions() engine.Options {
-	return engine.Options{LookupEnv: a.lookupEnv, MinLevel: a.log.minLevel(), StagePoints: a.stagePoints()}
+	return engine.Options{LookupEnv: a.lookupEnv, EnvFile: a.envFileRead, MinLevel: a.log.minLevel(), StagePoints: a.stagePoints()}
 }
 
 // lookupEnv looks up a variable through the app's lookup; none is set when

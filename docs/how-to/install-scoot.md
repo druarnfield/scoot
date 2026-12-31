@@ -141,10 +141,10 @@ environments:
    docker run --rm --env-file /etc/scoot/prod.env -v /srv/adventure_works:/project:ro ghcr.io/druarnfield/scoot:0.3.0 doctor
    ```
 
-   With the binary, set the variables in the shell and run it in the project's directory, or name the directory.
+   With the binary, set the variables in the shell, or name the same file with `--env-file`. Run it in the project's directory, or name the directory.
 
    ```sh
-   scoot doctor --project-dir /srv/adventure_works
+   scoot doctor --env-file /etc/scoot/prod.env --project-dir /srv/adventure_works
    ```
 
 2. Read the last line: the number of checks is your project's own, and none should have failed. `doctor` checks the versions, every variable the project refers to, the environment's connection and every source, and writes nothing to a database: [the checks](../reference/doctor-checks.md) has each of them.
@@ -161,6 +161,45 @@ If `engine` and the engine differ, every command but `validate` and `doctor` sto
 $ docker run --rm --env-file /etc/scoot/prod.env -v /srv/adventure_works:/project:ro ghcr.io/druarnfield/scoot:0.3.0 plan
 2026-12-29T10:19:08Z ERROR - engine_version_mismatch: the project is written for engine 0.1.0 and this is engine 0.3.0; they must be equal exactly. Release 0.1.0, as an image and as binaries, is at https://github.com/druarnfield/scoot/releases/tag/v0.1.0
 ```
+
+## Keep your variables in one file on your own machine
+
+On the machine where you write pipelines, you can put your variables in one file instead of setting them in each shell. The image and the binary read the same file.
+
+1. In the project's directory, write `dev.env`, with a line for each variable the project refers to. The values take no quotes: a quote would be part of the value.
+
+   ```sh
+   # dev.env
+   WAREHOUSE_HOST=sql01.example.internal
+   WAREHOUSE_USER=loader
+   WAREHOUSE_PASSWORD=not-a-real-one
+   ```
+
+2. Keep it out of the project's repository, because it holds your passwords. Add these two names to the project's `.gitignore`:
+
+   ```text
+   dev.env
+   scoot.env
+   ```
+
+   On Linux, make it readable by you alone with `chmod 600 dev.env`.
+
+3. Give it to the image or to the binary. The flag has the same name for both.
+
+   ```sh
+   docker run --rm --env-file dev.env -v "$PWD":/project:ro ghcr.io/druarnfield/scoot:0.3.0 doctor
+   scoot doctor --env-file dev.env
+   ```
+
+   The binary says which file it read and how many variables it took from it. A variable that your shell sets wins over the file, and isn't counted.
+
+   ```text
+   2026-12-31T09:14:02Z INFO - took 3 variables from the env file dev.env
+   ```
+
+To leave the flag out with the binary, name the file `scoot.env`: scoot reads a file of that name in the project's directory by itself. Keep the name `dev.env` if you use the image too. The scoot in the image also looks for `scoot.env` in the mounted project, and it runs as user 65532, so a file that only you can read stops it with `permission denied`.
+
+[The env file](../reference/variables.md#the-env-file) has the format in full. If your `dev` server's address is no secret, you can write it in the project file and keep only the password here: [a dev environment with its addresses written in](../reference/variables.md#a-dev-environment-with-its-addresses-written-in).
 
 ## Give the image the other pages' commands
 

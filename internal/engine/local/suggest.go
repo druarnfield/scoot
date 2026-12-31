@@ -201,12 +201,8 @@ func (e *Engine) Suggest(ctx context.Context, req engine.SuggestRequest) (result
 	lookup := e.lookup()
 	c.setRedactor(p, lookup)
 	src := p.Source(pipeline.File.Source)
-	if missing := project.MissingEnvVars(lookup, append(src.NeededEnvVars(lookup), pipeline.EnvVars()...)); len(missing) > 0 {
-		noun := "the environment variable"
-		if len(missing) > 1 {
-			noun = "the environment variables"
-		}
-		return engine.SuggestResult{}, engine.Errorf(engine.CodeMissingEnvVar, "%s %s must be set and not empty", noun, strings.Join(missing, ", "))
+	if err := missingVariables(e.opts, append(src.NeededEnvVars(lookup), pipeline.EnvVars()...)); err != nil {
+		return engine.SuggestResult{}, err
 	}
 	if problems := src.ResolveProblems(lookup); len(problems) > 0 {
 		return engine.SuggestResult{}, invalidProject(problems)
