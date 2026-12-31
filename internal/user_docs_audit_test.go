@@ -121,7 +121,8 @@ func TestNoPageSaysTheWindowsJobRunsForEveryChange(t *testing.T) {
 // What the audits found that no run had shown.
 func TestWhatIsTestedSaysWhatNoRunHasShown(t *testing.T) {
 	pageLacks(t, whatIsTestedPage, "the login is NTLM")
-	pageHas(t, whatIsTestedPage, "## Windows authentication", "`CREATE LOGIN … FROM WINDOWS`", "a login that a server refuses")
+	pageHas(t, whatIsTestedPage, "## Windows authentication", "`CREATE LOGIN … FROM WINDOWS`", "a login that a server refuses", "one with a password login has not")
+	pageHas(t, whatIsTestedPage, "## The how-to pages", "CI has the image read a `scoot.env`", "`SSL_CERT_FILE` in that file")
 	pageHas(t, "docs/maintainers/testing.md", "## The Windows job", "that branch has never run")
 }
 
@@ -202,4 +203,25 @@ func TestTheStepOneSpecMarksWhatReplacedItsStatements(t *testing.T) {
 			t.Errorf("%s no longer has the statement %q, which a note marks and does not remove", stepOneSpec, statement)
 		}
 	}
+}
+
+// A login that Windows itself could not make reaches the reader with the
+// driver's words, which are read from the changed driver.
+func TestTheWindowsLoginPageHasALoginWindowsCouldNotMake(t *testing.T) {
+	driver := readDoc(t, "third_party/go-mssqldb/integratedauth/winsspi/winsspi.go")
+	table := docSection(t, windowsLoginPage, "## When the login fails")
+	for _, words := range []string{"InitializeSecurityContext failed", "AcquireCredentialsHandle failed"} {
+		if !strings.Contains(driver, words+" %x") {
+			t.Fatalf("the driver no longer says %q", words)
+		}
+		if !strings.Contains(table, "`"+words+"`") {
+			t.Errorf("%s has no row for %q", windowsLoginPage, words)
+		}
+	}
+	pageHas(t, "docs/reference/environment-connections.md", "", "a login that Windows itself could not make")
+}
+
+// init adds a line that git would not heed as it stands.
+func TestTheInitPageSaysWhichLineOfAGitignoreCountsAsLacking(t *testing.T) {
+	pageHas(t, initPage, "## What it writes", "a later line that starts with `!`")
 }

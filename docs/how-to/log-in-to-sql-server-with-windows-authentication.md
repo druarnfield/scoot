@@ -123,6 +123,7 @@ FAILED   environment_connects prod: the SQL Server at warehouse.example.internal
 | `refused the login of the Windows account`, with another account | Run scoot as the account you meant, or give this one a login |
 | `could not connect to the SQL Server at … as the Windows account`, with `Cannot open database` | The server took the login. The database isn't there, or the account may not open it: check `database`, then ask the administrator for a user in it for the account |
 | `could not connect to the SQL Server at … as the Windows account`, with `untrusted domain` | The server doesn't know the account's domain. That is for the two domains' administrators: scoot offers no key for it |
+| `could not connect to the SQL Server at … as the Windows account`, with `InitializeSecurityContext failed` or `AcquireCredentialsHandle failed` | Windows itself couldn't make the login, so the server refused nothing. The number at the end is Windows' own code for the reason, in hexadecimal: look it up, or give it to whoever runs the account's domain |
 | `Windows authentication needs the Windows binary, scoot.exe` | This is the Linux binary or the image. Run `scoot.exe`, or give that connection a `user` and a `password` |
 
 A run that can't log in to the environment ends with `environment_unreachable` and the same message, so you can read it from a failed run's log as well.
