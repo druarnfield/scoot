@@ -306,12 +306,13 @@ func (d *doctor) environment() {
 	lockWait := time.Duration(settings.LockWaitSeconds) * time.Second
 	records, metadata := state.WithLockWait(instance, lockWait), state.WithMetadataWait(instance, lockWait)
 	stateMissing, stateReadable := d.stateSchema(records)
-	existing := d.databases(metadata, settings)
 	// The right to create a schema is needed for a target's schema, or for
-	// the state schema the first run creates.
-	if settings.CreateSchemas || stateMissing {
-		d.createSchemaRight(metadata, settings, existing)
+	// the state schema the first run creates in the default database.
+	needsRight := func(database string) bool {
+		return settings.CreateSchemas || stateMissing && strings.EqualFold(database, settings.Database)
 	}
+	existing := d.databases(metadata, settings, needsRight)
+	d.createSchemaRight(metadata, settings, existing, needsRight)
 	d.orphanLoadTables(metadata, settings, existing)
 	if stateReadable {
 		d.targetsWithoutPipeline(records, settings)
@@ -354,8 +355,10 @@ func (d *doctor) targets(settings project.ResolvedEnvironment) []definition.Tabl
 }
 
 // databases checks, once each, the environment's default database and every
-// database a pipeline's target names, and returns the ones that exist.
-func (d *doctor) databases(metadata mssql.Executor, settings project.ResolvedEnvironment) (existing []string) {
+// database a pipeline's target names, and returns the ones that exist. The
+// login's right to create a schema is asked only of those, so the message of
+// any other that needs the right says that it was not asked.
+func (d *doctor) databases(metadata mssql.Executor, settings project.ResolvedEnvironment, needsRight func(database string) bool) (existing []string) {
 	names := []string{settings.Database}
 	for _, target := range d.targets(settings) {
 		if !slices.ContainsFunc(names, func(n string) bool { return strings.EqualFold(n, target.Database) }) {
@@ -364,12 +367,16 @@ func (d *doctor) databases(metadata mssql.Executor, settings project.ResolvedEnv
 	}
 	slices.Sort(names[1:])
 	for _, name := range names {
+		notAsked := ""
+		if needsRight(name) {
+			notAsked = fmt.Sprintf(", so doctor did not ask whether the login %s may create a schema in it", settings.User)
+		}
 		rows, err := metadata.Query(d.ctx, "SELECT recovery_model_desc FROM sys.databases WHERE name = "+sqltext.NString(name))
 		switch {
 		case err != nil:
-			d.check(engine.CheckDatabaseExists, name, false, "whether it exists could not be read: %v", err)
+			d.check(engine.CheckDatabaseExists, name, false, "whether it exists could not be read%s: %v", notAsked, err)
 		case len(rows) == 0:
-			d.check(engine.CheckDatabaseExists, name, false, "does not exist on the instance; scoot never creates a database")
+			d.check(engine.CheckDatabaseExists, name, false, "does not exist on the instance%s; scoot never creates a database", notAsked)
 		default:
 			d.check(engine.CheckDatabaseExists, name, true, "exists; recovery model %s", mssql.String(rows[0][0]))
 			existing = append(existing, name)
@@ -378,15 +385,16 @@ func (d *doctor) databases(metadata mssql.Executor, settings project.ResolvedEnv
 	return existing
 }
 
-// createSchemaRight checks that the login may create a schema: in the
-// default database, and with create_schemas in every database a target
-// names.
-func (d *doctor) createSchemaRight(metadata mssql.Executor, settings project.ResolvedEnvironment, existing []string) {
-	var lacking []string
+// createSchemaRight checks that the login may create a schema in every
+// existing database that needs it. With none to ask it is left out: a pass
+// would say what doctor did not look at (#429).
+func (d *doctor) createSchemaRight(metadata mssql.Executor, settings project.ResolvedEnvironment, existing []string, needsRight func(database string) bool) {
+	var asked, lacking []string
 	for _, name := range existing {
-		if !settings.CreateSchemas && !strings.EqualFold(name, settings.Database) {
+		if !needsRight(name) {
 			continue
 		}
+		asked = append(asked, name)
 		rows, err := metadata.Query(d.ctx, fmt.Sprintf("SELECT HAS_PERMS_BY_NAME(%s, 'DATABASE', 'CREATE SCHEMA') AS allowed", sqltext.NString(name)))
 		if err != nil {
 			d.check(engine.CheckCreateSchemaRight, d.envName, false, "the login's rights in %s could not be read: %v", name, err)
@@ -402,7 +410,9 @@ func (d *doctor) createSchemaRight(metadata mssql.Executor, settings project.Res
 			settings.User, strings.Join(lacking, ", "))
 		return
 	}
-	d.check(engine.CheckCreateSchemaRight, d.envName, true, "the login %s may create a schema", settings.User)
+	if len(asked) > 0 {
+		d.check(engine.CheckCreateSchemaRight, d.envName, true, "the login %s may create a schema in %s", settings.User, strings.Join(asked, ", "))
+	}
 }
 
 // orphanLoadTables lists the load tables no pipeline of the project owns,
