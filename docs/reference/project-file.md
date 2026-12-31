@@ -18,7 +18,7 @@ Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
 ```yaml
 # scoot_project.yaml
 name: finance_dw
-engine: 0.3.0                   # must equal the engine's version exactly
+engine: 0.3.1                   # must equal the engine's version exactly
 default_environment: dev
 environments:
   dev:

@@ -76,7 +76,7 @@ Only a secret has to be a reference to a variable. A `dev` environment can have 
 ```yaml
 # scoot_project.yaml
 name: adventure_works
-engine: 0.3.0
+engine: 0.3.1
 default_environment: dev
 environments:
   dev:

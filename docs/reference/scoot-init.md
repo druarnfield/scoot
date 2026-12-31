@@ -34,9 +34,9 @@ The project file of a directory `adventure_works`:
 
 ```yaml
 # scoot_project.yaml
-# Every key of this file: https://github.com/druarnfield/scoot/blob/v0.3.0/docs/reference/project-file.md
+# Every key of this file: https://github.com/druarnfield/scoot/blob/v0.3.1/docs/reference/project-file.md
 name: adventure_works
-engine: 0.3.0
+engine: 0.3.1
 default_environment: dev
 # To add an environment, write its name and its keys beside dev, and choose it with --environment.
 environments:
