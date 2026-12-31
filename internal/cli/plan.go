@@ -19,12 +19,13 @@ func (a App) planCommand(ctx context.Context, args []string) (int, error) {
 	selectors, excludes := []string{}, []string{}
 	var key runKey
 	var fullRefresh, reread, sweep bool
+	var env envFile
 	var log logOptions
-	err := a.parse(log.add(key.add(flags{
+	err := a.parse(log.add(env.add(key.add(flags{
 		"--project-dir": &projectDir, "--environment": &environment, "-e": &environment, "--format": &format,
 		"--select": &selectors, "--exclude": &excludes, "--full-refresh": &fullRefresh, "--reread": &reread, "--reread-from": &rereadFrom,
 		"--sweep": &sweep,
-	})), "plan", args)
+	}))), "plan", args)
 	if err == nil {
 		err = key.check()
 	}
@@ -36,6 +37,9 @@ func (a App) planCommand(ctx context.Context, args []string) (int, error) {
 	}
 	if format != formatText && format != formatJSON {
 		return 0, usageError(fmt.Sprintf("--format is %s or %s, found %q", formatText, formatJSON, format))
+	}
+	if err := a.useEnvFile(env, projectDir, log); err != nil {
+		return 0, err
 	}
 	a.warnOfXMLATrace()
 	opts := a.engineOptions()

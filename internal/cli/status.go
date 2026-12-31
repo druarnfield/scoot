@@ -20,12 +20,13 @@ import (
 func (a App) statusCommand(ctx context.Context, args []string) (int, error) {
 	projectDir, environment, format, runID := ".", "", formatText, "\x00"
 	selectors, excludes := []string{}, []string{}
+	var env envFile
 	var log logOptions
 	var list statusList
-	err := a.parse(log.add(list.add(flags{
+	err := a.parse(log.add(env.add(list.add(flags{
 		"--project-dir": &projectDir, "--environment": &environment, "-e": &environment, "--format": &format,
 		"--select": &selectors, "--exclude": &excludes, "--run": &runID,
-	})), "status", args)
+	}))), "status", args)
 	if err == nil {
 		err = a.applyLog(log)
 	}
@@ -43,6 +44,9 @@ func (a App) statusCommand(ctx context.Context, args []string) (int, error) {
 	}
 	limit, err := list.check(runID, selectors, excludes)
 	if err != nil {
+		return 0, err
+	}
+	if err := a.useEnvFile(env, projectDir, log); err != nil {
 		return 0, err
 	}
 	opts := a.engineOptions()

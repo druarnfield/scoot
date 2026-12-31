@@ -19,12 +19,13 @@ func (a App) runCommand(ctx context.Context, args []string) (int, error) {
 	selectors, excludes := []string{}, []string{}
 	var key runKey
 	var fullRefresh, reread, sweep bool
+	var env envFile
 	var log logOptions
-	err := a.parse(log.add(key.add(flags{
+	err := a.parse(log.add(env.add(key.add(flags{
 		"--project-dir": &projectDir, "--environment": &environment, "-e": &environment,
 		"--select": &selectors, "--exclude": &excludes, "--full-refresh": &fullRefresh, "--reread": &reread, "--reread-from": &rereadFrom,
 		"--sweep": &sweep,
-	})), "run", args)
+	}))), "run", args)
 	if err == nil {
 		err = key.check()
 	}
@@ -32,6 +33,9 @@ func (a App) runCommand(ctx context.Context, args []string) (int, error) {
 		err = a.applyLog(log)
 	}
 	if err != nil {
+		return 0, err
+	}
+	if err := a.useEnvFile(env, projectDir, log); err != nil {
 		return 0, err
 	}
 	opts := a.engineOptions()

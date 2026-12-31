@@ -13,6 +13,7 @@ For the operator: every flag of `scoot status`, its exit codes and its JSON docu
 | `--runs` | Off | Lists the project's recent runs in the environment, newest first |
 | `--history PIPELINE` | None | Shows one pipeline's pipeline runs, newest first, with its target's load state and definition history. [One pipeline's history](run-record.md#one-pipelines-history) |
 | `--limit N` | 20 | How many runs `--runs` lists, or pipeline runs `--history` shows: a whole number from 1 |
+| `--env-file PATH` | `scoot.env` in the project's directory, when it is there | The [env file](variables.md#the-env-file) that gives the variables the shell has not set. A `PATH` that does not exist is an error |
 | `--log-format text\|json` | `SCOOT_LOG_FORMAT`, then `text` | The form of the log lines on stderr. [What you may rely on](what-you-may-rely-on.md) names the fields of a JSON line |
 | `--log-level debug\|info\|warn\|error` | `info` | The lowest level logged. SQL statements are logged at `debug` |
 
@@ -35,7 +36,7 @@ For the operator: every flag of `scoot status`, its exit codes and its JSON docu
 | Code | When |
 |---|---|
 | 0 | The records were read, whatever outcomes they show: a failed or an interrupted pipeline run is shown, and the exit code is still 0 |
-| 2 | Nothing was shown: a usage error, a project that is not valid (`invalid_project`), no project (`no_project`), a variable of the environment that is not set (`missing_env_var`), an environment the project lacks (`unknown_environment`) or that cannot be connected to (`environment_unreachable`), a run that is not recorded (`unknown_run`), a pipeline that neither the project nor the records have (`unknown_pipeline`), a selector that matches nothing (`selector_matches_nothing`), an exclusion that leaves nothing (`empty_selection`), a state schema that is newer than this engine knows (`state_schema_newer`) or older than it needs (`state_schema_older`), or any other error: [the codes](codes.md) has each. Stdout is empty |
+| 2 | Nothing was shown: a usage error, an env file that cannot be read, a project that is not valid (`invalid_project`), no project (`no_project`), a variable of the environment that is not set (`missing_env_var`), an environment the project lacks (`unknown_environment`) or that cannot be connected to (`environment_unreachable`), a run that is not recorded (`unknown_run`), a pipeline that neither the project nor the records have (`unknown_pipeline`), a selector that matches nothing (`selector_matches_nothing`), an exclusion that leaves nothing (`empty_selection`), a state schema that is newer than this engine knows (`state_schema_newer`) or older than it needs (`state_schema_older`), or any other error: [the codes](codes.md) has each. Stdout is empty |
 
 ## The JSON document
 

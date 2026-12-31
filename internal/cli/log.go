@@ -72,9 +72,14 @@ func (a App) newLogger() *logger {
 	if v, _ := a.lookupEnv(EnvLogFormat); v == logJSON {
 		l.json = true
 	}
-	_, noColor := a.lookupEnv(EnvNoColor)
-	l.colour = a.Terminal && !noColor
+	l.colour = a.coloured()
 	return l
+}
+
+// coloured says the log lines are coloured, in the text form.
+func (a App) coloured() bool {
+	_, noColor := a.lookupEnv(EnvNoColor)
+	return a.Terminal && !noColor
 }
 
 // applyLog sets the log format and level from a command's flags, falling
@@ -110,6 +115,12 @@ func (l *logger) setJSON(on bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.json = on
+}
+
+func (l *logger) setColour(on bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.colour = on
 }
 
 func (l *logger) minLevel() engine.Level {

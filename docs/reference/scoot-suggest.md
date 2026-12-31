@@ -13,6 +13,7 @@ For the person who writes a pipeline that reads workbooks: every flag of `scoot 
 | `--table` | Off | Shows the table the draft gives, and the rows not read by reason, in place of the sheet row by row |
 | `--project-dir DIR` | The working directory | The project's directory, the one that holds `scoot_project.yaml` |
 | `--format text\|json` | `text` | The form of the result on stdout. `json` prints [the JSON document](#the-json-document) |
+| `--env-file PATH` | `scoot.env` in the project's directory, when it is there | The [env file](variables.md#the-env-file) that gives the variables the shell has not set. A `PATH` that does not exist is an error |
 | `--log-format text\|json` | `SCOOT_LOG_FORMAT`, then `text` | The form of the log lines on stderr. [What you may rely on](what-you-may-rely-on.md) names the fields of a JSON line |
 | `--log-level debug\|info\|warn\|error` | `info` | The lowest level logged. SQL statements are logged at `debug` |
 
@@ -41,7 +42,7 @@ scoot suggest branch-sales-11.xlsx --sheet Sales --header 5
 |---|---|
 | 0 | The draft was made, and its preview shows nothing a run would fail on |
 | 1 | The draft was made, and its preview shows what a run would fail on, or the draft does not read back as a pipeline file and has no preview. With `--format json` the document is whole |
-| 2 | No draft was made: a usage error, a refusal as above (`suggest_refused`), which includes a file that is not there, and for a pipeline no project (`no_project`), a problem in the project file or in the pipeline's source's (`invalid_project`), a pipeline the project lacks (`unknown_pipeline`) or a variable of the pipeline or its source that is not set (`missing_env_var`), or any other error: [the codes](codes.md) has each. Stdout is empty |
+| 2 | No draft was made: a usage error, an env file that cannot be read, a refusal as above (`suggest_refused`), which includes a file that is not there, and for a pipeline no project (`no_project`), a problem in the project file or in the pipeline's source's (`invalid_project`), a pipeline the project lacks (`unknown_pipeline`) or a variable of the pipeline or its source that is not set (`missing_env_var`), or any other error: [the codes](codes.md) has each. Stdout is empty |
 
 ## The JSON document
 
