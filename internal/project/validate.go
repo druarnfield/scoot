@@ -81,6 +81,7 @@ func (l *loader) validateProjectFile() {
 			host: env.Host, port: env.Port, user: env.User, password: env.Password,
 			named: map[string]Value[string]{"database": env.Database, "host_name_in_certificate": env.HostNameInCertificate},
 		})
+		c.login(env.login(), &env.Fields, name+": ")
 		c.encryption(env.encryption())
 		if env.Has("load_connections") && env.LoadConnections < 1 {
 			c.add(env.At("load_connections"), "load_connections: at least 1 is needed, found %d", env.LoadConnections)
@@ -123,6 +124,7 @@ func (l *loader) validateSource(source *Source) {
 			host: s.Host, port: s.Port, user: s.User, password: s.Password,
 			named: map[string]Value[string]{"database": s.Database, "host_name_in_certificate": s.HostNameInCertificate},
 		})
+		c.login(s.login(), &s.Fields, "")
 		c.encryption(s.encryption())
 	case SourceSSAS:
 		s := source.SSAS

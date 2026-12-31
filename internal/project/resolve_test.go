@@ -88,7 +88,7 @@ func TestAnEnvironmentResolvesItsReferencesByEachFieldsType(t *testing.T) {
 		t.Fatalf("problems: %+v", problems)
 	}
 	want := project.ResolvedEnvironment{
-		Host: "db.internal", Port: 14330, Database: "analytics_dev", User: "loader", Password: "s3cret-value",
+		Host: "db.internal", Port: 14330, Database: "analytics_dev", Authentication: "password", User: "loader", Password: "s3cret-value",
 		TrustServerCertificate: true, Encrypt: "mandatory",
 		// The defaults of the step 1 spec, section 2.
 		CreateSchemas: true, LockWaitSeconds: 60, LoadConnections: 8,
@@ -105,7 +105,7 @@ func TestAnEnvironmentResolvesItsReferencesByEachFieldsType(t *testing.T) {
 		t.Fatalf("problems: %+v", problems)
 	}
 	want = project.ResolvedEnvironment{
-		Host: "sql01", Port: 1433, Database: "analytics", User: "loader", Password: "another-secret",
+		Host: "sql01", Port: 1433, Database: "analytics", Authentication: "password", User: "loader", Password: "another-secret",
 		HostNameInCertificate: "sql01.example.internal", Encrypt: "mandatory", CreateSchemas: false, LockWaitSeconds: 5, LoadConnections: 2,
 	}
 	if got != want {
@@ -171,7 +171,7 @@ func TestASQLServerSourceResolves(t *testing.T) {
 	if len(problems) != 0 {
 		t.Fatalf("problems: %+v", problems)
 	}
-	want := project.ResolvedSQLServerSource{Host: "erp01", Port: 1433, Database: "erp", User: "reader", Password: "pw-of-erp", Encrypt: "mandatory"}
+	want := project.ResolvedSQLServerSource{Host: "erp01", Port: 1433, Database: "erp", Authentication: "password", User: "reader", Password: "pw-of-erp", Encrypt: "mandatory"}
 	if got != want {
 		t.Errorf("resolved:\n got %+v\nwant %+v", got, want)
 	}

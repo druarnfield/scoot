@@ -146,18 +146,19 @@ func (e *Environment) EnvVars() []string {
 	ref(&r, e.Host)
 	ref(&r, e.Port)
 	ref(&r, e.Database)
-	ref(&r, e.User)
-	ref(&r, e.Password)
+	e.login().refs(&r)
 	e.encryption().refs(&r)
 	return r.sorted()
 }
 
 // ResolvedEnvironment is an environment with every value read and every
-// default filled in.
+// default filled in. Authentication is one of AuthenticationValues, and under
+// windows User and Password are empty.
 type ResolvedEnvironment struct {
 	Host                   string
 	Port                   int
 	Database               string
+	Authentication         string
 	User                   string
 	Password               string
 	TrustServerCertificate bool
@@ -182,8 +183,6 @@ func (e *Environment) Resolve(lookup Lookup) (ResolvedEnvironment, []engine.Prob
 		Host:                   resolve(r, "host", e.Host, ""),
 		Port:                   resolve(r, "port", e.Port, DefaultSQLServerPort),
 		Database:               resolve(r, "database", e.Database, ""),
-		User:                   resolve(r, "user", e.User, ""),
-		Password:               resolve(r, "password", e.Password, ""),
 		TrustServerCertificate: resolve(r, "trust_server_certificate", e.TrustServerCertificate, false),
 		HostNameInCertificate:  resolve(r, "host_name_in_certificate", e.HostNameInCertificate, ""),
 		Encrypt:                r.oneOf("encrypt", e.Encrypt, EncryptValues, EncryptMandatory),
@@ -206,6 +205,7 @@ func (e *Environment) Resolve(lookup Lookup) (ResolvedEnvironment, []engine.Prob
 	if e.Has("retention_days") {
 		out.RetentionDays = e.RetentionDays
 	}
+	out.Authentication, out.User, out.Password = r.login(e.login())
 	r.encryption(e.encryption(), out.Encrypt, out.TrustServerCertificate)
 	return out, r.problems
 }
@@ -218,8 +218,7 @@ func (s *Source) EnvVars() []string {
 		ref(&r, s.SQLServer.Host)
 		ref(&r, s.SQLServer.Port)
 		ref(&r, s.SQLServer.Database)
-		ref(&r, s.SQLServer.User)
-		ref(&r, s.SQLServer.Password)
+		s.SQLServer.login().refs(&r)
 		s.SQLServer.encryption().refs(&r)
 	case SourceOracle:
 		ref(&r, s.Oracle.Host)
@@ -291,10 +290,13 @@ func (s *Source) ResolveProblems(lookup Lookup) []engine.Problem {
 }
 
 // ResolvedSQLServerSource is a SQL Server source with every value read.
+// Authentication is one of AuthenticationValues, and under windows User and
+// Password are empty.
 type ResolvedSQLServerSource struct {
 	Host                   string
 	Port                   int
 	Database               string
+	Authentication         string
 	User                   string
 	Password               string
 	TrustServerCertificate bool
@@ -319,8 +321,6 @@ func (s *SQLServerSource) ResolveAt(path string, lookup Lookup) (ResolvedSQLServ
 		Host:                   resolve(r, "host", s.Host, ""),
 		Port:                   resolve(r, "port", s.Port, DefaultSQLServerPort),
 		Database:               resolve(r, "database", s.Database, ""),
-		User:                   resolve(r, "user", s.User, ""),
-		Password:               resolve(r, "password", s.Password, ""),
 		TrustServerCertificate: resolve(r, "trust_server_certificate", s.TrustServerCertificate, false),
 		HostNameInCertificate:  resolve(r, "host_name_in_certificate", s.HostNameInCertificate, ""),
 		Encrypt:                r.oneOf("encrypt", s.Encrypt, EncryptValues, EncryptMandatory),
@@ -328,6 +328,7 @@ func (s *SQLServerSource) ResolveAt(path string, lookup Lookup) (ResolvedSQLServ
 		ServerCertificate:      resolve(r, "server_certificate", s.ServerCertificate, ""),
 		TLSMin:                 r.oneOf("tls_min", s.TLSMin, TLSVersions, ""),
 	}
+	out.Authentication, out.User, out.Password = r.login(s.login())
 	r.encryption(s.encryption(), out.Encrypt, out.TrustServerCertificate)
 	return out, r.problems
 }
