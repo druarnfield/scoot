@@ -3,6 +3,8 @@ package local_test
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -29,6 +31,9 @@ type savedRun struct {
 	excludes    []string
 	started     time.Time
 	pipelines   []savedPipelineRun
+	// columns is the run's whole row, each column by its name: a release
+	// has those of its own state schema and no later one.
+	columns map[string]any
 }
 
 type savedPipelineRun struct {
@@ -37,6 +42,8 @@ type savedPipelineRun struct {
 	finished                       *time.Time
 	extracted, inserted            any
 	errorCode, errorMessage        string
+	// columns is the pipeline run's whole row, as a savedRun's is.
+	columns map[string]any
 }
 
 // saved reads every run of the saved records, oldest first. It names only
@@ -44,9 +51,18 @@ type savedPipelineRun struct {
 func saved(t *testing.T, r *testdb.SavedRecords) []savedRun {
 	t.Helper()
 	ctx := context.Background()
-	rows, err := r.Query(ctx, "SELECT run_id, outcome, run_key, selectors, excludes, started_at FROM _scoot.runs ORDER BY started_at")
+	// The whole row besides, whatever columns the release's state schema has.
+	const whole = "(SELECT s.* FOR JSON PATH, INCLUDE_NULL_VALUES, WITHOUT_ARRAY_WRAPPER)"
+	rows, err := r.Query(ctx, "SELECT run_id, outcome, run_key, selectors, excludes, started_at, "+whole+" FROM _scoot.runs AS s ORDER BY started_at")
 	if err != nil {
 		t.Fatal(err)
+	}
+	columns := func(v any) map[string]any {
+		out := map[string]any{}
+		if err := json.Unmarshal([]byte(mssql.String(v)), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
 	}
 	list := func(v any) []string {
 		out := []string{}
@@ -57,20 +73,20 @@ func saved(t *testing.T, r *testdb.SavedRecords) []savedRun {
 	}
 	var runs []savedRun
 	for _, row := range rows {
-		run := savedRun{id: mssql.String(row[0]), outcome: mssql.String(row[1]), selectors: list(row[3]), excludes: list(row[4]), started: mssql.Time(row[5])}
+		run := savedRun{id: mssql.String(row[0]), outcome: mssql.String(row[1]), selectors: list(row[3]), excludes: list(row[4]), started: mssql.Time(row[5]), columns: columns(row[6])}
 		if !mssql.Null(row[2]) {
 			key := mssql.String(row[2])
 			run.key = &key
 		}
-		of, err := r.Query(ctx, `SELECT pipeline, target, outcome, started_at, finished_at, rows_extracted, rows_inserted, error_code, error_message
-FROM _scoot.pipeline_runs WHERE run_id = N'`+run.id+`' ORDER BY pipeline`)
+		of, err := r.Query(ctx, `SELECT pipeline, target, outcome, started_at, finished_at, rows_extracted, rows_inserted, error_code, error_message, `+whole+`
+FROM _scoot.pipeline_runs AS s WHERE run_id = N'`+run.id+`' ORDER BY pipeline`)
 		if err != nil {
 			t.Fatal(err)
 		}
 		for _, row := range of {
 			p := savedPipelineRun{
 				run: run.id, pipeline: mssql.String(row[0]), target: mssql.String(row[1]), outcome: mssql.String(row[2]),
-				started: mssql.Time(row[3]), extracted: row[5], inserted: row[6],
+				started: mssql.Time(row[3]), extracted: row[5], inserted: row[6], columns: columns(row[9]),
 			}
 			if !mssql.Null(row[4]) {
 				at := mssql.Time(row[4])
@@ -113,28 +129,90 @@ func checkShown(t *testing.T, got engine.PipelineStatus, want savedPipelineRun) 
 			t.Errorf("%s in run %s: %s = %v, want %v", want.pipeline, want.run, name, pair.got, pair.want)
 		}
 	}
-	// What engines before the second version of the state schema never
-	// recorded is said to be so, and is no empty value. Total rows are named
-	// only where the pipeline run succeeded, as they apply to no other.
-	notRecorded := []string{"declaration_fingerprint", "source", "source_kind", "source_object"}
-	if want.outcome == "succeeded" {
-		notRecorded = append(notRecorded, "total_rows")
-	}
-	if got.DeclarationFingerprint != nil || got.Source != nil || got.SourceKind != nil || got.SourceObject != nil || got.TotalRows != nil ||
-		!slices.Equal(got.NotRecorded, notRecorded) {
-		t.Errorf("%s in run %s, %s: fingerprint of the declaration %s, source %s, total rows %s, not recorded %q; want none, and not recorded %q",
-			want.pipeline, want.run, outcome, text(got.DeclarationFingerprint), text(got.Source), number(got.TotalRows), got.NotRecorded, notRecorded)
-	}
-	// No comparison was made, which is not the same: the list above does not
-	// name the sweep.
-	if got.Sweep != nil {
-		t.Errorf("%s in run %s shows a sweep: %+v", want.pipeline, want.run, got.Sweep)
+	if _, recorded := want.columns["declaration_fingerprint"]; recorded {
+		checkRecordedValues(t, got, want)
+	} else {
+		// What engines before the second version of the state schema never
+		// recorded is said to be so, and is no empty value. Total rows are
+		// named only where the pipeline run succeeded, as they apply to no
+		// other.
+		notRecorded := []string{"declaration_fingerprint", "source", "source_kind", "source_object"}
+		if want.outcome == "succeeded" {
+			notRecorded = append(notRecorded, "total_rows")
+		}
+		if got.DeclarationFingerprint != nil || got.Source != nil || got.SourceKind != nil || got.SourceObject != nil || got.TotalRows != nil ||
+			!slices.Equal(got.NotRecorded, notRecorded) {
+			t.Errorf("%s in run %s, %s: fingerprint of the declaration %s, source %s, total rows %s, not recorded %q; want none, and not recorded %q",
+				want.pipeline, want.run, outcome, text(got.DeclarationFingerprint), text(got.Source), number(got.TotalRows), got.NotRecorded, notRecorded)
+		}
+		// No comparison was made, which is not the same: the list above does
+		// not name the sweep.
+		if got.Sweep != nil {
+			t.Errorf("%s in run %s shows a sweep: %+v", want.pipeline, want.run, got.Sweep)
+		}
 	}
 	switch {
 	case (got.Error != nil) != (want.errorCode != ""):
 		t.Errorf("%s in run %s: error %+v, want %q", want.pipeline, want.run, got.Error, want.errorCode)
 	case got.Error != nil && (string(got.Error.Code) != want.errorCode || got.Error.Message != want.errorMessage):
 		t.Errorf("%s in run %s: error %+v, want %s: %s", want.pipeline, want.run, got.Error, want.errorCode, want.errorMessage)
+	}
+}
+
+// recordedValues are the values a pipeline run has recorded since the second
+// version of the state schema, each a column of the run record that status
+// shows under the same name.
+var recordedValues = []string{
+	"declaration_fingerprint", "source", "source_kind", "source_object", "total_rows",
+	"read_from", "read_to", "read_reason", "late_rows", "furthest_late",
+	"file_pattern", "files_listed", "files_matched", "files_read", "files_left_out", "rows_dropped",
+	"files_changed", "files_group_read_again", "files_settling", "files_reread",
+}
+
+// sweepValues are the columns of what a sweep found, and the name status
+// shows each under.
+var sweepValues = map[string]string{
+	"sweep_compared": "compared", "sweep_missing": "missing", "sweep_different": "different",
+	"sweep_not_at_source": "not_at_source", "sweep_ranges": "ranges", "sweep_ms": "ms",
+}
+
+// checkRecordedValues checks a status's entry against a pipeline run that an
+// engine with those columns saved: status shows each value as the row holds
+// it, an empty one as empty, and says of none that it was not recorded. A
+// column the release's state schema lacks is not asked for.
+func checkRecordedValues(t *testing.T, got engine.PipelineStatus, want savedPipelineRun) {
+	t.Helper()
+	document, err := json.Marshal(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var shown map[string]any
+	if err := json.Unmarshal(document, &shown); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range recordedValues {
+		if saved, has := want.columns[name]; has && !reflect.DeepEqual(shown[name], saved) {
+			t.Errorf("%s in run %s: status shows %s as %v, and the saved row holds %v", want.pipeline, want.run, name, shown[name], saved)
+		}
+	}
+	if len(got.NotRecorded) != 0 {
+		t.Errorf("%s in run %s: status says that %q were not recorded, and the release recorded them", want.pipeline, want.run, got.NotRecorded)
+	}
+	compared, has := want.columns["sweep_compared"]
+	sweep, _ := shown["sweep"].(map[string]any)
+	switch {
+	case !has || compared == nil:
+		if got.Sweep != nil {
+			t.Errorf("%s in run %s shows a sweep: %+v", want.pipeline, want.run, got.Sweep)
+		}
+	case sweep == nil:
+		t.Errorf("%s in run %s shows no sweep, and the saved row holds one that compared %v rows", want.pipeline, want.run, compared)
+	default:
+		for column, name := range sweepValues {
+			if !reflect.DeepEqual(sweep[name], want.columns[column]) {
+				t.Errorf("%s in run %s: status shows the sweep's %s as %v, and the saved row holds %v", want.pipeline, want.run, name, sweep[name], want.columns[column])
+			}
+		}
 	}
 }
 
@@ -183,6 +261,50 @@ var savedRows = map[string]string{
 	"refunds":      "CONCAT(refund_id, ':', reason)",
 	"shipments":    "CONCAT(shipment_id, ':', carrier)",
 	"stock_levels": "CONCAT(CONVERT(char(10), stock_date, 23), ':', item, ':', on_hand)",
+	// From 0.3.0.
+	"orders":     "CONCAT(order_id, ':', status)",
+	"deliveries": "CONCAT(delivery_no, ':', parcels, ':', CONVERT(char(10), day, 23))",
+}
+
+// has reports whether the saved project has a pipeline: a release's project
+// has those of the releases before it and what it was the first to record.
+func (u *upgrade) has(pipeline string) bool {
+	_, err := os.Stat(filepath.Join(u.r.ProjectDir, "pipelines", pipeline+".yaml"))
+	return err == nil
+}
+
+// added is the outcome of the pipelines the releases since 0.1.0 added, where
+// the saved project has them, as outcomes writes them: by name they stand
+// after customers.
+func (u *upgrade) added(outcome string) string {
+	out := ""
+	for _, pipeline := range []string{"deliveries", "orders"} {
+		if u.has(pipeline) {
+			out += " " + pipeline + ":" + outcome
+		}
+	}
+	return out
+}
+
+// table is every row of a table of the state schema, each as its columns'
+// names and values, in order; nil where the release's state schema has no
+// such table.
+func (u *upgrade) table(name string) []string {
+	u.t.Helper()
+	ctx := context.WithoutCancel(u.ctx)
+	if mssql.Null(value(u.t, u.r.OwnDatabase, "SELECT OBJECT_ID(N'_scoot."+name+"')")) {
+		return nil
+	}
+	rows, err := u.r.Query(ctx, "SELECT (SELECT s.* FOR JSON PATH, INCLUDE_NULL_VALUES, WITHOUT_ARRAY_WRAPPER) AS r FROM _scoot."+name+" AS s")
+	if err != nil {
+		u.t.Fatal(err)
+	}
+	out := []string{}
+	for _, row := range rows {
+		out = append(out, mssql.String(row[0]))
+	}
+	slices.Sort(out)
+	return out
 }
 
 // holds checks every row of a target, in order: a row loaded twice shows
@@ -262,12 +384,13 @@ func (u *upgrade) showsTheRun(want savedRun) {
 		!slices.Equal(h.Select, want.selectors) || !slices.Equal(h.Exclude, want.excludes) || !parsed(u.t, &h.StartedAt).Equal(want.started) {
 		u.t.Errorf("status --run shows %+v, want %+v with the outcome %s", h, want, outcome)
 	}
-	// No release saved so far could reread or sweep.
-	if h.Reread {
-		u.t.Errorf("status --run %s says that a reread was asked for", want.id)
-	}
-	if h.Sweep {
-		u.t.Errorf("status --run %s says that a sweep was asked for", want.id)
+	// A reread or a sweep is shown where the release recorded that one was
+	// asked for. A release that could do neither has no such column, and
+	// its runs show none.
+	reread, _ := want.columns["reread"].(bool)
+	sweep, _ := want.columns["sweep"].(bool)
+	if h.Reread != reread || h.Sweep != sweep {
+		u.t.Errorf("status --run %s says of a reread %v and of a sweep %v, and the saved run holds %v and %v", want.id, h.Reread, h.Sweep, reread, sweep)
 	}
 	if len(got.Pipelines) != len(want.pipelines) {
 		u.t.Fatalf("status --run %s shows %d pipelines, want %d", want.id, len(got.Pipelines), len(want.pipelines))
@@ -289,17 +412,106 @@ func (u *upgrade) nextNight() {
 		"DELETE FROM shop.shipments; INSERT INTO shop.shipments VALUES (5, N'west')",
 		"DELETE FROM shop.stock_levels; INSERT INTO shop.stock_levels VALUES ('2026-12-02', N'lamp', 6), ('2026-12-03', N'lamp', 5), ('2026-12-03', N'desk', 1)",
 	} {
-		if _, err := u.r.Exec(u.ctx, tsql); err != nil {
-			u.t.Fatalf("%s: %v", tsql, err)
+		u.exec(tsql)
+	}
+	// The source of a merge keeps its rows: an order changes, one is new,
+	// and one changes without its watermark column, below the watermark,
+	// which no run past the watermark reads.
+	if u.has("orders") {
+		u.exec("UPDATE shop.orders SET status = N'shipped', changed_at = '2026-12-03T09:00:00' WHERE order_id = 3")
+		u.exec("INSERT INTO shop.orders VALUES (5, N'new', '2026-12-03T10:00:00')")
+		u.exec("UPDATE shop.orders SET status = N'refunded' WHERE order_id = 4")
+	}
+	// The folder gains the night's file, and keeps the two the release
+	// loaded.
+	if u.has("deliveries") {
+		name := filepath.Join(u.r.FilesDir, "in", "deliveries-2026-12-03.csv")
+		if err := os.WriteFile(name, []byte("Delivery No,Parcels,Signed By\nD-1004,5,Marama Reid\n"), 0o600); err != nil {
+			u.t.Fatal(err)
 		}
 	}
+}
+
+func (u *upgrade) exec(tsql string) {
+	u.t.Helper()
+	if _, err := u.r.Exec(u.ctx, tsql); err != nil {
+		u.t.Fatalf("%s: %v", tsql, err)
+	}
+}
+
+// readOnFromTheWatermark checks the night's run of orders, a merge whose
+// watermark the release recorded, last in a sweep: it read from that value
+// and from no lower one, so the order changed below it is as the release
+// loaded it, and the purged order stays.
+func (u *upgrade) readOnFromTheWatermark(night engine.RunResult) {
+	u.t.Helper()
+	for _, p := range night.Pipelines {
+		if p.Pipeline != "orders" {
+			continue
+		}
+		w := p.Watermark
+		if w == nil || w.Reason != engine.ReadFromRecord || text(w.ReadsFrom) != "2026-12-02 11:15:00.500000" || text(w.Value) != "2026-12-03 10:00:00.000000" {
+			u.t.Errorf("orders read %+v, want on from the watermark the release recorded, 2026-12-02 11:15:00.500000, to 2026-12-03 10:00:00.000000", w)
+		}
+		// Orders 3 and 5, and no other.
+		if p.RowsExtracted == nil || *p.RowsExtracted != 2 {
+			u.t.Errorf("orders extracted %s rows, want 2", number(p.RowsExtracted))
+		}
+	}
+	u.holds("orders", "1:cancelled 2:paid 3:shipped 4:new 5:new")
+}
+
+// loadedOnlyTheNewFile checks the night's run of deliveries, an append over
+// data files of which the release loaded two: it read the third alone, left
+// the two out without opening them, and warned of nothing, so the root and
+// the way the files are read are those the release recorded. list is the
+// list of loaded files as the release left it.
+func (u *upgrade) loadedOnlyTheNewFile(night engine.RunResult, sink *events, list []string) {
+	u.t.Helper()
+	u.holds("deliveries", "D-1001:3:2026-12-01 D-1002:1:2026-12-01 D-1003:2:2026-12-02 D-1004:5:2026-12-03")
+	p := shown(u.t, u.status(night.RunID), "deliveries")
+	if number(p.FilesMatched) != "3" || number(p.FilesRead) != "1" || number(p.FilesLeftOut) != "2" || number(p.FilesChanged) != "0" || number(p.RowsExtracted) != "1" {
+		u.t.Errorf("deliveries matched %s files, read %s and left %s out, %s of those read changed, and extracted %s rows; want 3, 1, 2, 0 and 1 row",
+			number(p.FilesMatched), number(p.FilesRead), number(p.FilesLeftOut), number(p.FilesChanged), number(p.RowsExtracted))
+	}
+	for _, ev := range sink.list {
+		if ev.Level == engine.LevelWarn && ev.Pipeline != nil && *ev.Pipeline == "deliveries" {
+			u.t.Errorf("a run warned of deliveries: %s", ev.Message)
+		}
+	}
+	// The release's two rows are as it wrote them, listing included, and
+	// the night's file has joined them.
+	now := u.table("loaded_files")
+	for _, row := range list {
+		if !slices.Contains(now, row) {
+			u.t.Errorf("the list of loaded files no longer holds the release's row\n%s\nit holds\n%s", row, strings.Join(now, "\n"))
+		}
+	}
+	if len(list) != 2 || len(now) != 3 {
+		u.t.Errorf("the list of loaded files had %d rows and has %d, want 2 and 3", len(list), len(now))
+	}
+}
+
+// sweeps checks a sweep by today's engine of the merge the release left: it
+// finds an order that arrived below the watermark since, and counts the one
+// the source purged before the release's own sweep.
+func (u *upgrade) sweeps() {
+	u.t.Helper()
+	u.exec("INSERT INTO shop.orders VALUES (6, N'new', '2026-12-02T23:00:00')")
+	result := u.run("orders:succeeded", engine.RunRequest{Sweep: true, Select: []string{"orders"}})
+	if s := result.Pipelines[0].Sweep; s == nil || s.Missing != 1 || s.Different != 0 || s.NotAtSource != 1 {
+		u.t.Errorf("the sweep found %+v, want 1 missing, none different and 1 no longer at the source", s)
+	}
+	u.holds("orders", "1:cancelled 2:paid 3:shipped 4:new 5:new 6:new")
 }
 
 // The compatibility contract (spec #265, section 2): over the records and
 // targets a released engine left, with its project as it was, every strategy
 // goes on where that engine stopped. Nothing asks for a full refresh, no row
 // is loaded twice or missed, the run key still skips and status still shows
-// the old runs.
+// the old runs. A release that recorded more is asked for more: a merge reads
+// on from its watermark, a pipeline that reads data files loads only the
+// files the release did not, and a sweep finds what arrived since.
 //
 // It reaches the engine through its interface alone and starts with a run, so
 // that a state schema the engine migrates needs no change here. The records
@@ -317,6 +529,10 @@ func TestARunGoesOnFromTheRecordsOfEveryRelease(t *testing.T) {
 			u := &upgrade{t: t, ctx: ctx, r: r, eng: local.New(engine.Options{LookupEnv: env(r.Env()), Sink: sink, MinLevel: engine.LevelInfo}), before: saved(t, r)}
 			u.holdsWhatThisIsAbout()
 			from := stateVersion(t, r)
+			// What the releases since 0.1.0 were the first to record, asked
+			// for where the release's project has the pipeline.
+			merge, files := u.has("orders"), u.has("deliveries")
+			history, list := u.table("definition_history"), u.table("loaded_files")
 
 			// A pipeline that succeeded under the saved key is skipped under
 			// it. This is the first run, the one that migrates.
@@ -336,7 +552,15 @@ func TestARunGoesOnFromTheRecordsOfEveryRelease(t *testing.T) {
 			// Status shows the saved runs: plain, each other pipeline's
 			// latest; and with --run every one, the dead one interrupted.
 			status := u.status("")
-			for _, pipeline := range []string{"customers", "refunds", "shipments", "stock_levels"} {
+			latest := []string{"customers", "refunds", "shipments", "stock_levels"}
+			if files {
+				latest = append(latest, "deliveries")
+			}
+			// The latest run of orders is the release's sweep.
+			if merge {
+				latest = append(latest, "orders")
+			}
+			for _, pipeline := range latest {
 				u.showsTheLatest(status, pipeline)
 			}
 			for _, run := range u.before {
@@ -345,16 +569,22 @@ func TestARunGoesOnFromTheRecordsOfEveryRelease(t *testing.T) {
 
 			// The retry under the saved key: what succeeded is skipped, and
 			// the failed and the killed pipeline load the rows they missed.
-			retry := u.run("customers:skipped payments:skipped refunds:succeeded shipments:succeeded stock_levels:skipped", engine.RunRequest{RunKey: savedKey})
+			retry := u.run("customers:skipped"+u.added("skipped")+" payments:skipped refunds:succeeded shipments:succeeded stock_levels:skipped", engine.RunRequest{RunKey: savedKey})
 			u.holds("payments", "1:10.50 2:20.00 3:30.25 4:40.00")
 			u.holds("refunds", "1:damaged 2:late 3:wrong item")
 			u.holds("shipments", "1:north 2:south 3:north 4:east")
+			if merge {
+				u.holds("orders", "1:cancelled 2:paid 3:new 4:new")
+			}
+			if files {
+				u.holds("deliveries", "D-1001:3:2026-12-01 D-1002:1:2026-12-01 D-1003:2:2026-12-02")
+			}
 
 			// The next night, every strategy with new rows. The sources no
 			// longer hold what the released engine loaded, so a target loaded
 			// from nothing would lack it.
 			u.nextNight()
-			night := u.run("customers:succeeded payments:succeeded refunds:succeeded shipments:succeeded stock_levels:succeeded", engine.RunRequest{RunKey: "nightly-2026-12-03"})
+			night := u.run("customers:succeeded"+u.added("succeeded")+" payments:succeeded refunds:succeeded shipments:succeeded stock_levels:succeeded", engine.RunRequest{RunKey: "nightly-2026-12-03"})
 			u.holds("customers", "1:NZ:Waikato 3:AU:Tasmania 4:NZ:Otago")
 			u.holds("payments", "1:10.50 2:20.00 3:30.25 4:40.00 5:50.75")
 			u.holds("refunds", "1:damaged 2:late 3:wrong item 4:late")
@@ -362,6 +592,12 @@ func TestARunGoesOnFromTheRecordsOfEveryRelease(t *testing.T) {
 			// The days the source has let go of are still there, and
 			// 2026-12-02 is replaced: the released engine loaded 5 lamps.
 			u.holds("stock_levels", "2026-11-30:lamp:9 2026-12-01:desk:4 2026-12-01:lamp:7 2026-12-02:lamp:6 2026-12-03:desk:1 2026-12-03:lamp:5")
+			if merge {
+				u.readOnFromTheWatermark(night)
+			}
+			if files {
+				u.loadedOnlyTheNewFile(night, sink, list)
+			}
 
 			// No run after the first says that it migrated.
 			if said := aboutTheStateSchema(sink); len(said) != migrations {
@@ -369,12 +605,18 @@ func TestARunGoesOnFromTheRecordsOfEveryRelease(t *testing.T) {
 			}
 
 			// Each target's definition history begins at its first success
-			// under this engine.
-			for _, pipeline := range []string{"refunds", "shipments"} {
-				u.showsWhereTheRecordBegins(pipeline, retry.RunID)
-			}
-			for _, pipeline := range []string{"customers", "payments", "stock_levels"} {
-				u.showsWhereTheRecordBegins(pipeline, night.RunID)
+			// under this engine, where the release kept none. Where it kept
+			// one, the history is as the release left it: no target's
+			// definition has changed since.
+			if history == nil {
+				for _, pipeline := range []string{"refunds", "shipments"} {
+					u.showsWhereTheRecordBegins(pipeline, retry.RunID)
+				}
+				for _, pipeline := range []string{"customers", "payments", "stock_levels"} {
+					u.showsWhereTheRecordBegins(pipeline, night.RunID)
+				}
+			} else if now := u.table("definition_history"); !slices.Equal(now, history) {
+				t.Errorf("the definition history is\n%s\nand the release left\n%s", strings.Join(now, "\n"), strings.Join(history, "\n"))
 			}
 
 			// Nor would the run after it ask for anything.
@@ -386,6 +628,11 @@ func TestARunGoesOnFromTheRecordsOfEveryRelease(t *testing.T) {
 				if p.Outcome != engine.PlanWouldRun || p.FirstRun || len(p.DefinitionChanges) != 0 {
 					t.Errorf("plan of %s: %+v", p.Pipeline, p)
 				}
+			}
+
+			// A sweep goes on from what the release's left.
+			if merge {
+				u.sweeps()
 			}
 		})
 	}

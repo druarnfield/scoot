@@ -65,24 +65,32 @@ func TestSaveRecords(t *testing.T) {
 	}
 
 	d := NewDatabase(t)
-	saveScenario(t, d, scootAt{bin: bin, project: filepath.Join(dir, "project")})
+	scoot := scootAt{bin: bin, project: filepath.Join(dir, "project")}
+	if isDir(filepath.Join(scoot.project, savedFiles)) {
+		scoot.files = t.TempDir()
+	}
+	saveScenario(t, d, scoot)
 
+	root := ""
+	if scoot.files != "" {
+		root = ", and " + filesPlaceholder + " for the root of\n-- the project's file source"
+	}
 	text := fmt.Sprintf(`-- What scoot %[1]s left in a database: its state schema, its targets and the
 -- sources it read. Made by the published scoot %[1]s, by the scenario of
 -- internal/testdb/records_save_test.go over the project beside this file.
 -- Never edit it: SHA256SUMS holds its checksum.
 --
--- %[2]s stands for the database's name. The login and host in
+-- %[2]s stands for the database's name%[4]s. The login and host in
 -- _scoot.runs.invoked_by are made up.
 --
 -- SHA-256 of the scoot that ran: %[3]x
 
-`, release, databasePlaceholder, sha256.Sum256(program)) + dump(t, d)
+`, release, databasePlaceholder, sha256.Sum256(program), root) + dump(t, d, scoot.files)
 
 	// What the script makes is what the release left.
 	again := NewDatabase(t)
-	again.restore(text)
-	if got, want := dump(t, again), dump(t, d); got != want {
+	again.restore(text, scoot.files)
+	if got, want := dump(t, again, scoot.files), dump(t, d, scoot.files); got != want {
 		t.Fatalf("the script does not make the database it was made from; it makes\n%s\nfrom\n%s", got, want)
 	}
 	if err := os.WriteFile(script, []byte(text), 0o644); err != nil {
@@ -92,8 +100,10 @@ func TestSaveRecords(t *testing.T) {
 	t.Logf("saved %s", script)
 }
 
-// scootAt is a published scoot and the project it runs.
-type scootAt struct{ bin, project string }
+// scootAt is a published scoot and the project it runs. files is the root of
+// the project's file source, a directory the scenario fills; it is empty
+// where the project has none.
+type scootAt struct{ bin, project, files string }
 
 // command is a run of the project against a database, not started.
 func (s scootAt) command(d *OwnDatabase, args ...string) (*exec.Cmd, *bytes.Buffer) {
@@ -103,7 +113,7 @@ func (s scootAt) command(d *OwnDatabase, args ...string) (*exec.Cmd, *bytes.Buff
 			cmd.Env = append(cmd.Env, kv)
 		}
 	}
-	for name, value := range recordsEnv(d.name) {
+	for name, value := range recordsEnv(d.name, s.files) {
 		cmd.Env = append(cmd.Env, name+"="+value)
 	}
 	stderr := &bytes.Buffer{}
@@ -126,11 +136,62 @@ func (s scootAt) command(d *OwnDatabase, args ...string) (*exec.Cmd, *bytes.Buff
 // The sources hold only their latest night's rows, so a target loaded again
 // from nothing would lack the first's.
 //
+// A release adds what it was the first to record, where its project has the
+// pipeline, and the steps above are otherwise as they were. From 0.3.0:
+//
+//   - orders, a merge past a watermark, whose source keeps its rows. It
+//     loads two orders in step 1 and, in step 2 under the run key, one that
+//     changed and a new one.
+//   - deliveries, an append over the data files of a local source, whose
+//     folder gains a file a night: one in step 1 and one in step 2. The
+//     files are those of the project's files directory, put under a root of
+//     the scenario's own as their night comes.
+//   - Between steps 3 and 4, a run of orders with --sweep under a key of
+//     its own. Since step 2 the source has gained an order below the
+//     watermark, moved the watermark column of another to below it, and
+//     purged a third: the sweep loads the first two and counts the third.
+//
 // TestARunGoesOnFromTheRecordsOfEveryRelease (internal/engine/local) loads
 // a third night's rows and knows these. A later release may add to the
 // scenario; what that test checks of every release stays.
 func saveScenario(t *testing.T, d *OwnDatabase, scoot scootAt) {
 	const key = "nightly-2026-12-02"
+	has := func(pipeline string) bool {
+		_, err := os.Stat(filepath.Join(scoot.project, "pipelines", pipeline+".yaml"))
+		return err == nil
+	}
+	merge, files := has("orders"), has("deliveries")
+	// added is the outcome of the pipelines a later release added, as
+	// recorded has them: by name they stand after customers.
+	added := func(outcome string) string {
+		out := ""
+		if files {
+			out += " deliveries=" + outcome
+		}
+		if merge {
+			out += " orders=" + outcome
+		}
+		return out
+	}
+	// arrives puts a data file of the project under the file source's root,
+	// with the modified time a restored one has.
+	arrives := func(name string) {
+		t.Helper()
+		text, err := os.ReadFile(filepath.Join(scoot.project, savedFiles, filepath.FromSlash(name)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		into := filepath.Join(scoot.files, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(into), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(into, text, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(into, savedFilesModified, savedFilesModified); err != nil {
+			t.Fatal(err)
+		}
+	}
 	do := func(batches ...string) {
 		t.Helper()
 		for _, tsql := range batches {
@@ -164,6 +225,17 @@ WHERE r.run_id = (SELECT TOP 1 run_id FROM _scoot.runs ORDER BY started_at DESC)
 			t.Fatalf("the latest run is recorded as\n%s, want\n%s", got, want)
 		}
 	}
+	// left checks one value of what the runs so far left.
+	left := func(what, tsql, want string) {
+		t.Helper()
+		rows, err := d.Query(context.Background(), tsql)
+		if err != nil || len(rows) != 1 {
+			t.Fatalf("%s: %v, %v", what, rows, err)
+		}
+		if got := mssql.String(rows[0][0]); got != want {
+			t.Fatalf("%s: %s, want %s", what, got, want)
+		}
+	}
 
 	do("CREATE SCHEMA shop",
 		"CREATE TABLE shop.customers (customer_id int NOT NULL, name nvarchar(60) NOT NULL, country nchar(2) NOT NULL)",
@@ -176,8 +248,15 @@ WHERE r.run_id = (SELECT TOP 1 run_id FROM _scoot.runs ORDER BY started_at DESC)
 		"INSERT INTO shop.refunds VALUES (1, N'damaged')",
 		"INSERT INTO shop.shipments VALUES (1, N'north'), (2, N'south')",
 		"INSERT INTO shop.stock_levels VALUES ('2026-11-30', N'lamp', 9), ('2026-12-01', N'lamp', 8)")
+	if merge {
+		do("CREATE TABLE shop.orders (order_id int NOT NULL, status nvarchar(20) NOT NULL, changed_at datetime2(3) NOT NULL)",
+			"INSERT INTO shop.orders VALUES (1, N'new', '2026-12-01T08:00:00'), (2, N'new', '2026-12-01T09:30:00.250')")
+	}
+	if files {
+		arrives("in/deliveries-2026-12-01.csv")
+	}
 	run(0)
-	recorded("succeeded: customers=succeeded payments=succeeded refunds=succeeded shipments=succeeded stock_levels=succeeded")
+	recorded("succeeded: customers=succeeded" + added("succeeded") + " payments=succeeded refunds=succeeded shipments=succeeded stock_levels=succeeded")
 
 	// A new column is a definition change, and its collation is the target's
 	// too.
@@ -189,11 +268,38 @@ WHERE r.run_id = (SELECT TOP 1 run_id FROM _scoot.runs ORDER BY started_at DESC)
 		"DELETE FROM shop.shipments; INSERT INTO shop.shipments VALUES (3, N'north'), (4, N'east')",
 		"DELETE FROM shop.stock_levels; INSERT INTO shop.stock_levels VALUES ('2026-12-01', N'lamp', 7), ('2026-12-01', N'desk', 4), ('2026-12-02', N'lamp', 5)",
 		"EXEC sp_rename 'shop.refunds', 'refunds_away'")
+	if merge {
+		do("UPDATE shop.orders SET status = N'paid', changed_at = '2026-12-02T10:00:00' WHERE order_id = 2",
+			"INSERT INTO shop.orders VALUES (3, N'new', '2026-12-02T11:15:00.500')")
+	}
+	if files {
+		arrives("in/deliveries-2026-12-02.csv")
+	}
 	run(1, "--run-key", key, "--exclude", "shipments")
-	recorded("failed: customers=succeeded payments=succeeded refunds=failed stock_levels=succeeded")
+	recorded("failed: customers=succeeded" + added("succeeded") + " payments=succeeded refunds=failed stock_levels=succeeded")
 	run(1, "--run-key", key, "--select", "payments", "refunds")
 	recorded("failed: payments=skipped refunds=failed")
 	do("EXEC sp_rename 'shop.refunds_away', 'refunds'")
+	if files {
+		left("the list of loaded files", `SELECT STRING_AGG(CONCAT(file_name COLLATE DATABASE_DEFAULT, N' ', rows_loaded), N', ') WITHIN GROUP (ORDER BY file_name) FROM _scoot.loaded_files`,
+			"in/deliveries-2026-12-01.csv 2, in/deliveries-2026-12-02.csv 1")
+	}
+
+	if merge {
+		// What no ordinary run reads: an order that arrives below the
+		// watermark, one whose watermark column moves to below it, and one
+		// the source purges.
+		do("INSERT INTO shop.orders VALUES (4, N'new', '2026-12-01T12:00:00')",
+			"UPDATE shop.orders SET status = N'cancelled', changed_at = '2026-12-01T20:00:00' WHERE order_id = 1",
+			"DELETE FROM shop.orders WHERE order_id = 2")
+		run(0, "--sweep", "--run-key", "sweep-2026-12-02", "--select", "orders")
+		recorded("succeeded: orders=succeeded")
+		left("the sweep", `SELECT TOP 1 CONCAT(sweep_missing, N' missing, ', sweep_different, N' different, ', sweep_not_at_source, N' no longer at the source, read from ', read_from, N' for ', read_reason)
+FROM _scoot.pipeline_runs WHERE pipeline = N'orders' ORDER BY started_at DESC`,
+			"1 missing, 1 different, 1 no longer at the source, read from 2026-12-02 11:15:00.500000 for record")
+		left("mart.orders", "SELECT STRING_AGG(CONCAT(order_id, N':', status), N' ') WITHIN GROUP (ORDER BY order_id) FROM mart.orders",
+			"1:cancelled 2:paid 3:new 4:new")
+	}
 
 	stopped(t, d, scoot, "mart.shipments", syscall.SIGTERM, "--select", "shipments")
 	recorded("interrupted: shipments=interrupted")
@@ -252,10 +358,13 @@ func stopped(t *testing.T, d *OwnDatabase, scoot scootAt, target string, signal 
 }
 
 // dump writes the database as the T-SQL script that makes it: its schemas,
-// and each table with its keys, its indexes and its rows. It fails on
+// and each table with its keys, its defaults, its indexes and its rows. It fails on
 // anything it cannot write, so a later release's records are never saved in
 // part.
-func dump(t *testing.T, d *OwnDatabase) string {
+//
+// files is the root of the project's file source, which the script names by
+// a placeholder; it is empty where the project has none.
+func dump(t *testing.T, d *OwnDatabase, files string) string {
 	t.Helper()
 	query := func(tsql string) [][]any {
 		t.Helper()
@@ -265,7 +374,7 @@ func dump(t *testing.T, d *OwnDatabase) string {
 		}
 		return rows
 	}
-	for _, row := range query(`SELECT CONCAT(type_desc COLLATE DATABASE_DEFAULT, ' ', OBJECT_SCHEMA_NAME(object_id), '.', name) FROM sys.objects WHERE is_ms_shipped = 0 AND type NOT IN ('U', 'PK', 'UQ')
+	for _, row := range query(`SELECT CONCAT(type_desc COLLATE DATABASE_DEFAULT, ' ', OBJECT_SCHEMA_NAME(object_id), '.', name) FROM sys.objects WHERE is_ms_shipped = 0 AND type NOT IN ('U', 'PK', 'UQ', 'D')
 UNION ALL SELECT CONCAT('IDENTITY OR COMPUTED COLUMN ', OBJECT_NAME(object_id), '.', name) FROM sys.columns WHERE (is_identity = 1 OR is_computed = 1) AND OBJECTPROPERTY(object_id, 'IsUserTable') = 1
 UNION ALL SELECT CONCAT(type_desc COLLATE DATABASE_DEFAULT, ' INDEX ', OBJECT_NAME(object_id), '.', name) FROM sys.indexes WHERE type > 2 AND OBJECTPROPERTY(object_id, 'IsUserTable') = 1`) {
 		t.Fatalf("the script cannot hold a %s: teach dump to write it", mssql.String(row[0]))
@@ -286,8 +395,10 @@ UNION ALL SELECT CONCAT(type_desc COLLATE DATABASE_DEFAULT, ' INDEX ', OBJECT_NA
 		var lines, columns, values []string
 		var bare []bool
 		for _, c := range query(fmt.Sprintf(`SELECT c.name, TYPE_NAME(c.user_type_id), c.max_length, c.precision, c.scale, c.is_nullable,
-	CASE WHEN c.collation_name <> CONVERT(sysname, DATABASEPROPERTYEX(DB_NAME(), 'Collation')) THEN c.collation_name END
-FROM sys.columns c WHERE c.object_id = %d ORDER BY c.column_id`, id)) {
+	CASE WHEN c.collation_name <> CONVERT(sysname, DATABASEPROPERTYEX(DB_NAME(), 'Collation')) THEN c.collation_name END,
+	dc.name, dc.definition
+FROM sys.columns c LEFT JOIN sys.default_constraints dc ON dc.parent_object_id = c.object_id AND dc.parent_column_id = c.column_id
+WHERE c.object_id = %d ORDER BY c.column_id`, id)) {
 			column := sqltext.Bracket(mssql.String(c[0]))
 			columns = append(columns, column)
 			typ, value, number := written(t, name+"."+column, column, mssql.String(c[1]), mssql.Int(c[2]), mssql.Int(c[3]), mssql.Int(c[4]))
@@ -298,7 +409,12 @@ FROM sys.columns c WHERE c.object_id = %d ORDER BY c.column_id`, id)) {
 			if !mssql.Bool(c[5]) {
 				typ += " NOT"
 			}
-			lines = append(lines, column+" "+typ+" NULL")
+			typ += " NULL"
+			// A default under its own name, as the server holds its text.
+			if !mssql.Null(c[7]) {
+				typ += " CONSTRAINT " + sqltext.Bracket(mssql.String(c[7])) + " DEFAULT " + mssql.String(c[8])
+			}
+			lines = append(lines, column+" "+typ)
 		}
 
 		var indexes []string
@@ -358,21 +474,110 @@ WHERE ic.object_id = %d AND ic.index_id = %d ORDER BY ic.key_ordinal, ic.index_c
 			batches = append(batches, "INSERT INTO "+name+" ("+strings.Join(columns, ", ")+") VALUES\n"+strings.Join(rows, ",\n"))
 		}
 	}
-	text := strings.Join(batches, batchEnd) + batchEnd
+	return madeUp(t, d, strings.Join(batches, batchEnd)+batchEnd, files)
+}
 
-	// What differs between databases and between machines. The name of a
-	// test's database is found nowhere by chance.
+// madeUp is a script with a placeholder or a made-up value for what differs
+// between databases and between machines. It fails on a script that still
+// holds something of this machine.
+func madeUp(t *testing.T, d *OwnDatabase, text, files string) string {
+	t.Helper()
+	// The name of a test's database is found nowhere by chance.
 	text = strings.ReplaceAll(text, d.name, databasePlaceholder)
-	for _, row := range query("SELECT DISTINCT invoked_by FROM _scoot.runs") {
+	if files != "" {
+		text = strings.ReplaceAll(text, inDocument(files), filesPlaceholder)
+	}
+	logins, err := d.Query(context.Background(), "SELECT DISTINCT invoked_by FROM _scoot.runs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range logins {
 		text = strings.ReplaceAll(text, sqltext.NString(mssql.String(row[0])), sqltext.NString(savedLogin))
 	}
 	if host, err := os.Hostname(); err != nil || strings.Contains(strings.ToLower(text), strings.ToLower(host)) {
 		t.Fatalf("the script holds this machine's name (%v)", err)
 	}
+	// Nor does a path of it stand in a record: a file source's root is the
+	// one path a run records, and has its placeholder.
+	home, _ := os.UserHomeDir()
+	work, _ := os.Getwd()
+	for _, dir := range []string{home, work, os.TempDir(), files} {
+		if dir != "" && dir != "/" && strings.Contains(text, dir) {
+			t.Fatalf("the script holds a path of this machine, under %s", dir)
+		}
+	}
 	if strings.Contains(text, DatabasePrefix) || strings.ContainsFunc(text, func(r rune) bool { return r < ' ' && r != '\n' && r != '\t' }) {
 		t.Fatal("the script holds the name of a test's database, or a control character")
 	}
 	return text
+}
+
+// What the state schema has held since v0.1.0 goes through the script whole: a
+// default under its own name, a float to its last digit, and the root of a
+// file source, which the script names by a placeholder and a restore gives
+// the directory the test's own files are in.
+func TestTheScriptHoldsADefaultAFloatAndTheRootOfAFileSource(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	d, root := NewDatabase(t), t.TempDir()
+	for _, tsql := range []string{
+		"CREATE SCHEMA _scoot",
+		"CREATE TABLE _scoot.runs (run_id int NOT NULL, invoked_by nvarchar(300) NOT NULL, sweep bit NOT NULL CONSTRAINT df_made_up_sweep DEFAULT 0)",
+		"INSERT INTO _scoot.runs (run_id, invoked_by) VALUES (1, N'someone@somewhere')",
+		"CREATE TABLE _scoot.late (pipeline nvarchar(64) NOT NULL, furthest_late float NULL)",
+		"INSERT INTO _scoot.late VALUES (N'a', 86400.123), (N'b', 0.1), (N'c', NULL), (N'd', -1e-7 / 3), (N'e', 1.7976931348623157e308)",
+		"CREATE TABLE _scoot.load_state (target nvarchar(400) NOT NULL, document nvarchar(max) NOT NULL)",
+		`INSERT INTO _scoot.load_state VALUES (N'a', N'{"kind":"local","host":"","root":"` + inDocument(root) + `"}')`,
+	} {
+		if _, err := d.Exec(ctx, tsql); err != nil {
+			t.Fatalf("%s: %v", tsql, err)
+		}
+	}
+	text := dump(t, d, root)
+	for _, want := range []string{
+		"[sweep] bit NOT NULL CONSTRAINT [df_made_up_sweep] DEFAULT ((0))",
+		"[furthest_late] float(53) NULL",
+		`"root":"` + filesPlaceholder + `"`,
+		sqltext.NString(savedLogin),
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the script lacks %s:\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, root) || strings.Contains(text, "someone@somewhere") {
+		t.Errorf("the script holds the root or the login it was made with:\n%s", text)
+	}
+
+	again, moved := NewDatabase(t), t.TempDir()
+	again.restore(text, moved)
+	if got := dump(t, again, moved); got != text {
+		t.Errorf("the script makes another database than it was made from; it makes\n%s\nfrom\n%s", got, text)
+	}
+	one := func(of *OwnDatabase, tsql string) string {
+		t.Helper()
+		rows, err := of.Query(ctx, tsql)
+		if err != nil || len(rows) != 1 {
+			t.Fatalf("%s: %v, %v", tsql, rows, err)
+		}
+		return mssql.String(rows[0][0])
+	}
+	// The default is the column's, under its name, and still fills a row.
+	if _, err := again.Exec(ctx, "INSERT INTO _scoot.runs (run_id, invoked_by) VALUES (2, N'x')"); err != nil {
+		t.Fatal(err)
+	}
+	if got := one(again, `SELECT CONCAT(dc.name, N' on ', c.name, N' gives ', (SELECT sweep FROM _scoot.runs WHERE run_id = 2))
+FROM sys.default_constraints dc JOIN sys.columns c ON c.object_id = dc.parent_object_id AND c.column_id = dc.parent_column_id
+WHERE dc.parent_object_id = OBJECT_ID(N'_scoot.runs')`); got != "df_made_up_sweep on sweep gives 0" {
+		t.Errorf("the restored default: %s", got)
+	}
+	// Each float has the bytes it had.
+	const floats = "SELECT STRING_AGG(CONCAT(pipeline, N'=', CONVERT(nvarchar(20), CONVERT(varbinary(8), furthest_late), 2)), N' ') WITHIN GROUP (ORDER BY pipeline) FROM _scoot.late"
+	if got, want := one(again, floats), one(d, floats); got != want {
+		t.Errorf("the restored floats are %s, want %s", got, want)
+	}
+	if got, want := one(again, "SELECT document FROM _scoot.load_state"), `{"kind":"local","host":"","root":"`+inDocument(moved)+`"}`; got != want {
+		t.Errorf("the restored record names the root as %s, want %s", got, want)
+	}
 }
 
 // written is a column's type as a table's definition has it, the expression
@@ -387,6 +592,10 @@ func written(t *testing.T, where, column, typ string, length, precision, scale i
 		return typ, value, true
 	case "decimal", "numeric":
 		return fmt.Sprintf("%s(%d,%d)", typ, precision, scale), value, true
+	case "float":
+		// Style 3 writes every digit of a float, so that it reads back as
+		// the same one.
+		return fmt.Sprintf("%s(%d)", typ, precision), "CONVERT(nvarchar(30), " + column + ", 3)", true
 	case "date":
 		return typ, value, false
 	case "datetime2":
