@@ -8,7 +8,7 @@ The commands here are written as the binary takes them, `scoot run`. [Install sc
 
 The examples are of a target `stg.orders` that holds the sales orders of Adventure Works.
 
-Not run for this page: a run that replaces the table for another change. [What is tested](../reference/what-is-tested.md#the-how-to-pages) has its row.
+[What is tested](../reference/what-is-tested.md#the-how-to-pages) has the row of what was run for this page.
 
 1. Find the statement at the end of the message. It is a whole statement, with the table and the column in it.
 
