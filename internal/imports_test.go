@@ -463,6 +463,7 @@ var testDrivers = map[string]struct {
 	why     string
 }{
 	"cmd/scoot/exe_windows_test.go":              {[]string{mssqldbPath}, "the Windows job's one test of the driver alone: the go-mssqldb scoot carries connecting under encrypt: strict on its own, beside scoot.exe"},
+	"cmd/scoot/exe_ntlm_probe_windows_test.go":   {[]string{mssqldbPath}, "[DEBUG-519] a probe that is taken out again"},
 	"cmd/scoot/exe_windows_user_windows_test.go": {[]string{mssqldbPath}, "the driver's own NTLM login, which it makes off Windows, taken by the Windows job's server: scoot has no way to ask for it on Windows"},
 	"internal/mssql/encoder/cells_test.go":       {[]string{mssqldbPath}, "the encoder's cells sent through the changed driver's encoded bulk copy, as the load sends them, with no internal/mssql between"},
 }
