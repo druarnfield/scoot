@@ -59,7 +59,7 @@ The how-to pages hold the version too, and the same commit sets it there:
 
 `TestHowToPagesAreAtTheTutorialsVersion` holds every image tag and every `engine:` of those pages to the tutorial's version, but for 0.1.0. It does not read the archive names or the shown output: search `docs/how-to/` for the old version.
 
-Two acts of the install page have never been run with the tag the page names, because that tag was not published when the page was written: `docker pull`, and `docker load` answering `Loaded image:` with that name. Run both once the image is published, and correct the page's row of [what is tested](../reference/what-is-tested.md#the-how-to-pages).
+Two acts of the install page can't be run with the tag the page names until that tag is published: `docker pull`, and `docker load` answering `Loaded image:` with that name. Run both once the image is published, and correct the page's row of [what is tested](../reference/what-is-tested.md#the-how-to-pages).
 
 ## The pages run again by hand
 
