@@ -301,7 +301,7 @@ func TestHelpNamesEnvFileForEveryCommandThatTakesIt(t *testing.T) {
 	forms, _, _ := strings.Cut(help, "  --project-dir DIR  the project directory")
 	for _, form := range strings.Split(forms, "\n  scoot ")[1:] {
 		command, _, _ := strings.Cut(form, " ")
-		takes := command != "validate" && !strings.HasPrefix(command, "-")
+		takes := command != "validate" && command != "init" && !strings.HasPrefix(command, "-")
 		if strings.Contains(form, "[--env-file PATH]") != takes {
 			t.Errorf("the help's form of %q names --env-file: %t, want %t", form, !takes, takes)
 		}

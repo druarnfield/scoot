@@ -37,7 +37,7 @@ An **env file** is a file of `NAME=value` lines that gives scoot the variables t
 | The one `--env-file PATH` names | The flag is given. A relative `PATH` starts at the working directory. A file that does not exist is an error, and `scoot.env` is then not read |
 | `scoot.env` in the project's directory, the one that holds `scoot_project.yaml` | The flag is not given and the file is there. Where it is not, scoot says nothing. One that is there and may not be read is an error |
 
-`run`, `plan`, `status`, `files`, `doctor`, `preview` and `suggest` read it. `validate` reads no variable, does not read the file and does not take the flag. A usage error is reported before the file is read.
+`run`, `plan`, `status`, `files`, `doctor`, `preview` and `suggest` read it. `validate` reads no variable, does not read the file and does not take the flag. Nor does [`init`](scoot-init.md), which writes a `scoot.env` to fill in. A usage error is reported before the file is read.
 
 The format is that of Docker's `--env-file`, so one file serves the image and the binary:
 

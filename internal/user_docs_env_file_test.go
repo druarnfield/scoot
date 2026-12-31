@@ -20,7 +20,7 @@ func TestEveryCommandThatTakesEnvFileSendsItsReaderToTheEnvFile(t *testing.T) {
 		for _, flags := range c.flagsTaken(t) {
 			takes = takes || slices.Contains(flags, "--env-file")
 		}
-		if want := c.command != "validate"; takes != want {
+		if want := c.command != "validate" && c.command != "init"; takes != want {
 			t.Errorf("scoot %s takes --env-file: %t, want %t", c.command, takes, want)
 		}
 		text := readDoc(t, c.path())
