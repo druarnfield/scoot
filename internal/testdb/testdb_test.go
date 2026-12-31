@@ -79,7 +79,9 @@ func TestChild(t *testing.T) {
 		f.SQLServer2017()
 	}
 	// A database a test made beside the binary's own and did not drop.
-	f.Exec("CREATE DATABASE " + sqltext.Bracket(Database()+"_left"))
+	if err := createDatabase(context.Background(), f.db, Database()+"_left"); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(os.Getenv(envChildOut), []byte(Database()), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +162,9 @@ func TestTheSweepDropsOnlyOldDatabasesOfItsPrefix(t *testing.T) {
 	prefix := Database() + "_" + f.Schema + "_"
 	mine, other := prefix+"a", Database()+"_"+f.Schema+"x"
 	for _, database := range []string{mine, other} {
-		f.Exec("CREATE DATABASE " + sqltext.Bracket(database))
+		if err := createDatabase(ctx, f.db, database); err != nil {
+			t.Fatal(err)
+		}
 		t.Cleanup(func() {
 			f.Exec(fmt.Sprintf("IF DB_ID(%s) IS NOT NULL DROP DATABASE %s", sqltext.NString(database), sqltext.Bracket(database)))
 		})
