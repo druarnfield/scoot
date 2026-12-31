@@ -67,11 +67,12 @@ jobs:
       # there to catch; `make test-databases` that the compose services are
       # the same from every worktree; `make test-agents` tests the scripts
       # that land agents' tickets; `make test-documents-only` the script that
-      # says whether a change is to documents alone; `make test-dataset` the
-      # script that makes the how-to guides' dataset; `make test-cold-read` the
-      # two tools a cold read of the docs is done with.
+      # says whether a change is to documents alone; `make test-set-version` the
+      # script that sets a release's version in the pages; `make test-dataset`
+      # the script that makes the how-to guides' dataset; `make test-cold-read`
+      # the two tools a cold read of the docs is done with.
       - name: Format, vet and lint
-        run: make check test-lint test-databases test-agents test-documents-only test-dev-servers test-dataset test-cold-read
+        run: make check test-lint test-databases test-agents test-documents-only test-set-version test-dev-servers test-dataset test-cold-read
       # No database is started, so the tests that need one skip themselves.
       - name: Go tests that need no database
         run: make test
