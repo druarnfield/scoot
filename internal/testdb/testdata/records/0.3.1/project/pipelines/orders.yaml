@@ -1,0 +1,8 @@
+# merge past a watermark: the source keeps its rows. The pipeline a sweep
+# compared.
+source: shop
+table: shop.orders
+target: mart.orders
+strategy: merge
+key: [order_id]
+watermark: changed_at
