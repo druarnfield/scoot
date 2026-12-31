@@ -1,0 +1,111 @@
+# How Go tools with many kinds say what each kind can do
+
+Research for #522, part of #520. Read on 31 December 2026 from source at Go 1.27.5 and at the then-current default branches of the other projects; every link is pinned.
+
+## Answer
+
+Behaviour is found by type assertion. What a caller must know *without* a live object is kept as data: a config schema almost everywhere, and capability flags where a boundary or an early caller forces it (Terraform's provider protocol). None of the tools read refuses a user's config on the strength of an optional interface before the kind's object exists.
+
+For scoot the point is sharper than "interfaces or data": `startable`, `narrowable` and `ranged` are on an **opened source query**, so no type assertion on them can answer `validate`. The rule `validate` needs has to be declared by the source kind, somewhere `project` can import. The interfaces stay for the behaviour, and a test holds the two together.
+
+## Side by side
+
+| | Registers by | Config schema and validation | Known before connecting | Tests every kind runs |
+|---|---|---|---|---|
+| `database/sql/driver` | `sql.Register` | none: a DSN string the driver parses | the name only | none in the standard library |
+| Telegraf inputs | `inputs.Add` in `init` | struct tags, `sample.conf`, `Init()` | type assertion on a new instance | no shared behaviour suite found |
+| Benthos / Redpanda Connect | `service.RegisterInput(name, spec, ctor)` | declared `ConfigSpec`, used by `lint` | spec data (fields, status); behaviour by assertion | cross-component checks of the specs; an opt-in stream suite |
+| Terraform backends | a map written out in `init.go` | `ConfigSchema()` and `PrepareConfig` | schema; some assertions on the instance | shared state and lock tests each backend calls |
+| Terraform providers | factory, `GetProviderSchema` | schema as data | `ServerCapabilities` data | not checked (see the end) |
+
+## 1. `database/sql/driver`
+
+**Registration.** A driver calls `sql.Register(name, driver)`, which panics on a nil driver or a repeated name ([sql.go](https://github.com/golang/go/blob/go1.27.5/src/database/sql/sql.go#L54)). `sql.Drivers()` lists the names ([sql.go](https://github.com/golang/go/blob/go1.27.5/src/database/sql/sql.go#L74)).
+
+**Config and validation.** The data source name is a string in a driver-specific format ([driver.go](https://github.com/golang/go/blob/go1.27.5/src/database/sql/driver/driver.go#L86-L104)). There is no schema. A driver that implements `DriverContext` parses it in `OpenConnector`, at `sql.Open`; otherwise it is parsed at the first connection ([sql.go](https://github.com/golang/go/blob/go1.27.5/src/database/sql/sql.go#L868-L887)). `Open` "may just validate its arguments without creating a connection" ([sql.go](https://github.com/golang/go/blob/go1.27.5/src/database/sql/sql.go#L860)).
+
+**Capabilities.** Optional interfaces, asserted where they are used: `ExecerContext` and `Execer` on the connection ([sql.go](https://github.com/golang/go/blob/go1.27.5/src/database/sql/sql.go#L1705-L1709)), the column-type interfaces on the rows ([sql.go](https://github.com/golang/go/blob/go1.27.5/src/database/sql/sql.go#L3307-L3321)). Apart from `DriverContext`, on the driver itself, they hang off a `Conn`, `Stmt` or `Rows`, so a caller learns nothing of them before connecting. A method can also decline at run time with `ErrSkip`, and the package carries on as if the interface were absent ([driver.go](https://github.com/golang/go/blob/go1.27.5/src/database/sql/driver/driver.go#L145-L150)). So having the method is not the same as having the capability.
+
+**What the maintainers said.**
+
+- The design note: "Provide optional interfaces in sql/driver for drivers to implement for special cases or fastpaths. But the only party that knows about those is the sql package. To user code, some stuff just might start working or start working slightly faster." ([doc.txt](https://github.com/golang/go/blob/go1.27.5/src/database/sql/doc.txt#L43-L46)). The interfaces were meant for what the user never has to be told of.
+- The package doc now says all `Conn` implementations *should* implement `Pinger`, `SessionResetter` and `Validator`, and names more that apply "if" a feature is supported ([driver.go](https://github.com/golang/go/blob/go1.27.5/src/database/sql/driver/driver.go#L5-L33)): the optional set has grown into a recommended one.
+- Wrapping a driver hides its optional interfaces. A proposal for a standard `Unwrap` ([#42460](https://github.com/golang/go/issues/42460)) was declined; rsc: "In general unwrapping is not a safe operation" ([comment](https://github.com/golang/go/issues/42460#issuecomment-741956424), [declined](https://github.com/golang/go/issues/42460#issuecomment-759664513)). In the thread several commenters, none of them speaking for the Go team, preferred the caller being told the dialect outright over deriving it from the driver ([nemith](https://github.com/golang/go/issues/42460#issuecomment-742004068), [egonelbre](https://github.com/golang/go/issues/42460#issuecomment-742016427)).
+- Adding context variants as further optional interfaces left a bug where `QueryerContext` was ignored unless `Queryer` was there too ([#21663](https://github.com/golang/go/issues/21663), [#21084](https://github.com/golang/go/issues/21084)).
+
+**Conformance tests.** I found none in `database/sql`. The Go wiki points drivers to a third-party suite, [bradfitz/go-sql-test](https://github.com/bradfitz/go-sql-test) ([wiki](https://go.dev/wiki/SQLDrivers)), last pushed in 2019.
+
+## 2. Telegraf inputs
+
+**Registration.** A package's `init` calls `inputs.Add(name, creator)`, into a map ([registry.go](https://github.com/influxdata/telegraf/blob/d90e59ab2b900efaecc496a803a6428366130238/plugins/inputs/registry.go#L5-L14); example [mysql.go](https://github.com/influxdata/telegraf/blob/d90e59ab2b900efaecc496a803a6428366130238/plugins/inputs/mysql/mysql.go#L1989)). One file per plugin in `plugins/inputs/all` blank-imports it behind build tags ([all/mysql.go](https://github.com/influxdata/telegraf/blob/d90e59ab2b900efaecc496a803a6428366130238/plugins/inputs/all/mysql.go)).
+
+**Config and validation.** All in the plugin's package: a struct with `toml` tags, an embedded `sample.conf` returned by `SampleConfig()`, and an optional `Init() error` ([plugin.go](https://github.com/influxdata/telegraf/blob/d90e59ab2b900efaecc496a803a6428366130238/plugin.go#L14-L32)). The loader builds an instance and unmarshals the table into it ([config.go](https://github.com/influxdata/telegraf/blob/d90e59ab2b900efaecc496a803a6428366130238/config/config.go#L1400-L1462)), and collects keys no field took, to reject them ([config.go](https://github.com/influxdata/telegraf/blob/d90e59ab2b900efaecc496a803a6428366130238/config/config.go#L1768)). The review rules say config checking belongs in `Init`, and `Init` "should not contain connections to external services" ([REVIEWS.md](https://github.com/influxdata/telegraf/blob/d90e59ab2b900efaecc496a803a6428366130238/docs/developers/REVIEWS.md?plain=1#L62-L66)). `telegraf config check` initialises without starting ([config.go](https://github.com/influxdata/telegraf/blob/d90e59ab2b900efaecc496a803a6428366130238/cmd/telegraf/commands/config.go#L60-L76)).
+
+**Capabilities.** Optional interfaces: `ServiceInput`, `Initializer`, `StatefulPlugin`, `ProbePlugin` ([input.go](https://github.com/influxdata/telegraf/blob/d90e59ab2b900efaecc496a803a6428366130238/input.go), [plugin.go](https://github.com/influxdata/telegraf/blob/d90e59ab2b900efaecc496a803a6428366130238/plugin.go)), asserted by the runner ([running_input.go](https://github.com/influxdata/telegraf/blob/d90e59ab2b900efaecc496a803a6428366130238/models/running_input.go#L139-L195)). A caller with only a name calls the creator and asserts, with no connection, as `config create` does to group service inputs ([printer.go](https://github.com/influxdata/telegraf/blob/d90e59ab2b900efaecc496a803a6428366130238/cmd/telegraf/commands/printer.go#L287-L296)). That works because the interface is on the plugin itself, not on something a connection yields. There is no declared capability list; deprecation is kept as data beside the registry ([config.go](https://github.com/influxdata/telegraf/blob/d90e59ab2b900efaecc496a803a6428366130238/config/config.go#L1426-L1430)).
+
+**Conformance tests.** I found no test that ranges over `inputs.Inputs` and runs each through a common suite. There is a lint of changed plugins' READMEs ([workflow](https://github.com/influxdata/telegraf/blob/d90e59ab2b900efaecc496a803a6428366130238/.github/workflows/readme-linter.yml)), and review rules that ask new plugins for unit tests of their own ([REVIEWS.md](https://github.com/influxdata/telegraf/blob/d90e59ab2b900efaecc496a803a6428366130238/docs/developers/REVIEWS.md?plain=1#L134-L140)).
+
+## 3. Redpanda Connect (Benthos)
+
+Benthos is the framework; Redpanda Connect is the components built on it.
+
+**Registration.** `RegisterInput(name, spec, ctor)` takes the declaration and the constructor together ([environment.go](https://github.com/redpanda-data/benthos/blob/d524625a9df3cc0cd908e513208acb91aabf2ab8/public/service/environment.go#L263-L279)) and stores the pair ([inputs.go](https://github.com/redpanda-data/benthos/blob/d524625a9df3cc0cd908e513208acb91aabf2ab8/internal/bundle/inputs.go#L53-L66)). Components register in `init` ([example](https://github.com/redpanda-data/connect/blob/698cdd3a4160d56f7308a86c8e84db610615f2fd/internal/impl/postgresql/input_pg_stream.go#L682-L687)); a public package per component blank-imports the implementation ([example](https://github.com/redpanda-data/connect/blob/698cdd3a4160d56f7308a86c8e84db610615f2fd/public/components/postgresql/package.go)).
+
+**Config and validation.** A `ConfigSpec` built in code and passed at registration: fields, types, defaults, lint rules ([config.go](https://github.com/redpanda-data/benthos/blob/d524625a9df3cc0cd908e513208acb91aabf2ab8/public/service/config.go#L310), [LintRule](https://github.com/redpanda-data/benthos/blob/d524625a9df3cc0cd908e513208acb91aabf2ab8/public/service/config.go#L540)). It becomes a serialisable `ComponentSpec` ([component.go](https://github.com/redpanda-data/benthos/blob/d524625a9df3cc0cd908e513208acb91aabf2ab8/internal/docs/component.go#L60-L98)). The linter works from the specs alone ([component_config_linter.go](https://github.com/redpanda-data/benthos/blob/d524625a9df3cc0cd908e513208acb91aabf2ab8/public/service/component_config_linter.go#L122), [`lint` command](https://github.com/redpanda-data/benthos/blob/d524625a9df3cc0cd908e513208acb91aabf2ab8/internal/cli/lint.go#L26)), and the constructor is handed already-parsed config ([config_util.go](https://github.com/redpanda-data/benthos/blob/d524625a9df3cc0cd908e513208acb91aabf2ab8/public/service/config_util.go#L24)). The same specs feed `list` and its JSON schema output ([list.go](https://github.com/redpanda-data/benthos/blob/d524625a9df3cc0cd908e513208acb91aabf2ab8/internal/cli/list.go#L22)).
+
+**Capabilities.** Both ways, split by purpose. What is known from the name is data in the spec: status, support level, categories, version ([component.go](https://github.com/redpanda-data/benthos/blob/d524625a9df3cc0cd908e513208acb91aabf2ab8/internal/docs/component.go#L60-L98)). Behaviour is an optional interface such as `ConnectionTestable` ([package.go](https://github.com/redpanda-data/benthos/blob/d524625a9df3cc0cd908e513208acb91aabf2ab8/public/service/package.go#L104-L112)), asserted on the constructed component ([input.go](https://github.com/redpanda-data/benthos/blob/d524625a9df3cc0cd908e513208acb91aabf2ab8/public/service/input.go#L113-L119)). Each wrapper around a component has to forward it by hand, answering "not supported" when the child lacks it (for example [input_auto_retry.go](https://github.com/redpanda-data/benthos/blob/d524625a9df3cc0cd908e513208acb91aabf2ab8/public/service/input_auto_retry.go#L51-L57)): the wrapper problem of section 1.
+
+**Conformance tests.** Two layers.
+
+- Checks over the whole registry, needing no server: every registered component is in a metadata CSV and the reverse ([plugins_test.go](https://github.com/redpanda-data/connect/blob/698cdd3a4160d56f7308a86c8e84db610615f2fd/internal/plugins/alltest/plugins_test.go#L31)); every spec's examples lint ([schema_test.go](https://github.com/redpanda-data/connect/blob/698cdd3a4160d56f7308a86c8e84db610615f2fd/cmd/tools/docs_gen/schema_test.go#L30)); every CDC input, found by its name suffix, declares the agreed field names, with a waiver list that new connectors are not on ([cdc_conformance_test.go](https://github.com/redpanda-data/connect/blob/698cdd3a4160d56f7308a86c8e84db610615f2fd/internal/plugins/cdctest/cdc_conformance_test.go#L114)).
+- A reusable integration suite of stream cases ([stream_test_helpers.go](https://github.com/redpanda-data/benthos/blob/d524625a9df3cc0cd908e513208acb91aabf2ab8/public/service/integration/stream_test_helpers.go#L277)) that a component's test opts into, choosing the cases ([redis](https://github.com/redpanda-data/connect/blob/698cdd3a4160d56f7308a86c8e84db610615f2fd/internal/impl/redis/integration_test.go#L92), [kafka](https://github.com/redpanda-data/connect/blob/698cdd3a4160d56f7308a86c8e84db610615f2fd/internal/impl/kafka/integration_test.go#L173)). Which cases a kind passes is a list in its test, not something read from its declaration.
+
+## 4. Terraform
+
+### Backends
+
+**Registration.** No self-registration: one map in `internal/backend/init` lists name and constructor, "hardcoded into Terraform" ([init.go](https://github.com/hashicorp/terraform/blob/ff79b3b490ca06ec4acc0003212f46a0e89c9008/internal/backend/init/init.go#L29-L80)). Removed names are a second map with their messages ([init.go](https://github.com/hashicorp/terraform/blob/ff79b3b490ca06ec4acc0003212f46a0e89c9008/internal/backend/init/init.go#L81-L90)).
+
+**Config and validation.** On the `Backend` interface: `ConfigSchema()` and `PrepareConfig` are both documented as free of side effects and usable before configuring; `PrepareConfig` must not consult the environment or disk, and that waits for `Configure` ([backend.go](https://github.com/hashicorp/terraform/blob/ff79b3b490ca06ec4acc0003212f46a0e89c9008/internal/backend/backend.go#L44-L90)). `init` runs schema, `PrepareConfig`, then `Configure` ([meta_backend.go](https://github.com/hashicorp/terraform/blob/ff79b3b490ca06ec4acc0003212f46a0e89c9008/internal/command/meta_backend.go#L2695-L2745)). `terraform validate` goes less far: for a backend block it checks only that the type exists ([validate.go](https://github.com/hashicorp/terraform/blob/ff79b3b490ca06ec4acc0003212f46a0e89c9008/internal/command/validate.go#L188-L210)).
+
+**Capabilities.** By optional interface and by sentinel error. `OperationsBackend` ([operation.go](https://github.com/hashicorp/terraform/blob/ff79b3b490ca06ec4acc0003212f46a0e89c9008/internal/backend/backendrun/operation.go#L34-L45)) and `Local` ([local_run.go](https://github.com/hashicorp/terraform/blob/ff79b3b490ca06ec4acc0003212f46a0e89c9008/internal/backend/backendrun/local_run.go#L18-L30)) are asserted on the instance. Locking is an interface on the state manager, so it is known only after `Configure` and `StateMgr` ([testing.go](https://github.com/hashicorp/terraform/blob/ff79b3b490ca06ec4acc0003212f46a0e89c9008/internal/backend/testing.go#L319)). No workspaces is `ErrWorkspacesNotSupported`, learned by calling ([backend.go](https://github.com/hashicorp/terraform/blob/ff79b3b490ca06ec4acc0003212f46a0e89c9008/internal/backend/backend.go#L31-L37)). The deprecation wrapper would hide the two backend interfaces, so it panics if handed a backend with either ([init.go](https://github.com/hashicorp/terraform/blob/ff79b3b490ca06ec4acc0003212f46a0e89c9008/internal/backend/init/init.go#L134-L152)).
+
+**Conformance tests.** Shared helpers in [testing.go](https://github.com/hashicorp/terraform/blob/ff79b3b490ca06ec4acc0003212f46a0e89c9008/internal/backend/testing.go#L78): state and workspace behaviour, locking, force unlock. They adapt to the backend: workspaces are skipped on the sentinel error, locks if the state manager is no `Locker`. Each backend's own test calls them; nothing makes it. Every `remote-state` backend but `http` calls `TestBackendStates`; `http` uses the client-level helpers ([client_test.go](https://github.com/hashicorp/terraform/blob/ff79b3b490ca06ec4acc0003212f46a0e89c9008/internal/backend/remote-state/http/client_test.go#L34)); `consul` and `pg`, for example, call no force-unlock test.
+
+### Providers
+
+The one built-in provider is `terraform` ([factories.go](https://github.com/hashicorp/terraform/blob/ff79b3b490ca06ec4acc0003212f46a0e89c9008/internal/builtin/providers/factories.go#L14)), and it satisfies the same `providers.Interface` as external ones: schema, validation and configuration are methods of it, and the schema is returned as data ([provider.go](https://github.com/hashicorp/terraform/blob/ff79b3b490ca06ec4acc0003212f46a0e89c9008/internal/providers/provider.go#L17-L65)). Optional protocol features are a `ServerCapabilities` struct of booleans in the schema response, for features "which may be optional in a major protocol version, but cannot be tested for directly" ([provider.go](https://github.com/hashicorp/terraform/blob/ff79b3b490ca06ec4acc0003212f46a0e89c9008/internal/providers/provider.go#L273-L296)).
+
+HashiCorp's plugin framework shows both together: a provider author implements optional interfaces such as `ResourceWithImportState` ([resource.go](https://github.com/hashicorp/terraform-plugin-framework/blob/d78ffcd52a03842f2901157d494a8f7c6b22d64a/resource/resource.go#L95)), the framework asserts them when the call arrives ([server_importresourcestate.go](https://github.com/hashicorp/terraform-plugin-framework/blob/d78ffcd52a03842f2901157d494a8f7c6b22d64a/internal/fwserver/server_importresourcestate.go#L116)), and what crosses to Terraform is declared data ([server_capabilities.go](https://github.com/hashicorp/terraform-plugin-framework/blob/d78ffcd52a03842f2901157d494a8f7c6b22d64a/internal/fwserver/server_capabilities.go#L41-L48)). Those booleans are fixed by the framework for every provider; they are not derived from the interfaces.
+
+## What this suggests for scoot
+
+This section is judgement, not something a source says.
+
+**Where scoot stands.** The kinds are named in `project` ([kinds.go](https://github.com/druarnfield/scoot/blob/315892c07ecd1b9cff97144188b203fb4df1066b/internal/project/kinds.go)), turned into connections by a switch in `extract` ([connect.go](https://github.com/druarnfield/scoot/blob/315892c07ecd1b9cff97144188b203fb4df1066b/internal/extract/connect.go#L39-L51)), and the refusal is a `switch` on an `ssas` flag in `project` ([validate.go](https://github.com/druarnfield/scoot/blob/315892c07ecd1b9cff97144188b203fb4df1066b/internal/project/validate.go#L426-L440)). A test walks every kind through every such switch ([source_kinds_test.go](https://github.com/druarnfield/scoot/blob/315892c07ecd1b9cff97144188b203fb4df1066b/internal/source_kinds_test.go)).
+
+**Why optional interfaces alone cannot do it.**
+
+- `startable`, `narrowable`, `ranged` and `columnsLacking` are on `opened` ([extract.go](https://github.com/druarnfield/scoot/blob/315892c07ecd1b9cff97144188b203fb4df1066b/internal/extract/extract.go#L190-L222)), which exists only once a source query is open.
+- They depend on the query as well as the kind: the same Oracle source offers a start for a table or a `Startable` statement and not for a statement sent as written.
+- `project` may import no DuckDB, and `extract` and the database kinds' packages do ([imports_test.go](https://github.com/druarnfield/scoot/blob/315892c07ecd1b9cff97144188b203fb4df1066b/internal/imports_test.go#L197-L212)).
+
+**Suggested shape: both, one job each.**
+
+1. A source kind declares, as data, what `validate` and `plan` must know from the kind alone: for example, whether its source queries can be told where to start, whether it holds files, which keys its source file takes. Benthos's spec and Terraform's schema and capabilities are the precedents.
+2. Keep the optional interfaces for what an opened source query can do, unexported as now.
+3. A conformance test over the registry checks that the two agree: a kind declaring a start gives a `startable` source query for a source object, and one declaring none never does. Unlike the opt-in suites above, drive it from the registry, so a kind cannot be left out. Scoot already does both halves of this: the registry walk, and one list-and-fetch suite for the file source kinds ([drivertest](https://github.com/druarnfield/scoot/blob/315892c07ecd1b9cff97144188b203fb4df1066b/internal/filesource/drivertest)).
+
+**Things the grilling ticket should settle.**
+
+- *Where the declaration lives.* It must be free of DuckDB, so it cannot sit in the same Go package as an Oracle, SQL Server or SSAS kind's read while that rule stands. "One package and one line" then means a pure subpackage beside the read, or an ADR that moves the rule.
+- *The wording.* The refusal names the kind's own reason ("never rewrites a DAX or MDX statement"), and `watermark`, `duplicate_keys` and `overlap` each word it. A bare boolean loses that, and #520 allows no change of wording, so the declaration has to carry the reason or the text.
+- *A zero value.* With data, a field nobody set reads as "cannot". Make the registry test require each kind to say.
+- *Wrappers.* If anything ever wraps an `opened`, it hides the interfaces, as in sections 1 and 3.
+
+## Not verified
+
+- I found no statement by a Go maintainer weighing optional interfaces against declared data for `database/sql` directly. The design note and the `Unwrap` decision are the nearest, and issue search is not exhaustive.
+- "No shared suite" for Telegraf rests on searching its source for tests that range over the registry; its external CI was not examined further.
+- Terraform: I did not check the tests of the `local`, `remote` or `cloud` backends, nor whether any test suite is common to providers. The backend test counts come from searching each directory for calls; the acceptance tests were not run, and many need real services.
+- No code of the other projects was run.
