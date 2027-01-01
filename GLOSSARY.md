@@ -107,6 +107,10 @@ _Avoid_: Source file (the project file that declares a source), "file" alone whe
 What a data file holds its rows as: CSV, Parquet or Excel. A pipeline that reads a file source declares exactly one. Compression, such as gzip, is not a format.
 _Avoid_: File type (a type is a column's), "source kind" for it (the kind says where the files live)
 
+**Response encoding**:
+What an SSAS server sends a reply as: binary XML or text XML. An SSAS source asks for one by name, and scoot reads what the server sends. Compression is not a response encoding.
+_Avoid_: Format (a format is what a data file holds its rows as), protocol format (the name Microsoft's clients give it), content type (a content type is one reply's own label on the wire, which also says whether it is compressed)
+
 **Format reader**:
 What turns a data file of one format into rows. It goes with the format, not with the source kind.
 _Avoid_: Driver (a driver reaches the source), parser, "reader" alone
