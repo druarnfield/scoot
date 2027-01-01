@@ -39,3 +39,12 @@ func TestTheRulesSayWhatTheOwnerAmendedForRelease032(t *testing.T) {
 		"*Added 1 January 2027, decided with the owner (#519).*\n\n- **SQL Server's list is 18456 and 18452.** 18452 is its answer to a Windows account it could not check, a wrong password among the reasons.")
 	pageHas(t, stepOneSpec, "", "- SQL logins only. No Windows authentication or Kerberos. *(Superseded in part: the Windows binary has Windows authentication, #506, ADR 0028, and a `user` with a backslash is a Windows account given with its password, which scoot logs in as over NTLM from Linux and through Windows on Windows, #519. Kerberos from Linux is still not offered.)*\n")
 }
+
+// A database of another collation comes from the harness, which asks again on
+// error 1807 and drops it (#512).
+func TestTheTestingPageGivesADatabaseOfAnotherCollationToTheHarness(t *testing.T) {
+	const page = "docs/maintainers/testing.md"
+	pageHas(t, page, "## Each test binary has a database of its own", "for the binary's own database, for `testdb.NewDatabase` and for `f.CollatedDatabase`")
+	pageHas(t, page, "## Writing an integration test", "`f.CollatedDatabase(collation)` makes it, and drops it when the test ends")
+	pageLacks(t, page, "one with another collation, say")
+}
