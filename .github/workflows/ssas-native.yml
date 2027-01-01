@@ -6,7 +6,7 @@ name: SSAS native provider
 # A throwaway: it starts on a push to the branch ssas-readers/578 that
 # changes this file, and is never merged.
 #
-# Run 1.
+# Run 2 (run 1, 53143036320, did not build).
 on:
   push:
     branches: ["ssas-readers/578"]

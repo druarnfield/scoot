@@ -396,8 +396,8 @@ static class Program
                     {
                         if (conn is OleDbConnection o)
                         {
-                            DataTable tables = o.GetOleDbSchemaTable(OleDbSchemaGuid.Cubes, null);
-                            say("GetOleDbSchemaTable(Cubes) returned " + tables.Rows.Count + " rows");
+                            DataTable tables = o.GetOleDbSchemaTable(OleDbSchemaGuid.Tables, null);
+                            say("GetOleDbSchemaTable(Tables) returned " + tables.Rows.Count + " rows");
                             break;
                         }
                         DataSet cubes = ((AdomdConnection)conn).GetSchemaDataSet("MDSCHEMA_CUBES", null);
