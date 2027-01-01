@@ -67,8 +67,9 @@ Scoot asks the SSAS server to compress every reply and to send a statement's row
 14. As a maintainer, I want a floor's job that times the new reader beside the 0.3.2 reader on one machine, so that a change that slows the reader is seen as a ratio that does not move with the runner's processor.
 15. As a maintainer, I want the job to report a read held to 100 Mbit/s, Microsoft's .NET driver, DAX, memory and the server's CPU, so that I can see what a change did beyond the mark.
 16. As a maintainer, I want the differential test to fail on any cell that differs outside the named differences, so that either reader can be changed without a silent change in values.
-17. As a maintainer, I want each slice to be a pull request with a named proof, so that a half-built reader never becomes the default.
-18. As a reader of the docs, I want what was never tried (another server version, real data, a real network) declared untested, so that I do not take a runner's figure for production's.
+17. As a maintainer, I want the decoder tested by cases made from Microsoft's documents alone, by someone who has not seen it, so that a misreading shared by the reader and its fake server does not pass unseen.
+18. As a maintainer, I want each slice to be a pull request with a named proof, so that a half-built reader never becomes the default.
+19. As a reader of the docs, I want what was never tried (another server version, real data, a real network) declared untested, so that I do not take a runner's figure for production's.
 
 ## Implementation Decisions
 
@@ -86,9 +87,9 @@ Settled by the owner. Each slice is at least one ticket, cut from this spec afte
 
 | | Slice | Proof the pull request carries |
 |---|---|---|
-| 1 | **Compression.** Asked for from the first record and decoded; the text reader untouched. The floor's job and workflow, which report and hold nothing yet. It may go out in a release by itself | The live suite passes in both modes with every reply compressed. The decoder agrees with a second decoder on every block of the captured replies and is fuzzed. The floor's job has run twice, and its figures are in the pull request |
+| 1 | **Compression.** Asked for from the first record and decoded; the text reader untouched. The floor's job and workflow, which report and hold nothing yet. It may go out in a release by itself | The live suite passes in both modes with every reply compressed. The decoder agrees with a second decoder on every block of the captured replies and is fuzzed. The floor's job has run twice, and its figures are in the pull request. The independent harness's result for the decompressor (Testing Decisions) |
 | 2 | **The text reader's rulings** of section 6: a 4-byte real widened, a plain NaN, negative zero as `0`. This changes what the text reader lands | A table of cases for the three rulings, and the text of the release note |
-| 3 | **The binary decoder, alone,** as a package behind one interface, and the fake server's binary writer | Every reply the fake server can write, read back to the same tree as its text twin. A reply cut at every byte. Hand-made lengths. Fuzzed |
+| 3 | **The binary decoder, alone,** as a package behind one interface, and the fake server's binary writer | Every reply the fake server can write, read back to the same tree as its text twin. A reply cut at every byte. Hand-made lengths. Fuzzed. The independent harness's result for the decoder (Testing Decisions) |
 | 4 | **The binary rowset reader** behind the one `Rows`, and the key `response_encoding`, whose default is still `text`. The differential test first runs here | The differential test passes in both modes by value over the whole type coverage, with the statements that need slice 5 (a typed value in a string column) skipped by name in the test, and fails with the rulings switched off. The Linux trial of the Testing Decisions |
 | 5 | **What the rulings need:** a typed value printed in a string column, the refusal for a type pair with no entry, the statement read as text with its `plan` warning, the values statement | Every skip of slice 4 removed from the differential test, and its landed half. A statement read as text and the next as binary on one connection. The refusal shown by a type pair the fake server makes |
 | 6 | **The default becomes `binary`.** What `doctor` and the log say, the docs, the release note. The floor is held at 0.75 from here | The floor's two attempts, under 0.75 on all four statements. A server with binary XML switched off, and one with compression switched off, read, and named by `doctor` and the log |
@@ -322,6 +323,17 @@ A good test here checks what a caller can observe: the value a reader hands on, 
 - **In CI,** on the `windows-2022` runner in both modes, on every change that touches the SSAS code, weekly and on demand, as the live suite does today.
 - **From Linux.** Slice 4's pull request tries the whole differential test under WSL 2 on the runner, in both modes. If every statement reads there, it becomes a job in CI from that slice on, and a hand run against the SSAS VM (`make test-ssas`) is kept only for once before the release. If it does not, the pull request says what failed, and the test is run from Linux by hand against the SSAS VM at the checkpoints of slices 4 and 6 and before the release. The owner makes the call on reading that pull request. Starting the VM needs the owner's yes each time (`docs/agents/ssas-vm.md`).
 
+**The independent harness.** The fake server's binary writer and the decoder are written by the same hand, so a misreading of Microsoft's documents would pass on both sides. A second writer, made from the documents alone, is the check for that. The owner expects it may not work and wants it tried.
+
+- **What it covers:** the binary XML decoder (bytes in, a document tree out) and the decompressor (compressed blocks in, bytes out). Not the rowset reader, the rulings of section 6 or the printing: the documents do not say them, and the differential test against a real server proves those.
+- **Who writes it:** a fresh agent, started by the orchestrator when slice 1 begins, for the decompressor, and again or continued for slice 3, for the decoder. Never the agent building the slice.
+- **What it is given:** the Go interface, a description of the tree the decoder returns, and Microsoft's documents ([MS-BINXML], [MS-SSAS], [MS-XCA]). Nothing else of scoot: not the decoder's source, not the tickets, not a wire dump.
+- **What it makes:** its own writer of binary XML and its own compressor, in a Go module of its own that imports nothing of scoot's. That program emits test cases as files: the bytes, and the tree or the bytes they must decode to. A test of scoot's reads the files and runs the decoder and the decompressor over them.
+- **It may run that test and read its failures,** and works a failure out from the documents. It never reads the code under test.
+- **A failure the documents do not settle is raised** to the orchestrator and the owner. The owner rules one of two ways: scoot is wrong, and is fixed; or the server departs from the published protocol. A departure is recorded in one page of the maintainers' docs, with the document's section and the capture that shows what the server does, and the harness's case is marked as a known departure and kept.
+- **Where the documents and the server disagree, scoot reads the server.** The first entry is already known: Microsoft's table has `xsd:double` and `xsd:float` the wrong way round against the wire (section 5).
+- **It is part of the proof of slices 1 and 3.** Each failure is fixed or ruled on before the slice merges. If the owner, reading slice 3's pull request, judges the harness is not working, the pull request says why and the slice's other proofs stand alone.
+
 **Without a server.**
 
 | Seam | Covers |
@@ -408,6 +420,8 @@ The allocation ceilings of `internal/xmla/alloc_test.go` gain the binary reader'
 27. The shapes of section 10, with their words open to tuning in slices 5 and 6.
 28. The event is `response_not_as_asked`; "content type" stands in the glossary's avoid list with its note.
 29. The five points below stand.
+
+30. The independent harness of the Testing Decisions: a writer and a compressor made from Microsoft's documents alone, by an agent that has seen nothing else of scoot, as part of the proof of slices 1 and 3, with the owner ruling on each failure the documents do not settle.
 
 **Decided while assembling, and agreed by the owner.** No ticket says these; each follows from a rule that is settled.
 

@@ -32,6 +32,7 @@ Two differences are allowed, and no others:
 
 - **One differential test in the live suite is the gate:** every statement of the type coverage read in both response encodings against real SSAS, in both server modes, failing on any cell that differs outside the two differences, by value and as landed.
 - **The SSAS read floor:** each of four MDX statements lands in no more than 0.75 of the time the 0.3.2 release's reader takes, both built and run in one job on a hosted Windows runner, and the mark is tightened once the finished reader is measured.
+- **A harness made from Microsoft's documents alone,** by an agent that has seen nothing else of scoot, tests the decoder and the decompressor. Where the documents and the server disagree, scoot reads the server and the departure is written down.
 
 ## Consequences
 
