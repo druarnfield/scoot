@@ -14,6 +14,9 @@
     <InvariantGlobalization>true</InvariantGlobalization>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net48'">
+    <Reference Include="Microsoft.CSharp" />
+  </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.AnalysisServices.AdomdClient" Version="19.120.4" />
     <!-- Ticket #578: Microsoft's native provider (MSOLAP) through OLE DB. .NET Framework has System.Data.OleDb of its own. -->

@@ -268,3 +268,11 @@ var lastOptions byte
 
 // LastOptions is the OPTIONS byte the server set on the last statement's reply.
 func LastOptions() byte { return lastOptions }
+
+// AskFromTheFirstRecord has every connection opened from now on ask for the
+// RESP bits on every record, binary XML too, as the native provider does:
+// the login's second reply and the session's then come as binary XML.
+func AskFromTheFirstRecord(bits byte, copies bool) {
+	AskFor(bits, copies)
+	captureOptions = func(*Conn) byte { return bits }
+}

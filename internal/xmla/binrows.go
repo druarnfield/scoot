@@ -404,6 +404,46 @@ func (b *binRows) cell(i int) error {
 // value turns an atom into the Value the text reader gives for the kind. A
 // column that declares no type takes each cell's kind from its atom.
 func (b *binRows) value(kind Kind, a *binAtom) (Value, bool) {
+	// A typed value in a column that declares xsd:string (a member's key or
+	// value, a member property): the text reply prints it, and so must
+	// this. Seen on #578 for integers, doubles and currency; #572 saw dates.
+	// The types the server's own rowsets send (#578's survey): a GUID, in a
+	// column declared uuid or a string; an unsigned 64-bit integer, which
+	// scoot's text reader keeps as its digits; and a string in a column
+	// declared a number, read as the text reader reads its text.
+	switch a.Type {
+	case bxUUID:
+		if len(a.Bytes) == 16 && (kind == String || kind == Other || kind == None) {
+			g := a.Bytes
+			if kind == None {
+				kind = String
+			}
+			return Value{Kind: kind, Str: fmt.Sprintf("%02X%02X%02X%02X-%02X%02X-%02X%02X-%02X%02X-%02X%02X%02X%02X%02X%02X",
+				g[3], g[2], g[1], g[0], g[5], g[4], g[7], g[6], g[8], g[9], g[10], g[11], g[12], g[13], g[14], g[15])}, true
+		}
+	case bxUnsignedLong:
+		if kind == Other {
+			return Value{Kind: Other, Str: strconv.FormatUint(a.U, 10)}, true
+		}
+	case bxNVarChar, bxNChar, bxNText:
+		if kind != String && kind != None && kind != Other {
+			if v, err := parseValue(kind, string(a.Text)); err == nil {
+				rulingCells["a string in a column declared a number, binary"]++
+				return v, true
+			}
+		}
+	}
+	if kind == String {
+		switch a.Type {
+		case bxNVarChar, bxNChar, bxNText, bxDateTime, bxUUID:
+		default:
+			if v, ok := b.value(None, a); ok && v.Kind != String {
+				b.Rendered++
+				rulingCells["a number in a column declared a string, binary"]++
+				return Value{Kind: String, Str: b.printed(v, a.Type)}, true
+			}
+		}
+	}
 	switch a.Type {
 	case bxBigInt, bxInt, bxSmallInt, bxTinyInt:
 		if kind == Int || kind == None {
@@ -470,7 +510,7 @@ func (b *binRows) printed(v Value, typ byte) string {
 		if typ == bxReal {
 			return spellDouble(v.Float, 9, 9)
 		}
-		return spellDouble(v.Float, 15, 17)
+		return spellDouble(v.Float, 1, 17)
 	case Time:
 		b.buf = v.Time.AppendFormat(b.buf, "2006-01-02T15:04:05.999999")
 	case Bool:
@@ -481,10 +521,12 @@ func (b *binRows) printed(v Value, typ byte) string {
 	return string(b.buf)
 }
 
-// spellDouble prints a double as the server's text replies do: the fewest
-// significant digits, from least to most, that read back as the same value;
-// one digit, a point, the rest with no trailing zeros; and E with the
-// exponent, left out when it is zero. 0.1 is "1.E-1", 2 is "2.".
+// spellDouble prints a double as the server's text replies do, as far as
+// their spelling was worked out from 9.8 million cells on #578: the fewest
+// significant digits, from least to most, that read back as the same value,
+// the seventeenth cut off and not rounded; one digit, a point, the rest with
+// no trailing zeros; and E with the exponent, left out when it is zero. 0.1
+// is "1.E-1", 2 is "2.", and zero of either sign is "0".
 func spellDouble(f float64, least, most int) string {
 	switch {
 	case math.IsNaN(f):
@@ -493,10 +535,26 @@ func spellDouble(f float64, least, most int) string {
 		return "INF"
 	case math.IsInf(f, -1):
 		return "-INF"
+	case f == 0:
+		return "0"
 	}
 	var s string
 	for digits := least; digits <= most; digits++ {
 		s = strconv.FormatFloat(f, 'E', digits-1, 64)
+		if digits == 17 {
+			// Cut, not rounded: the server's last digit is one lower here.
+			long := strconv.FormatFloat(f, 'E', 30, 64)
+			mantissa, exponent, _ := strings.Cut(long, "E")
+			keep := 18 // a digit, the point, sixteen more
+			if strings.HasPrefix(mantissa, "-") {
+				keep++
+			}
+			cut := mantissa[:keep] + "E" + exponent
+			if back, err := strconv.ParseFloat(cut, 64); err == nil && back == f {
+				s = cut
+			}
+			break
+		}
 		if back, err := strconv.ParseFloat(s, 64); err == nil && back == f {
 			break
 		}

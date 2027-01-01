@@ -26,15 +26,16 @@ type read struct {
 	Commit    float64 `json:"peak_commit"`
 	Server    float64 `json:"server_cpu_s"`
 	Digest    string  `json:"digest"`
+	Wire      float64 `json:"wire_bytes"`
 	Runtime   string  `json:"runtime"`
 	Version   string  `json:"server_version"`
 }
 
 var names = map[string]string{
 	"0.3.2 landed": "scoot 0.3.2, text, landed", "xpress landed": "scoot, compressed text, landed", "sx-xpress landed": "scoot, compressed binary, landed",
-	"sx-xpress dropped": "scoot, compressed binary, rows dropped", "msolap-net48": "the native provider, .NET Framework, rows dropped", "msolap-net8": "the native provider, .NET 8, rows dropped",
+	"sx-xpress dropped": "scoot, compressed binary, rows dropped", "msolap-ado": "the native provider through ADO, typed blocks, rows dropped", "msolap-net48": "the native provider through OLE DB from .NET, rows dropped (it sends MDX twice)", "msolap-net8": "the native provider, .NET 8, rows dropped",
 }
-var order = []string{"0.3.2 landed", "xpress landed", "sx-xpress landed", "sx-xpress dropped", "msolap-net48", "msolap-net8"}
+var order = []string{"0.3.2 landed", "xpress landed", "sx-xpress landed", "sx-xpress dropped", "msolap-ado", "msolap-net48", "msolap-net8"}
 
 func spread(v []float64, format string) string {
 	if len(v) == 0 {
@@ -113,6 +114,36 @@ func main() {
 					spread(pick(rs, func(r read) float64 { return r.FirstRow }), "%.2f"), spread(pick(rs, func(r read) float64 { return r.User + r.Kernel }), "%.2f"),
 					spread(pick(rs, func(r read) float64 { return r.PeakWS / (1 << 20) }), "%.0f"), spread(pick(rs, func(r read) float64 { return r.Commit / (1 << 20) }), "%.0f"),
 					spread(pick(rs, func(r read) float64 { return r.Server }), "%.2f"))
+			}
+		}
+	}
+	fmt.Println("\n## What the provider sends with a statement, tried on scoot: three reads after one not counted, rows dropped")
+	fmt.Println()
+	fmt.Println("| statement | arm | property | time, middle (least to most) | server's CPU | received by scoot's sockets | rows |")
+	fmt.Println("|---|---|---|---|---|---|---|")
+	var kinds []string
+	seenKind := map[string]bool{}
+	for key := range by {
+		if k := strings.Split(key, "\x00")[2]; strings.HasPrefix(k, "property: ") && !seenKind[k] {
+			seenKind[k] = true
+			kinds = append(kinds, k)
+		}
+	}
+	sort.Strings(kinds)
+	for _, st := range statements {
+		for _, arm := range []string{"xpress dropped", "sx-xpress dropped"} {
+			for _, k := range kinds {
+				var rs []read
+				for _, r := range by[st+"\x00"+arm+"\x00"+k] {
+					if r.Round > 0 {
+						rs = append(rs, r)
+					}
+				}
+				if len(rs) == 0 {
+					continue
+				}
+				fmt.Printf("| %s | %s | %s | %s s | %s s | %.0f | %d |\n", st, arm, strings.TrimPrefix(k, "property: "), spread(pick(rs, func(r read) float64 { return r.Total }), "%.2f"),
+					spread(pick(rs, func(r read) float64 { return r.Server }), "%.2f"), rs[0].Wire, rs[0].Rows)
 			}
 		}
 	}

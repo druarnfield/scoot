@@ -295,6 +295,13 @@ func decodeStage(contentType string, r io.Reader) (io.Reader, error) {
 		return r, nil
 	case typeXMLXpress:
 		return &xpressReader{r: r}, nil
+	case typeSX:
+		// Ticket #578: a reply outside a statement's rows that came as
+		// binary XML (a login reply, a session's) is read as the text it
+		// stands for.
+		return newBinText(r), nil
+	case typeSXXpress:
+		return newBinText(&xpressReader{r: r}), nil
 	}
 	return nil, responseError("the server replied with content type %q; only %s is read", contentType, typeTextXML)
 }

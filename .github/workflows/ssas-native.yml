@@ -6,7 +6,12 @@ name: SSAS native provider
 # A throwaway: it starts on a push to the branch ssas-readers/578 that
 # changes this file, and is never merged.
 #
-# Run 2 (run 1, 53143036320, did not build).
+# Run 3. Run 1 (53143036320) did not build. Run 2 (53143320092) gave the
+# values, the gate, the needs and the provider on the wire; its speed step
+# failed on the script. This run has what run 2 taught: a number in a column
+# declared a string is printed, the types of the server's own rowsets are
+# read, a double is spelled as the server spells it, scoot opens as the
+# provider does, and the provider is timed through ADO as well.
 on:
   push:
     branches: ["ssas-readers/578"]
@@ -144,7 +149,10 @@ jobs:
             if [ -d "artifacts/switched-$mode/wire" ]; then
               WIRE_DIR="$PWD/artifacts/switched-$mode/wire" WIRE_OUT="$PWD/reports/switched-wire-$mode" go test -count=1 -timeout 10m -run '^TestWireDumps$' ./internal/xmla || true
             fi
-            [ -d "artifacts/values-$mode" ] && go run ./_native/compare "artifacts/values-$mode" > "reports/values-$mode.md" || true
+            if [ -d "artifacts/wire-$mode/values-msolap" ]; then
+              WIRE_VALUES="$PWD/artifacts/wire-$mode/values-msolap" WIRE_VALUES_OUT="$PWD/artifacts/wire-$mode/values-msolap/msolap-bytes-by-scoot.jsonl" go test -count=1 -timeout 10m -v -run '^TestProviderReplies$' ./internal/xmla | grep 'statements:' || true
+            fi
+            [ -d "artifacts/values-$mode" ] && go run ./_native/compare "artifacts/values-$mode" "artifacts/wire-$mode/values-msolap" > "reports/values-$mode.md" || true
             [ -f "artifacts/timings-$mode/results.jsonl" ] && go run ./_native/summary "artifacts/timings-$mode/results.jsonl" "artifacts/timings-$mode/machine.json" > "reports/timings-$mode.md" || true
             mkdir -p "reports/needs-$mode" && cp artifacts/needs-$mode/*.md artifacts/needs-$mode/tests.txt "reports/needs-$mode/" || true
             cp "artifacts/switched-$mode/native/switched-off.md" "reports/needs-$mode/" 2>/dev/null || find "artifacts/switched-$mode" -name switched-off.md -exec cp {} "reports/needs-$mode/" \; || true

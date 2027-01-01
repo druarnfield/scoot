@@ -160,10 +160,60 @@ static class Program
         return p;
     }
 
+    // The provider through ADO (ADODB over COM), as the older tools called
+    // it, but with no text fetch: the recordset is taken in blocks of typed
+    // values by GetRows, and every cell of every block is looked at. ADO
+    // sends the statement once, where System.Data.OleDb sends MDX twice.
+    static Pass AdoPass(string connection, string statement)
+    {
+        var p = new Pass();
+        var types = new Dictionary<Type, long>();
+        var watch = Stopwatch.StartNew();
+        dynamic conn = Activator.CreateInstance(Type.GetTypeFromProgID("ADODB.Connection"));
+        conn.CommandTimeout = 7200;
+        conn.Open(connection);
+        p.Connect = watch.Elapsed.TotalSeconds;
+        p.ServerVersion = "through ADO " + (string)conn.Version;
+        dynamic rs = conn.Execute(statement);
+        p.Executed = watch.Elapsed.TotalSeconds;
+        p.Columns = (int)rs.Fields.Count;
+        long nulls = 0;
+        while (!(bool)rs.EOF)
+        {
+            object[,] block = (object[,])rs.GetRows(25000);
+            if (p.Rows == 0) p.FirstRead = watch.Elapsed.TotalSeconds;
+            int columns = block.GetLength(0), rows = block.GetLength(1);
+            p.Rows += rows;
+            for (int r = 0; r < rows; r++)
+            {
+                for (int c = 0; c < columns; c++)
+                {
+                    object v = block[c, r];
+                    if (v == null) { nulls++; continue; }
+                    Type t = v.GetType();
+                    types.TryGetValue(t, out long n);
+                    types[t] = n + 1;
+                }
+            }
+        }
+        p.Total = watch.Elapsed.TotalSeconds;
+        rs.Close();
+        conn.Close();
+        p.Close = watch.Elapsed.TotalSeconds - p.Total;
+        foreach (var kv in types)
+        {
+            p.Types[kv.Key.FullName] = kv.Value;
+            if (kv.Key != typeof(DBNull)) p.NonNull += kv.Value;
+        }
+        if (nulls > 0) p.Types["null"] = nulls;
+        return p;
+    }
+
     static int Read(string connection, Dictionary<string, string> a)
     {
         string statement = File.ReadAllText(a["statement"]);
-        Pass p = OnePass(connection, statement);
+        bool ado = Get(a, "provider", "") == "ado";
+        Pass p = ado ? AdoPass(connection, statement) : OnePass(connection, statement);
         Process me = Process.GetCurrentProcess();
         double user = me.UserProcessorTime.TotalSeconds, kernel = me.PrivilegedProcessorTime.TotalSeconds;
         long peak = me.PeakWorkingSet64, commit = me.PeakPagedMemorySize64;
@@ -172,7 +222,7 @@ static class Program
         Pass again = a.ContainsKey("again") ? OnePass(connection, statement) : null;
 
         var j = new Json();
-        j.Str("reader", OleDb ? "msolap" : "adomd").Str("variant", Get(a, "variant", "")).Str("runtime", RuntimeInformation.FrameworkDescription)
+        j.Str("reader", ado ? "msolap through ADO" : OleDb ? "msolap" : "adomd").Str("variant", Get(a, "variant", "")).Str("runtime", RuntimeInformation.FrameworkDescription)
             .Str("driver", Driver()).Str("os", RuntimeInformation.OSDescription).Str("account", Account())
             .Str("server_version", p.ServerVersion).Str("connection", Shown(Get(a, "connection", "")))
             .Num("rows", p.Rows).Num("columns", p.Columns).Num("non_null", p.NonNull)

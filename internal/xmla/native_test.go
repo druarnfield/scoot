@@ -231,7 +231,8 @@ func TestNativeWitness(t *testing.T) {
 		example string
 	}
 	pairs := map[string]*seen{} // declared type, binary token
-	var surveyed []string
+	var surveyed, surveyExamples []string
+	surveyCells, surveyDiffer := 0, 0
 	for _, st := range nativeStatements(mode, cube, have) {
 		sub, cfg := "statements", liveConfig(srv, databaseOf(srv, st.sxStatement))
 		if st.survey {
@@ -254,6 +255,22 @@ func TestNativeWitness(t *testing.T) {
 		if st.survey {
 			line := fmt.Sprintf("| %s | %d | %d | %s | %s |", strings.TrimPrefix(st.name, "view-"), text.n, bin.n, errText(text.err), errText(bin.err))
 			surveyed = append(surveyed, line)
+			// The first rows of the two readings, where both read the same
+			// number of rows: a view of the server's state may have moved
+			// between the two, so a difference is shown and proves little.
+			if text.err == nil && bin.err == nil && text.n == bin.n {
+				for n := range text.rows {
+					for i := range text.rows[n] {
+						surveyCells++
+						if !sameBits(text.rows[n][i], bin.rows[n][i]) {
+							surveyDiffer++
+							if len(surveyExamples) < 40 {
+								surveyExamples = append(surveyExamples, fmt.Sprintf("| %s | `%s` | `%s` | %s | %s |", strings.TrimPrefix(st.name, "view-"), bin.cols[i].Name, bin.cols[i].XSDType, shown(text.rows[n][i]), shown(bin.rows[n][i])))
+							}
+						}
+					}
+				}
+			}
 			for i, tokens := range bin.tokens {
 				declared := bin.cols[i].XSDType
 				if declared == "" {
@@ -312,6 +329,10 @@ func TestNativeWitness(t *testing.T) {
 	}
 	b.WriteString("\n## Each view\n\n| view | rows, text | rows, binary | the text reader | the binary reader |\n|---|---|---|---|---|\n")
 	b.WriteString(strings.Join(surveyed, "\n") + "\n")
+	fmt.Fprintf(&b, "\n## The first three rows of each view, text against binary\n\n%d cells in views both readers read to the same number of rows; %d differ by bits. A view of the server's state may have moved between the two reads.\n\n", surveyCells, surveyDiffer)
+	if len(surveyExamples) > 0 {
+		b.WriteString("| view | column | declared | text | binary |\n|---|---|---|---|---|\n" + strings.Join(surveyExamples, "\n") + "\n")
+	}
 	if err := os.WriteFile(filepath.Join(dir, "survey.md"), []byte(b.String()), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -552,6 +573,41 @@ func TestNativeNeeds(t *testing.T) {
 	}
 	conn.Close()
 
+	// --- Opening as the native provider does: binary asked for from the first record.
+	say("\n## Asking from the first record, as the native provider does\n")
+	say("The provider sets its bits on its first record and reads its second login reply, and the session's, as binary XML. scoot here does the same: those replies are turned to the text they stand for and read by the login as it is.\n")
+	say("| asked from the first record | opened | every message received, by what it answered and its TYPE | the statement's cells |")
+	say("|---|---|---|---|")
+	for _, bits := range []byte{xmla.RespSX | xmla.RespXpress, xmla.RespSX, xmla.RespXpress} {
+		xmla.AskFromTheFirstRecord(bits, true)
+		xmla.QueryAsBinary(true)
+		before := xmla.TypesSeen()
+		conn, err := xmla.Open(context.Background(), liveConfig(srv, srv.Database))
+		if err != nil {
+			say("| %s | no: %s | %s | |", names[bits], errText(err), xmla.TypesSeen())
+			continue
+		}
+		got := ""
+		rows, err := conn.Query(context.Background(), smallStatement)
+		if err == nil {
+			for rows.Next() {
+				for _, v := range rows.Row() {
+					got += shown(v) + "; "
+				}
+			}
+			err = rows.Err()
+		}
+		conn.Close()
+		verdict := "the same as the first"
+		if err != nil {
+			verdict = "FAILED: " + errText(err)
+		} else if got != first {
+			verdict = "DIFFER: " + got
+		}
+		say("| %s | yes | before: %s. after: %s | %s |", names[bits], before, xmla.TypesSeen(), verdict)
+	}
+	xmla.AskFor(0, true)
+
 	// --- Faults, before the first row and after rows have begun.
 	say("\n## Faults, as each reader names them\n")
 	say("| statement | asked | rows read before it | the error | the next statement on the same connection |")
@@ -632,8 +688,8 @@ func TestNativeNeeds(t *testing.T) {
 		idle := serverCPU()
 		time.Sleep(10 * time.Second)
 		say("The server's CPU over 10 idle seconds before: %.2f s.\n", serverCPU()-idle)
-		say("| asked | rows read | the error | errors.Is(context.Canceled) | the server's CPU in the 10 s after | the server's commands right after | and 10 s after |")
-		say("|---|---|---|---|---|---|---|")
+		say("| asked | rows read | the error | errors.Is(context.Canceled) | the server's CPU in the 10 s after | the server's commands while it ran (at row 50,000) | right after the cancel | and 10 s after |")
+		say("|---|---|---|---|---|---|---|---|")
 		for n, bits := range []byte{0, xmla.RespXpress, xmla.RespSX | xmla.RespXpress} {
 			marker := fmt.Sprintf("cancel578-%d", n)
 			_, text, _ := longStatement(mode, have, marker)
@@ -646,10 +702,18 @@ func TestNativeNeeds(t *testing.T) {
 			}
 			ctx, cancel := context.WithCancel(context.Background())
 			count := 0
+			running := ""
 			rows, err := conn.Query(ctx, text)
 			if err == nil {
 				for rows.Next() {
-					if count++; count == 100000 {
+					count++
+					if count == 50000 {
+						// The control: while the statement runs, is it in the list?
+						running = commands(marker)
+						xmla.AskFor(bits, true)
+						xmla.QueryAsBinary(true)
+					}
+					if count == 100000 {
 						cancel()
 					}
 				}
@@ -659,7 +723,7 @@ func TestNativeNeeds(t *testing.T) {
 			before := serverCPU()
 			right := commands(marker)
 			time.Sleep(10 * time.Second)
-			say("| %s | %d | %s | %v | %.2f s | %s | %s |", names[bits], count, errText(err), errors.Is(err, context.Canceled), serverCPU()-before, right, commands(marker))
+			say("| %s | %d | %s | %v | %.2f s | %s | %s | %s |", names[bits], count, errText(err), errors.Is(err, context.Canceled), serverCPU()-before, running, right, commands(marker))
 			conn.Close()
 		}
 		// The control: the same statement read whole costs the server this much.

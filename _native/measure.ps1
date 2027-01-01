@@ -28,30 +28,30 @@ $arms = [ordered]@{
     'xpress landed'      = @{ land = 'scootland-decode.exe'; more = @('-reply', 'xpress') }
     'sx-xpress landed'   = @{ land = 'scootland-decode.exe'; more = @('-reply', 'sx-xpress') }
     'sx-xpress dropped'  = @{ read = 'scootread-decode.exe'; more = @('-compress', 'sx-xpress-copies') }
-    'msolap-net48'       = @{ runtime = 'net48' }
-    'msolap-net8'        = @{ runtime = 'net8' }
+    'msolap-ado'         = @{ runtime = 'net48'; provider = 'ado' }
+    'msolap-net48'       = @{ runtime = 'net48'; provider = 'oledb' }
 }
 
 $script:n = 0
 function Invoke-Read([string]$Arm, $Statement, [string]$Kind, [int]$Round, [int]$Turn, [string[]]$More = @()) {
     $script:n++
     $json = "$Work\read-$script:n.json"
-    $arm = $arms[$Arm]
+    $spec = $arms[$Arm]
     $before = Get-ServerCpu
     $at = (Get-Date).ToUniversalTime().ToString('o')
     $watch = [Diagnostics.Stopwatch]::StartNew()
     $ErrorActionPreference = 'Continue'
-    if ($arm.runtime) {
+    if ($spec.runtime) {
         $connection = "Provider=MSOLAP;Data Source=localhost:$port;Initial Catalog=$($Statement.database)"
-        $code = Invoke-As $Reader $arm.runtime (@('read', '-provider', 'oledb', '-connection', $connection, '-statement', $Statement.path, '-json', $json, '-variant', $Kind) + $More) "$Work\read.out" "$Work\read-$script:n.err"
+        $code = Invoke-As $Reader $spec.runtime (@('read', '-provider', $spec.provider, '-connection', $connection, '-statement', $Statement.path, '-json', $json, '-variant', $Kind) + $More) "$Work\read.out" "$Work\read-$script:n.err"
         if ($code -ne 0) { Get-Content "$Work\read-$script:n.err" | Select-Object -First 5 | Write-Host }
-    } elseif ($arm.land) {
-        $arguments = @('-host', 'localhost', '-port', $port, '-database', $Statement.database, '-statement', $Statement.path, '-json', $json, '-variant', $Kind, '-tmp', "$Work\duck") + $arm.more + $More
-        & "$Root\programs\$($arm.land)" @arguments 2>&1 | Where-Object { $_ -is [Management.Automation.ErrorRecord] } | Select-Object -First 5 | ForEach-Object { Write-Host $_ }
+    } elseif ($spec.land) {
+        $arguments = @('-host', 'localhost', '-port', $port, '-database', $Statement.database, '-statement', $Statement.path, '-json', $json, '-variant', $Kind, '-tmp', "$Work\duck") + $spec.more + $More
+        & "$Root\programs\$($spec.land)" @arguments 2>&1 | Where-Object { $_ -is [Management.Automation.ErrorRecord] } | Select-Object -First 5 | ForEach-Object { Write-Host $_ }
         $code = $LASTEXITCODE
     } else {
-        $arguments = @('-mode', 'client', '-host', 'localhost', '-port', $port, '-database', $Statement.database, '-statement', $Statement.path, '-json', $json, '-variant', $Kind) + $arm.more + $More
-        & "$Root\programs\$($arm.read)" @arguments 2>&1 | Where-Object { $_ -is [Management.Automation.ErrorRecord] } | Select-Object -First 5 | ForEach-Object { Write-Host $_ }
+        $arguments = @('-mode', 'client', '-host', 'localhost', '-port', $port, '-database', $Statement.database, '-statement', $Statement.path, '-json', $json, '-variant', $Kind) + $spec.more + $More
+        & "$Root\programs\$($spec.read)" @arguments 2>&1 | Where-Object { $_ -is [Management.Automation.ErrorRecord] } | Select-Object -First 5 | ForEach-Object { Write-Host $_ }
         $code = $LASTEXITCODE
     }
     $ErrorActionPreference = 'Stop'
@@ -101,9 +101,32 @@ foreach ($statement in $statements) {
         }
     }
 }
+# What the provider sends with a statement and scoot does not (seen on the
+# wire, run 53143320092), tried on scoot one at a time: three reads after one
+# not counted, beside scoot without, rows dropped, in both compressed formats.
+$properties = [ordered]@{
+    'none'                           = ''
+    'DbpropMsmdOptimizeResponse 9'   = '<DbpropMsmdOptimizeResponse>9</DbpropMsmdOptimizeResponse>'
+    'DbpropMsmdOptimizeResponse 1'   = '<DbpropMsmdOptimizeResponse>1</DbpropMsmdOptimizeResponse>'
+    'DbpropMsmdFlattened2 false'     = '<DbpropMsmdFlattened2>false</DbpropMsmdFlattened2>'
+    'DbpropMsmdFlattened2 true'      = '<DbpropMsmdFlattened2>true</DbpropMsmdFlattened2>'
+    'Timeout 30'                     = '<Timeout>30</Timeout>'
+    'all four the provider sends'    = '<Timeout>30</Timeout><Content>SchemaData</Content><DbpropMsmdFlattened2>false</DbpropMsmdFlattened2><DbpropMsmdOptimizeResponse>9</DbpropMsmdOptimizeResponse>'
+}
+$arms['xpress dropped'] = @{ read = 'scootread-decode.exe'; more = @('-compress', 'xpress-copies') }
+foreach ($statement in $statements) {
+    foreach ($round in 0..3) {
+        foreach ($arm in 'sx-xpress dropped', 'xpress dropped') {
+            foreach ($name in $properties.Keys) {
+                $more = if ($properties[$name]) { @('-properties', $properties[$name]) } else { @() }
+                Invoke-Read $arm $statement "property: $name" $round 0 $more | Out-Null
+            }
+        }
+    }
+}
 # A long result, for memory: the 5,000,000-row DAX table read whole, once by each arm.
 if ($long) {
     Set-Statement $long
     Write-Host "--- $($long.name), once each, for memory"
-    foreach ($arm in $armNames) { Invoke-Read $arm $long 'memory' 1 0 | Out-Null }
+    foreach ($name in $armNames) { Invoke-Read $name $long 'memory' 1 0 | Out-Null }
 }
