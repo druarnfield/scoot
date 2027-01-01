@@ -50,15 +50,36 @@ jobs:
             -ArgumentList '-NoProfile', '-NonInteractive', '-File', "$work\cube.ps1", '-Reader', $env:SCOOT_TEST_SSAS_USER, '-Backup', "$work\benchmd.abf"
           Get-Content "$work\cube.out", "$work\cube.err"
           if ($process.ExitCode -ne 0) { throw "cube.ps1 failed with exit code $($process.ExitCode)" }
-      - name: Read its two statements
+      - name: Build the readers
+        shell: bash
         run: |
-          go build -tags decode -o "$env:RUNNER_TEMP\scootread.exe" ./_readers/scootread
-          foreach ($statement in Get-ChildItem _readers/statements/benchmd) {
-            foreach ($compress in '', 'xpress') {
-              $more = if ($compress) { @('-compress', $compress) } else { @() }
-              & "$env:RUNNER_TEMP\scootread.exe" -instance SCOOTMD -database benchmd -language mdx -statement $statement.FullName -tmp "$env:RUNNER_TEMP\duck" -variant "$($statement.Name) $compress" @more
-            }
-          }
+          out="$RUNNER_TEMP/readers"
+          mkdir -p "$out"
+          git fetch --depth 1 origin tag v0.3.2
+          git worktree add --detach "$RUNNER_TEMP/v032" v0.3.2
+          mkdir -p "$RUNNER_TEMP/v032/_readers"
+          cp -r _readers/scootread "$RUNNER_TEMP/v032/_readers/"
+          (cd "$RUNNER_TEMP/v032" && CGO_ENABLED=1 go build -trimpath -buildvcs=false -ldflags="-s -w -X main.commit=$(git rev-parse v0.3.2^{commit})" -o "$out/scootread-0.3.2.exe" ./_readers/scootread)
+          CGO_ENABLED=1 go build -tags decode -trimpath -buildvcs=false -ldflags="-s -w -X main.commit=$(git rev-parse HEAD)" -o "$out/scootread-decode.exe" ./_readers/scootread
+          CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "$out/compare.exe" ./_readers/compare
+          (cd _readers/reference && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -gcflags="-l=4 -B" -o "$out/reference.exe" .)
+      - name: Read its two statements with every arm
+        run: ./_readers/measure.ps1 -Mode multidimensional -Database benchmd -Statements benchmd -Rows $env:ROWS -Rounds 5 -ReferenceRounds 3 -Programs "$env:RUNNER_TEMP\readers"
+      - name: Summary
+        if: always()
+        run: |
+          $bench = 'C:\scoot-ssas\bench'
+          if (Test-Path "$bench\failed.txt") { "Failed reads: $((Get-Content "$bench\failed.txt") -join '; ')`n" >> $env:GITHUB_STEP_SUMMARY }
+          go run ./_readers/summary "$bench\results.jsonl" "$bench\machine.json" "$bench\values.jsonl" | Tee-Object -Variable summary
+          $summary >> $env:GITHUB_STEP_SUMMARY
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: cube-readers
+          path: |
+            C:\scoot-ssas\bench\results.jsonl
+            C:\scoot-ssas\bench\machine.json
+            C:\scoot-ssas\bench\values.jsonl
       - uses: actions/upload-artifact@v7
         with:
           name: benchmd
