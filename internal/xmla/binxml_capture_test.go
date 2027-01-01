@@ -8,6 +8,7 @@ package xmla_test
 import (
 	"context"
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -427,14 +428,14 @@ func TestBinaryXMLCapture(t *testing.T) {
 
 // serverCPU is the CPU time, in seconds, every msmdsrv process has used.
 func serverCPU() float64 {
-	out, err := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command",
-		"(Get-Process msmdsrv | Measure-Object -Sum { $_.TotalProcessorTime.TotalSeconds }).Sum").Output()
+	out, err := exec.Command("pwsh", "-NoProfile", "-NonInteractive", "-Command",
+		"(Get-Process msmdsrv | ForEach-Object { $_.TotalProcessorTime.TotalSeconds } | Measure-Object -Sum).Sum").Output()
 	if err != nil {
-		return -1
+		return math.NaN()
 	}
 	v, err := strconv.ParseFloat(strings.TrimSpace(strings.ReplaceAll(string(out), ",", ".")), 64)
 	if err != nil {
-		return -1
+		return math.NaN()
 	}
 	return v
 }
@@ -549,6 +550,12 @@ FROM [Bench]`})
 			out.wall = time.Since(start).Seconds()
 			out.server = serverCPU() - before
 			return out, nil
+		}
+		if probe := serverCPU(); math.IsNaN(probe) || probe <= 0 {
+			t.Fatalf("the server's CPU cannot be read (%v): nothing is timed without it", probe)
+		} else {
+			say("The server's CPU is read: msmdsrv has used %.2f s so far.", probe)
+			say("")
 		}
 		say("## %s: the read end to end, the client alone, %d rounds after one not counted", mode, rounds)
 		say("")
