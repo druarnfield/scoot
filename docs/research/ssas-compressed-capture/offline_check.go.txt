@@ -1,0 +1,44 @@
+package probe
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/klauspost/compress/xpress"
+)
+
+func TestCaptures(t *testing.T) {
+	files, _ := filepath.Glob(os.Getenv("CAPTURES") + "/*/*.bin")
+	for _, f := range files {
+		msg, _ := os.ReadFile(f)
+		out, err := decodeFrames(msg, true)
+		sum := sha256.Sum256(out)
+		_, strictErr := decodeFrames(msg, false)
+		// klauspost, which ends a block on the [MS-XCA] end marker, block by block.
+		blocks, agree, kerr := 0, 0, 0
+		for rest := msg; len(rest) >= 8; {
+			orig := int(binary.LittleEndian.Uint32(rest))
+			comp := int(binary.LittleEndian.Uint32(rest[4:]))
+			body := rest[8 : 8+comp]
+			rest = rest[8+comp:]
+			if orig == comp {
+				continue
+			}
+			blocks++
+			want, _ := decompressBlock(body, orig)
+			got, err := xpress.AppendDecompressed(nil, body)
+			if err != nil {
+				kerr++
+			} else if bytes.Equal(got, want) {
+				agree++
+			}
+		}
+		t.Logf("%s: research decoder, equal sizes stored: %d bytes sha %s err %v; strict reading err: %v; klauspost: %d of %d compressed blocks agree, %d errors",
+			filepath.Base(f), len(out), hex.EncodeToString(sum[:8]), err, strictErr, agree, blocks, kerr)
+	}
+}
