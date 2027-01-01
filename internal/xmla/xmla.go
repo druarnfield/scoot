@@ -242,6 +242,9 @@ func (c *Conn) send(document []byte) error {
 		frame = c.seal.MaxChunk()
 	}
 	options := requestOptions
+	if captureOptions != nil {
+		options = captureOptions(c)
+	}
 	if c.negotiated {
 		options |= optionNegotiated
 	}
@@ -268,6 +271,9 @@ func (c *Conn) receive() (io.Reader, error) {
 	if err != nil {
 		return nil, err
 	}
+	if messageSeen != nil {
+		messageSeen(c.activity, m.Type, m.Options)
+	}
 	var r io.Reader = m
 	switch {
 	case c.seal != nil:
@@ -287,6 +293,8 @@ func decodeStage(contentType string, r io.Reader) (io.Reader, error) {
 	switch contentType {
 	case typeTextXML:
 		return r, nil
+	case typeXMLXpress:
+		return &xpressReader{r: r}, nil
 	}
 	return nil, responseError("the server replied with content type %q; only %s is read", contentType, typeTextXML)
 }
