@@ -18,7 +18,8 @@
 # programs are built here, copied to /tmp/scoot-550 there and each read is
 # run there over SSH, against SERVER, the SSAS VM's private address. The
 # account and its password go down the SSH session's input for each read:
-# they are on no command line and in no file there. Nothing else on that VM
+# they are on no command line and in no file there. ONLY is a pattern of
+# statement file names ("*.mdx"), STATEMENTS another directory of them. Nothing else on that VM
 # is touched, and the directory is removed at the end.
 set -euo pipefail
 mode=$1 work=$2 rounds=${3:-3} database=${4:-}
@@ -50,7 +51,7 @@ ssh_options=(-o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ServerAlive
 if [ -n "$client" ]; then
     [ -n "${SERVER:-}" ] || { echo "CLIENT needs SERVER, the SSAS VM's private address" >&2; exit 2; }
     ssh "${ssh_options[@]}" "$client" "mkdir -p $there/duck"
-    scp -q "${ssh_options[@]}" "$work/scootread-0.3.2" "$work/scootread-decode" "$here/statements/$mode"/* "$client:$there/"
+    scp -q "${ssh_options[@]}" "$work/scootread-0.3.2" "$work/scootread-decode" "$here/statements/${STATEMENTS:-$mode}"/* "$client:$there/"
     trap 'ssh "${ssh_options[@]}" "$client" "rm -rf $there"' EXIT
 fi
 
@@ -108,7 +109,7 @@ jq -c --arg mode "$mode" --arg database "$database" --arg processor "$(where "gr
     --argjson cores "$(where nproc)" --argjson rounds "$rounds" \
     '{mode: $mode, database: $database, processor: $processor, cores: $cores, rounds: $rounds, remote: true, connect_rtt_ms, connect_rtt_min_ms}' "$work/link.json" >"$work/machine.json"
 
-for statement in "$here/statements/$mode"/*; do
+for statement in "$here/statements/${STATEMENTS:-$mode}"/${ONLY:-*}; do
     echo "--- $(basename "$statement")"
     digests=
     for arm in "${arms[@]}"; do
