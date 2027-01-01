@@ -87,12 +87,12 @@ Settled by the owner. Each slice is at least one ticket, cut from this spec afte
 
 | | Slice | Proof the pull request carries |
 |---|---|---|
-| 1 | **Compression.** Asked for from the first record and decoded; the text reader untouched. The floor's job and workflow, which report and hold nothing yet. It may go out in a release by itself | The live suite passes in both modes with every reply compressed. The decoder agrees with a second decoder on every block of the captured replies and is fuzzed. The floor's job has run twice, and its figures are in the pull request. The independent harness's result for the decompressor (Testing Decisions) |
+| 1 | **Compression.** Asked for from the first record and decoded; the text reader untouched. The floor's job and workflow, which report and hold nothing yet, with every line of section 11 that does not need the binary reader. It may go out in a release by itself, and may be cut into two tickets, compression and then the job, both before slice 2 | The live suite passes in both modes with every reply compressed. The decoder agrees with a second decoder on every block of the captured replies and is fuzzed. The floor's job has run twice, and its figures are in the pull request. The independent harness's result for the decompressor (Testing Decisions) |
 | 2 | **The text reader's rulings** of section 6: a 4-byte real widened, a plain NaN, negative zero as `0`. This changes what the text reader lands | A table of cases for the three rulings, and the text of the release note |
 | 3 | **The binary decoder, alone,** as a package behind one interface, and the fake server's binary writer | Every reply the fake server can write, read back to the same tree as its text twin. A reply cut at every byte. Hand-made lengths. Fuzzed. The independent harness's result for the decoder (Testing Decisions) |
-| 4 | **The binary rowset reader** behind the one `Rows`, and the key `response_encoding`, whose default is still `text`. The differential test first runs here | The differential test passes in both modes by value over the whole type coverage, with the statements that need slice 5 (a typed value in a string column) skipped by name in the test, and fails with the rulings switched off. The Linux trial of the Testing Decisions |
-| 5 | **What the rulings need:** a typed value printed in a string column, the refusal for a type pair with no entry, the statement read as text with its `plan` warning, the values statement | Every skip of slice 4 removed from the differential test, and its landed half. A statement read as text and the next as binary on one connection. The refusal shown by a type pair the fake server makes |
-| 6 | **The default becomes `binary`.** What `doctor` and the log say, the docs, the release note. The floor is held at 0.75 from here | The floor's two attempts, under 0.75 on all four statements. A server with binary XML switched off, and one with compression switched off, read, and named by `doctor` and the log. On the runner the two are `Network\Responses\EnableBinaryXML` and `EnableCompression` set to 0 in `msmdsrv.ini`, one at a time and both, as #578 set them |
+| 4 | **The binary rowset reader** behind the one `Rows`, the refusal by name of a type pair with no entry, and the key `response_encoding`, whose default is still `text`. `doctor`'s statement follows the key from here. The floor's job gains its lines under `binary`. The differential test first runs here | The differential test passes in both modes by value over the whole type coverage, with the statements that need slice 5 (a typed value in a string column) skipped by name in the test, and fails with the rulings switched off. The Linux trial of the Testing Decisions |
+| 5 | **What the rulings need:** the entries and the printing for a typed value in a string column, which slice 4 refuses, the statement read as text with its `plan` warning, the values statement | Every skip of slice 4 removed from the differential test, and its landed half. A statement read as text and the next as binary on one connection. The refusal shown by a type pair the fake server makes, with its words |
+| 6 | **The default becomes `binary`.** What `doctor` and the log say, the docs, the release note. The floor is held at 0.75 from here | The floor's two attempts, under 0.75 on all four statements. A server with binary XML switched off, and one with compression switched off, read, and named by `doctor` and the log; against the one with compression switched off, the differential test's whole type coverage once, which is the test of plain binary. On the runner the two are `Network\Responses\EnableBinaryXML` and `EnableCompression` set to 0 in `msmdsrv.ini`, one at a time and both, as #578 set them |
 | 7 | **Tightening.** The owner sets the mark once, by hand (section 11) | The two attempts it is set from, recorded in the maintainers' benchmarks page |
 
 - **The key arrives in slice 4,** with both its values, and its default is `text` until slice 6. Before slice 4 there is no such key, and `validate` refuses it as it refuses any key it does not know.
@@ -204,7 +204,7 @@ With `response_encoding: binary`, two kinds of statement are still read as text,
 - **An override to a decimal or integer type, to `float` or `real`, or to a date type does not.** Binary carries a currency, an integer, a double and a date exactly, so those statements are read as binary. No pipeline of the owner's overrides an undeclared column to text today.
 - **A values statement, always.** A chunk value is an identity: the groups a `group_replace` replaces are named by it. A double in a string column may be spelled differently in binary (the second allowed difference), and a chunk value must not change with a key on the source. A values statement is one small column.
 
-`doctor`'s fixed statement is read in the source's response encoding, so that `doctor` can say what the server answers.
+`doctor`'s fixed statement is read in the source's response encoding from slice 4, as any statement is; what `doctor` says of the answer (section 9) arrives in slice 6.
 
 **`plan`'s read of a statement's columns always asks for text.** It hands on no cell, and the schema block is the same in both response encodings.
 
@@ -277,7 +277,7 @@ The names below become a contract once released (ADR 0007).
 
 **Tightening.** After the finished reader's first two attempts the owner tightens the mark once, by hand: the worst statement's middle ratio over both attempts, plus 0.10, one mark for all four statements, and never looser than 0.75. On the one run so far (**run**, #578, the throwaway reader: 0.46, 0.61, 0.38, 0.39) that gives 0.71, set by the mostly empty Tabular statement. The price is on the larger cube: from 0.38 its read could lose much of its speed before the floor fails.
 
-**Reported in the same job and held to nothing.** Three counted rounds each.
+**Reported in the same job and held to nothing.** Three counted rounds each. Slice 1's job carries every line below that does not need the binary reader, which is all of them but the lines under `binary`; slice 4 adds those.
 
 - The four statements under each value of the key the build accepts. From slice 4 that is `binary` and `text`, so the finished reader's first landed figures exist before it becomes the default; after slice 6 the line is `text`, the way back.
 - **A read held to 100 Mbit/s:** the dense statement of each mode, the default path against 0.3.2, both read through a small relay on the runner that holds what it forwards to the rate. Neither build has a hook in its sockets. It holds bandwidth only: no latency, no loss.
@@ -326,13 +326,20 @@ A good test here checks what a caller can observe: the value a reader hands on, 
 **The independent harness.** The fake server's binary writer and the decoder are written by the same hand, so a misreading of Microsoft's documents would pass on both sides. A second writer, made from the documents alone, is the check for that. The owner expects it may not work and wants it tried.
 
 - **What it covers:** the binary XML decoder (bytes in, a document tree out) and the decompressor (compressed blocks in, bytes out). Not the rowset reader, the rulings of section 6 or the printing: the documents do not say them, and the differential test against a real server proves those.
-- **Who writes it:** a fresh agent, started by the orchestrator when slice 1 begins, for the decompressor, and again or continued for slice 3, for the decoder. Never the agent building the slice.
-- **What it is given:** the Go interface, a description of the tree the decoder returns, and Microsoft's documents ([MS-BINXML], [MS-SSAS], [MS-XCA]). Nothing else of scoot: not the decoder's source, not the tickets, not a wire dump.
-- **What it makes:** its own writer of binary XML and its own compressor, in a Go module of its own that imports nothing of scoot's. That program emits test cases as files: the bytes, and the tree or the bytes they must decode to. A test of scoot's reads the files and runs the decoder and the decompressor over them.
-- **It may run that test and read its failures,** and works a failure out from the documents. It never reads the code under test.
-- **A failure the documents do not settle is raised** to the orchestrator and the owner. The owner rules one of two ways: scoot is wrong, and is fixed; or the server departs from the published protocol. A departure is recorded in one page of the maintainers' docs, with the document's section and the capture that shows what the server does, and the harness's case is marked as a known departure and kept.
-- **Where the documents and the server disagree, scoot reads the server.** The first entry is already known: Microsoft's table has `xsd:double` and `xsd:float` the wrong way round against the wire (section 5).
-- **It is part of the proof of slices 1 and 3.** Each failure is fixed or ruled on before the slice merges. If the owner, reading slice 3's pull request, judges the harness is not working, the pull request says why and the slice's other proofs stand alone.
+- **Who writes it:** a fresh agent, never the agent building the slice. It has two tickets of its own, cut with this spec's others: one for the decompressor beside slice 1, one for the decoder beside slice 3.
+- **What it is given,** and nothing else of scoot: the Go interface, a description of the tree the decoder returns, and links to Microsoft's published documents ([MS-BINXML], [MS-SSAS], [MS-XCA]), which it fetches and which are never committed.
+- **It is kept from the code by what it is handed, not by instruction.** It works in a directory that holds only its own module, the interface, the tree's description and the links. It has no checkout of scoot, and sees no ticket and no wire dump.
+- **The interface and the tree's description come first.** The slice's builder writes them as the slice's first commit, before any decoder exists, and the harness agent starts from that commit. A later change to either goes through the orchestrator to both agents. For the decompressor the interface is bytes in, bytes out.
+- **The tree holds typed values in the documents' own terms:** an element's name, its attributes, and each value as its documented type and value. Not raw tokens: the harness tests that a value is decoded right, not only that the bytes parse.
+- **What it makes:** its own writer of binary XML and its own compressor, in a Go module of its own, `harness/ssas-documents/` at the repo's root, with its own `go.mod` that imports nothing of scoot's. That program generates the cases, which are committed under `internal/xmla/testdata/documents/`, each a pair of files: the bytes, and the expected tree as JSON (for the decompressor, the expected bytes).
+- **The slice's builder writes scoot's test that reads the cases.** The orchestrator runs it and hands the harness agent each failure: the case's name, what was expected and what came out. The agent works a failure out from the documents.
+- **What it owns and reports.** It owns its module and its case files and nothing else; the orchestrator commits them to the slice's branch. Its report is the list of cases, which passed, each failure with the section of the document it rests on, and each thing it raised.
+- **A failure the documents do not settle is raised** to the orchestrator and the owner. The owner rules one of three ways:
+  - **scoot is wrong,** and is fixed;
+  - **the server departs from the published protocol.** Scoot reads the server. The first is already known: Microsoft's table has `xsd:double` and `xsd:float` the wrong way round against the wire (section 5);
+  - **refused by design.** The documents allow it and scoot refuses it on purpose, as it does a nested document and a DOCTYPE (section 5). The case's expected result becomes a refusal.
+- **Every ruling of the second and third kind is recorded** in `docs/maintainers/where-ssas-departs-from-its-documents.md`, with the document's section, the reason, and for a departure the capture that shows what the server does. The case is marked and kept, never deleted.
+- **It is part of the proof of slices 1 and 3.** Each failure is fixed or ruled on before the slice merges. If the owner, reading either slice's pull request, judges the harness is not working, the pull request says why and that slice's other proofs stand alone.
 
 **Without a server.**
 
@@ -354,7 +361,7 @@ The allocation ceilings of `internal/xmla/alloc_test.go` gain the binary reader'
 - real data: every large result is generated and regular, and compresses 12 to 24 times;
 - a real network: a rate held by a relay has no latency and no loss, and every floor figure is `localhost`'s;
 - a decimal with more than four places, and `xsi:nil`: the server would make neither;
-- plain binary XML without compression, beyond what slice 6's proof reads of it: scoot never asks for it (section 3), and a server with compression switched off answers with it. The throwaway decoder read all 96 statements of #572 as plain binary, and timed it on results of a million rows. Whether slice 6's read counts as its test is open for the owner (Further Notes);
+- plain binary XML without compression on a large result. It is tested to the extent of slice 6's proof: the type coverage read once from a server with compression switched off. Scoot never asks for it (section 3).
 - Power BI and Azure Analysis Services;
 - Kerberos, and the owner's real domain.
 
@@ -423,6 +430,19 @@ The allocation ceilings of `internal/xmla/alloc_test.go` gain the binary reader'
 
 30. The independent harness of the Testing Decisions: a writer and a compressor made from Microsoft's documents alone, by an agent that has seen nothing else of scoot, as part of the proof of slices 1 and 3, with the owner ruling on each failure the documents do not settle.
 
+**Settled by the owner after the second review of this document, 2 January 2027** (on #579)
+
+31. A harness case the documents allow and scoot refuses on purpose gets a third ruling, refused by design.
+32. The harness agent is kept from the code by what it is handed; the orchestrator runs scoot's test and hands back the failures. This replaces "it may run the test" of note 30.
+33. Slice 1's other proofs stand alone if the harness is judged not to be working there, as slice 3's do.
+34. The harness has two tickets of its own, owns its module and case files, and reports its cases, failures and what it raised.
+35. The slice's builder writes the interface and the tree's description first; the tree holds typed values.
+36. The harness's module, its cases, scoot's test, the documents and the page of departures live where the Testing Decisions say.
+37. Slice 6 reads the whole type coverage from a server with compression switched off, and that is the test of plain binary.
+38. Slice 1's floor job carries every reported line that does not need the binary reader.
+39. The refusal of a type pair is the binary reader's from slice 4; slice 5 adds the entries and the printing for string columns.
+40. `doctor`'s statement follows the key from slice 4; what `doctor` says arrives in slice 6.
+
 **Decided while assembling, and agreed by the owner.** No ticket says these; each follows from a rule that is settled.
 
 - The event `response_not_as_asked` covers a reply sent without the compression asked, not only one in another response encoding.
@@ -439,19 +459,6 @@ The allocation ceilings of `internal/xmla/alloc_test.go` gain the binary reader'
 - #578's answer says every unseen type was taught to the throwaway reader; its observer found one pair still refused, and reported as a lost connection. Section 5 follows the observer.
 
 - Whether a fault in plain binary has been seen. #572 saw one after rows; the owner's later comment on #551 says none was. The owner ruled on #579: seen once on the throwaway decoder, from a DAX statement, and untested for the finished reader, which never asks for plain binary.
-
-**Open, the owner's to rule.** Raised by the second review of this document on #579. None is decided here.
-
-1. **A harness case that is valid by Microsoft's documents and that scoot refuses on purpose** (a nested document, a DOCTYPE: section 5). The ruling has two outcomes, scoot is fixed or the server departs, and neither fits.
-2. **How the harness agent is kept from the code under test:** by what it is handed, or by instruction.
-3. **Whether slice 1's other proofs stand alone** if the harness is judged not to be working there. Slice 3 has that line; slice 1 has none.
-4. **Whether slice 6's read of a server with compression switched off counts as a test of plain binary.**
-5. **The harness's slot in a run:** whether it is a ticket with files of its own, who lands its module and case files, and what it reports.
-6. **The interface and the description of the tree:** who writes them, when they are fixed, and whether the tree holds typed values or tokens, which also sets what the harness can test.
-7. **Where the harness's things live:** its module, the case files and their format, who writes scoot's test that reads them, how the documents are handed over, and the name of the page of departures.
-8. **Which reported lines slice 1's floor job must already carry:** the relay, the .NET driver, the Linux line, the larger cube's build.
-9. **What the binary reader does in slice 4 with a typed value in a string column, or a pair with no entry,** when the key already accepts `binary` and the refusal is listed under slice 5.
-10. **Whether `doctor`'s statement follows the key from slice 4,** or from slice 6 with what `doctor` says.
 
 **What not to take from the tickets.** The observers' lists on #550, #572, #573 and #578 and the cold read on #551 stand behind the **not established** marks above. In one place: not that 0.75 is safe on Tabular with compression alone; not a ratio for DAX across a network; not production's ratios or times; not that scoot beats the old reader in general; not "binary halves the server's load" beyond the generated cube; not a single size of gain from binary (0.14 to 0.92 of the .NET driver); not that any typed value prints as the text reply does, only the list seen; not "one double in fourteen"; not that names all come at the start; not a limit policy from one bound; not Linux parity beyond a login and three rows; not the first cut of the gate as covering landing, NaN or a double in a string column.
 
