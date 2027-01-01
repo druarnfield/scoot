@@ -12,6 +12,14 @@
 # Read docs/agents/ssas-vm.md first: the VM must be running, which is the
 # owner's yes, and every byte read leaves Azure. WORK is outside the repo:
 # the lines hold no address, but the programs are large.
+#
+# With CLIENT set to user@host of a Linux VM inside Azure (a dev server,
+# docs/agents/dev-servers.md, over the peering of infra/ssas-domain), the
+# programs are built here, copied to /tmp/scoot-550 there and each read is
+# run there over SSH, against SERVER, the SSAS VM's private address. The
+# account and its password go down the SSH session's input for each read:
+# they are on no command line and in no file there. Nothing else on that VM
+# is touched, and the directory is removed at the end.
 set -euo pipefail
 mode=$1 work=$2 rounds=${3:-3} database=${4:-}
 here=$(cd "$(dirname "$0")" && pwd)
@@ -35,6 +43,32 @@ if [ ! -x "$work/scootread-0.3.2" ]; then
 fi
 (cd "$root" && go build -tags decode -trimpath -buildvcs=false -ldflags="-X main.commit=$(git rev-parse HEAD)" -o "$work/scootread-decode" ./_readers/scootread)
 
+client=${CLIENT:-}
+server=${SERVER:-$SCOOT_TEST_SSAS_HOST}
+there=/tmp/scoot-550
+ssh_options=(-o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=30)
+if [ -n "$client" ]; then
+    [ -n "${SERVER:-}" ] || { echo "CLIENT needs SERVER, the SSAS VM's private address" >&2; exit 2; }
+    ssh "${ssh_options[@]}" "$client" "mkdir -p $there/duck"
+    scp -q "${ssh_options[@]}" "$work/scootread-0.3.2" "$work/scootread-decode" "$here/statements/$mode"/* "$client:$there/"
+    trap 'ssh "${ssh_options[@]}" "$client" "rm -rf $there"' EXIT
+fi
+
+# run_program PROGRAM ARGUMENT...: here, or on the client with the account
+# read from its input. The result's JSON is what it prints.
+run_program() {
+    local program=$1
+    shift
+    if [ -z "$client" ]; then
+        "$work/$program" -tmp "$work/duck" "$@"
+        return
+    fi
+    local quoted
+    quoted=$(printf '%q ' "$@")
+    printf '%s\n%s\n' "$SCOOT_TEST_SSAS_USER" "$SCOOT_TEST_SSAS_PASSWORD" |
+        ssh "${ssh_options[@]}" "$client" "IFS= read -r SCOOT_TEST_SSAS_USER; IFS= read -r SCOOT_TEST_SSAS_PASSWORD; export SCOOT_TEST_SSAS_USER SCOOT_TEST_SSAS_PASSWORD; cd $there && ./$program -tmp $there/duck $quoted"
+}
+
 arms=(0.3.2 decode xpress xpress-copies)
 n=0
 # read_one ARM STATEMENT KIND ROUND TURN [ARGUMENT...]
@@ -52,8 +86,10 @@ read_one() {
     n=$((n + 1))
     local json=$work/read-$n.json started
     started=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-    if ! "$work/$program" -host "$SCOOT_TEST_SSAS_HOST" -port "$port" -database "$database" -statement "$statement" -language "$language" \
-        -json "$json" -variant "$kind" -tmp "$work/duck" "${more[@]}" "$@" >/dev/null; then
+    local file=$statement
+    [ -z "$client" ] || file=$(basename "$statement")
+    if ! run_program "$program" -host "$server" -port "$port" -database "$database" -statement "$file" -language "$language" \
+        -variant "$kind" "${more[@]}" "$@" >"$json"; then
         echo "FAILED: $arm ($kind) of $(basename "$statement")"
         echo "$(basename "$statement") $arm $kind" >>"$work/failed.txt"
         return 0
@@ -65,9 +101,11 @@ read_one() {
         "$(jq .rows "$json")" "$(jq .total_s "$json")" "$(jq '.wire_bytes / 1048576' "$json")"
 }
 
-"$work/scootread-decode" -mode link -host "$SCOOT_TEST_SSAS_HOST" -port "$port" -json "$work/link.json" >/dev/null
-jq -c --arg mode "$mode" --arg database "$database" --arg processor "$(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2- | xargs)" \
-    --argjson cores "$(nproc)" --argjson rounds "$rounds" \
+run_program scootread-decode -mode link -host "$server" -port "$port" >"$work/link.json"
+# shellcheck disable=SC2016 # the commands are for the other machine's shell
+where() { if [ -n "$client" ]; then ssh "${ssh_options[@]}" "$client" "$1"; else bash -c "$1"; fi; }
+jq -c --arg mode "$mode" --arg database "$database" --arg processor "$(where "grep -m1 'model name' /proc/cpuinfo | cut -d: -f2- | xargs")" \
+    --argjson cores "$(where nproc)" --argjson rounds "$rounds" \
     '{mode: $mode, database: $database, processor: $processor, cores: $cores, rounds: $rounds, remote: true, connect_rtt_ms, connect_rtt_min_ms}' "$work/link.json" >"$work/machine.json"
 
 for statement in "$here/statements/$mode"/*; do
