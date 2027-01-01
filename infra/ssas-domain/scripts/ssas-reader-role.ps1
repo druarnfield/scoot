@@ -63,30 +63,31 @@ function Set-MultidimensionalRole {
     $connection = Open-Server $MultidimensionalServer
     $database = $connection.Databases.FindByName($MultidimensionalDatabase)
     if (-not $database) { throw "$MultidimensionalServer has no database $MultidimensionalDatabase" }
-    $role = $database.Roles.FindByName($Role)
+    # Not $role: PowerShell reads that as the parameter $Role.
+    $existing = $database.Roles.FindByName($Role)
 
     # A role is dropped after the permissions that name it.
-    if ($role) {
+    if ($existing) {
         foreach ($cube in $database.Cubes) {
-            $permission = $cube.CubePermissions.FindByRole($role.ID)
+            $permission = $cube.CubePermissions.FindByRole($existing.ID)
             if ($permission) { $permission.Drop() }
         }
-        $permission = $database.DatabasePermissions.FindByRole($role.ID)
+        $permission = $database.DatabasePermissions.FindByRole($existing.ID)
         if ($permission) { $permission.Drop() }
-        $role.Drop()
+        $existing.Drop()
     } elseif ($removing) {
         "${MultidimensionalDatabase}: no role $Role"
     }
 
     if (-not $removing) {
-        $role = $database.Roles.Add($Role)
-        [void]$role.Members.Add((New-Object Microsoft.AnalysisServices.RoleMember($Member)))
-        $role.Update()
-        $permission = $database.DatabasePermissions.Add($role.ID)
+        $made = $database.Roles.Add($Role)
+        [void]$made.Members.Add((New-Object Microsoft.AnalysisServices.RoleMember($Member)))
+        $made.Update()
+        $permission = $database.DatabasePermissions.Add($made.ID)
         $permission.Read = [Microsoft.AnalysisServices.ReadAccess]::Allowed
         $permission.Update()
         foreach ($cube in $database.Cubes) {
-            $permission = $cube.CubePermissions.Add($role.ID)
+            $permission = $cube.CubePermissions.Add($made.ID)
             $permission.Read = [Microsoft.AnalysisServices.ReadAccess]::Allowed
             $permission.Update()
         }
