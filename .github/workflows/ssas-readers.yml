@@ -1,0 +1,68 @@
+name: SSAS readers
+
+# The measurement of #548: scoot's SSAS reader beside the reference reader
+# (_readers/reference), on an SSAS installed as the live suite installs it.
+# A throwaway: it starts on a push to a branch named ssas-readers/** and is
+# never merged.
+on:
+  push:
+    branches: ["ssas-readers/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  readers:
+    name: Readers (${{ matrix.mode }})
+    runs-on: windows-2022
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [tabular, multidimensional]
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      ROWS: "200000"
+      ROUNDS: "5"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      # scoot's side is built as scripts/build-windows.sh builds scoot.exe,
+      # the reference as the older tool was built.
+      - name: Build the two readers
+        shell: bash
+        run: |
+          go version
+          gcc --version | head -1
+          out="$RUNNER_TEMP/readers"
+          mkdir -p "$out"
+          CGO_ENABLED=1 go build -trimpath -buildvcs=false -ldflags="-s -w" -o "$out/scootread.exe" ./_readers/scootread
+          (cd _readers/reference && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -gcflags="-l=4 -B" -o "$out/reference.exe" .)
+          ls -l "$out"
+      - name: Install SSAS, its databases and its accounts
+        run: ./scripts/ssas-runner/setup.ps1 -Mode ${{ matrix.mode }}
+      - name: Read each statement with both
+        run: ./_readers/measure.ps1 -Mode ${{ matrix.mode }} -Rows $env:ROWS -Rounds $env:ROUNDS -Programs "$env:RUNNER_TEMP\readers"
+      - name: Summary
+        if: always()
+        run: |
+          $bench = 'C:\scoot-ssas\bench'
+          if (Test-Path "$bench\skipped.txt") { "Skipped, not read by both: $((Get-Content "$bench\skipped.txt") -join ', ')`n" >> $env:GITHUB_STEP_SUMMARY }
+          go run ./_readers/summary "$bench\results.jsonl" "$bench\machine.json" | Tee-Object -Variable summary
+          $summary >> $env:GITHUB_STEP_SUMMARY
+          Get-ChildItem "$bench\*.cpu" | ForEach-Object {
+            "--- $($_.Name)"
+            go tool pprof -top -nodecount 30 "$env:RUNNER_TEMP\readers\scootread.exe" $_.FullName
+          }
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: readers-${{ matrix.mode }}
+          path: |
+            C:\scoot-ssas\bench\results.jsonl
+            C:\scoot-ssas\bench\machine.json
+            C:\scoot-ssas\bench\*.cpu
