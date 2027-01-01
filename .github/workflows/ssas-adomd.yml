@@ -142,7 +142,7 @@ jobs:
           PY
           sleep 1
           for more in "" "-credentials"; do
-            echo "=== ${more:-as the process's own account}" | tee -a heard/said.txt
+            echo "=== ${more:-no credentials}" | tee -a heard/said.txt
             timeout 90 ./out/adomdread wire -connection "Data Source=localhost:2383;Catalog=scoot;Connect Timeout=20" -scenario open-close $more 2>&1 | tee -a heard/said.txt || true
             sleep 6
           done
