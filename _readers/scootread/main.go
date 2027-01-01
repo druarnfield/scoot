@@ -8,12 +8,23 @@
 //	               written as text to a tab-separated file through a 4 MiB
 //	               buffer, as the reference writes one; with no -out, dropped
 //
+//	-mode link     no statement: the TCP connect round trip to the server's
+//	               port, -connects times
+//
+// With -compress the client asks for compressed responses (#550): "xpress"
+// reads them with the research's decoder, "xpress-copies" with the decoder
+// that copies in runs. With -digest the rows read are summed up after the
+// clock has stopped: the SHA-256 of the client's text, or DuckDB's hash of
+// the extract table, which does not depend on the rows' order.
+//
 // The account is SCOOT_TEST_SSAS_USER and SCOOT_TEST_SSAS_PASSWORD.
 package main
 
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -22,6 +33,7 @@ import (
 	"os"
 	"runtime"
 	"runtime/pprof"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -46,6 +58,13 @@ type result struct {
 	FirstRow float64 `json:"first_row_s"` // until the statement's schema block is read
 	Total    float64 `json:"total_s"`
 	Wire     int64   `json:"wire_bytes"` // received on the sockets, sealed
+	Sent     int64   `json:"sent_bytes"`
+	PeakRate int64   `json:"peak_bytes_a_second"` // the most received in one second of the clock
+	Compress string  `json:"compress,omitempty"`
+	Digest   string  `json:"digest,omitempty"`
+	OS       string  `json:"os"`
+	RTT      float64 `json:"connect_rtt_ms,omitempty"` // -mode link: the middle
+	RTTMin   float64 `json:"connect_rtt_min_ms,omitempty"`
 	DuckDB   string  `json:"duckdb"`
 	Procs    int     `json:"gomaxprocs"`
 	procStat
@@ -56,16 +75,62 @@ type target struct {
 	port                                     int
 }
 
-// counted is a socket that counts what it receives.
+// counted is a socket that counts what it receives and sends.
 type counted struct {
 	net.Conn
-	n *atomic.Int64
+	n, sent *atomic.Int64
 }
 
 func (c counted) Read(p []byte) (int, error) {
 	n, err := c.Conn.Read(p)
 	c.n.Add(int64(n))
 	return n, err
+}
+
+func (c counted) Write(p []byte) (int, error) {
+	n, err := c.Conn.Write(p)
+	c.sent.Add(int64(n))
+	return n, err
+}
+
+// peakRate watches the count of bytes received and gives, when stopped, the
+// most it grew by in one second.
+func peakRate(n *atomic.Int64) (stop func() int64) {
+	done, out := make(chan struct{}), make(chan int64)
+	go func() {
+		tick := time.NewTicker(time.Second)
+		defer tick.Stop()
+		var peak, last int64
+		for {
+			select {
+			case <-tick.C:
+				now := n.Load()
+				peak, last = max(peak, now-last), now
+			case <-done:
+				out <- peak
+				return
+			}
+		}
+	}()
+	return func() int64 { close(done); return <-out }
+}
+
+// link times TCP connects to the server's port, one after another.
+func link(t target, connects int) (res result, err error) {
+	var ms []float64
+	for range connects {
+		at := time.Now()
+		conn, err := net.DialTimeout("tcp", net.JoinHostPort(t.host, strconv.Itoa(t.port)), 10*time.Second)
+		if err != nil {
+			return res, err
+		}
+		ms = append(ms, float64(time.Since(at).Microseconds())/1000)
+		conn.Close()
+		time.Sleep(50 * time.Millisecond)
+	}
+	slices.Sort(ms)
+	res.RTT, res.RTTMin = ms[len(ms)/2], ms[0]
+	return res, nil
 }
 
 func main() {
@@ -82,37 +147,58 @@ func main() {
 	variant := flag.String("variant", "", "what this read is called in the result")
 	jsonOut := flag.String("json", "", "the file the result is written to")
 	profile := flag.String("cpuprofile", "", "a CPU profile of the read")
+	compress := flag.String("compress", "", "xpress or xpress-copies: ask for compressed responses")
+	digest := flag.Bool("digest", false, "sum up the rows read, after the clock has stopped")
+	connects := flag.Int("connects", 20, "link: how many connects")
 	flag.Parse()
+	switch *compress {
+	case "":
+	case "xpress":
+		xmla.AskForCompression()
+	case "xpress-copies":
+		xmla.AskForCompressionWithBlockCopies()
+	default:
+		fail(errors.New("-compress is xpress or xpress-copies"))
+	}
 	t.user, t.password = os.Getenv("SCOOT_TEST_SSAS_USER"), os.Getenv("SCOOT_TEST_SSAS_PASSWORD")
 
-	statement, err := os.ReadFile(*statementFile)
-	fail(err)
+	var statement []byte
+	var err error
+	if *mode != "link" {
+		statement, err = os.ReadFile(*statementFile)
+		fail(err)
+	}
 	if *profile != "" {
 		f, err := os.Create(*profile)
 		fail(err)
 		fail(pprof.StartCPUProfile(f))
 		defer f.Close()
 	}
-	var received atomic.Int64
+	var received, sent atomic.Int64
 	dial := func(ctx context.Context, network, addr string) (net.Conn, error) {
 		conn, err := (&net.Dialer{}).DialContext(ctx, network, addr)
 		if err != nil {
 			return nil, err
 		}
-		return counted{conn, &received}, nil
+		return counted{conn, &received, &sent}, nil
 	}
 	var res result
+	peak := peakRate(&received)
 	switch *mode {
 	case "extract":
-		res, err = extractStage(dial, t, string(statement), *language, *tmp)
+		res, err = extractStage(dial, t, string(statement), *language, *tmp, *digest)
 	case "client":
-		res, err = clientAlone(dial, t, string(statement), *out)
+		res, err = clientAlone(dial, t, string(statement), *out, *digest)
+	case "link":
+		res, err = link(t, *connects)
 	default:
-		err = errors.New("-mode is extract or client")
+		err = errors.New("-mode is extract, client or link")
 	}
+	res.PeakRate = peak()
 	pprof.StopCPUProfile()
 	fail(err)
-	res.Reader, res.Variant, res.Wire, res.Procs = "scoot", *variant, received.Load(), runtime.GOMAXPROCS(0)
+	res.Reader, res.Variant, res.Wire, res.Sent, res.Procs = "scoot", *variant, received.Load(), sent.Load(), runtime.GOMAXPROCS(0)
+	res.Compress, res.OS = *compress, runtime.GOOS
 	if res.Variant == "" {
 		res.Variant = *mode
 	}
@@ -131,10 +217,12 @@ func fail(err error) {
 	}
 }
 
-func literal[T string | int](v T) project.Value[T] { return project.Value[T]{Literal: v, Pos: project.Pos{Line: 1}} }
+func literal[T string | int](v T) project.Value[T] {
+	return project.Value[T]{Literal: v, Pos: project.Pos{Line: 1}}
+}
 
 // extractStage is what a run's extract stage does with an SSAS statement.
-func extractStage(dial ssas.Dial, t target, statement, language, tmp string) (res result, err error) {
+func extractStage(dial ssas.Dial, t target, statement, language, tmp string, digest bool) (res result, err error) {
 	ctx := ssas.WithDial(context.Background(), dial)
 	db, err := duck.Open(ctx, duck.Options{TempDir: tmp})
 	if err != nil {
@@ -168,12 +256,16 @@ func extractStage(dial ssas.Dial, t target, statement, language, tmp string) (re
 	res.FirstRow, res.Columns = time.Since(started).Seconds(), len(query.Columns())
 	res.Rows, err = query.Extract(ctx, "extract")
 	res.Total = time.Since(started).Seconds()
+	if err == nil && digest {
+		// Each row's hash, summed: the same for the same rows in any order.
+		err = db.QueryRowContext(ctx, `SELECT count(*)::VARCHAR || ' rows, ' || coalesce(sum(hash(e)::HUGEINT), 0)::VARCHAR FROM "extract" AS e`).Scan(&res.Digest)
+	}
 	return res, err
 }
 
 // clientAlone reads the statement's rows with the XMLA client and nothing
 // else of scoot.
-func clientAlone(dial ssas.Dial, t target, statement, out string) (res result, err error) {
+func clientAlone(dial ssas.Dial, t target, statement, out string, digest bool) (res result, err error) {
 	ctx := context.Background()
 	cfg := xmla.Config{Host: t.host, Port: t.port, Instance: t.instance, Database: t.database, User: t.user, Password: t.password, Dial: dial}
 	if domain, user, ok := strings.Cut(t.user, `\`); ok {
@@ -202,10 +294,11 @@ func clientAlone(dial ssas.Dial, t target, statement, out string) (res result, e
 		defer file.Close()
 		w = bufio.NewWriterSize(file, 4<<20)
 	}
+	sum := sha256.New()
 	var line []byte
 	for rows.Next() {
 		res.Rows++
-		if w == nil {
+		if w == nil && !digest {
 			continue
 		}
 		line = line[:0]
@@ -217,6 +310,12 @@ func clientAlone(dial ssas.Dial, t target, statement, out string) (res result, e
 		}
 		line = append(line, '\n')
 		res.OutBytes += int64(len(line))
+		if digest {
+			sum.Write(line)
+		}
+		if w == nil {
+			continue
+		}
 		if _, err := w.Write(line); err != nil {
 			return res, err
 		}
@@ -233,6 +332,9 @@ func clientAlone(dial ssas.Dial, t target, statement, out string) (res result, e
 		}
 	}
 	res.Total = time.Since(started).Seconds()
+	if digest {
+		res.Digest = hex.EncodeToString(sum.Sum(nil))
+	}
 	return res, nil
 }
 

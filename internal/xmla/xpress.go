@@ -120,6 +120,7 @@ type xpressReader struct {
 	r    io.Reader
 	in   []byte
 	rest []byte
+	out  []byte // decompressBlockCopies' storage, used again block after block
 }
 
 func (x *xpressReader) Read(p []byte) (int, error) {
@@ -160,7 +161,14 @@ func (x *xpressReader) next() error {
 		x.rest = append([]byte(nil), x.in...)
 		return nil
 	}
-	out, _, err := decompressBlock(x.in, orig)
+	var out []byte
+	var err error
+	if xpressBlockCopies {
+		out, err = decompressBlockCopies(x.in, orig, x.out)
+		x.out = out
+	} else {
+		out, _, err = decompressBlock(x.in, orig)
+	}
 	if err != nil {
 		return &Error{Kind: Response, text: "a compression block failed to decompress", err: err}
 	}

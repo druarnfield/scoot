@@ -36,8 +36,7 @@ func SetDatabase(c *Conn, database string) { c.database = database }
 
 // Option bits of [MS-SSAS] 2.1.1.
 const (
-	RespSX     byte = 0x08
-	RespXpress byte = 0x10
+	RespSX byte = 0x08
 )
 
 // When a connection begins to ask for the RESP bits.
