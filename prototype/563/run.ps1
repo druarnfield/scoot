@@ -6,6 +6,7 @@
 #   .\run.ps1 -Phase removed        after the owner ran: ./domain.sh spns remove
 #   .\run.ps1 -Phase restored       after the owner ran: ./domain.sh spns add
 #
+# Written for Windows PowerShell 5.1, which the client has.
 # It asks for the target SQL Server's address, login and password, and keeps
 # them in this process's environment only. Nothing it writes holds the
 # password. The logs name the servers: read them before they go anywhere kept.
@@ -30,6 +31,7 @@ New-Item -ItemType Directory -Force $out | Out-Null
 $log = "$out\cases.log"
 function Say([string]$text) { $text | Tee-Object -FilePath $log -Append }
 
+if ($Domain -eq 'none') { $Domain = '' }
 $full = if ($Domain) { "$SsasHost.$Domain" } else { $SsasHost }
 $address = try { ([Net.Dns]::GetHostAddresses($full) | Where-Object AddressFamily -eq InterNetwork | Select-Object -First 1).IPAddressToString } catch { '' }
 
@@ -44,7 +46,11 @@ if (-not $NoLoad) {
     if (-not $env:TARGET_PORT) { $env:TARGET_PORT = '1433' }
     if (-not $env:TARGET_DATABASE) { $env:TARGET_DATABASE = 'scoot_563' }
     if (-not $env:TARGET_USER) { $env:TARGET_USER = Read-Host 'Its login' }
-    if (-not $env:TARGET_PASSWORD) { $env:TARGET_PASSWORD = Read-Host 'Its password' -MaskInput }
+    if (-not $env:TARGET_PASSWORD) {
+        # Windows PowerShell 5.1 has no -MaskInput.
+        $secure = Read-Host 'Its password' -AsSecureString
+        $env:TARGET_PASSWORD = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure))
+    }
 } else {
     # Nothing answers here: doctor's environment check fails, and its source
     # checks run all the same.

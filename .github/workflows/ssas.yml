@@ -73,11 +73,14 @@ jobs:
       - name: The run's script, as the runner's account
         run: |
           icacls C:\scoot-563 /grant 'Everyone:(OI)(CI)F' /T | Out-Null
+          # Windows PowerShell 5.1, as the client has, with the module that
+          # setup installed for PowerShell 7 in its reach.
+          $env:PSModulePath += ';C:\Program Files\PowerShell\Modules'
           if ('${{ matrix.mode }}' -eq 'tabular') {
             $env:TARGET_HOST = 'localhost'; $env:TARGET_USER = 'sa'; $env:TARGET_PASSWORD = $env:SCOOT_563_SA
-            C:\scoot-563\run.ps1 -Phase registered -SsasHost localhost -Domain '' -TabDatabase scoot -MdPort 2383
+            powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\scoot-563\run.ps1 -Phase registered -SsasHost localhost -Domain none -TabDatabase scoot -MdPort 2383
           } else {
-            C:\scoot-563\run.ps1 -Phase registered -SsasHost localhost -Domain '' -NoLoad
+            powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\scoot-563\run.ps1 -Phase registered -SsasHost localhost -Domain none -NoLoad
           }
       - name: The handshake logs
         if: always()
@@ -86,9 +89,9 @@ jobs:
         if: always()
         run: |
           $credential = [pscredential]::new($env:SCOOT_TEST_SSAS_USER, (ConvertTo-SecureString $env:SCOOT_TEST_SSAS_PASSWORD -AsPlainText -Force))
-          $process = Start-Process (Get-Process -Id $PID).Path -Credential $credential -WorkingDirectory C:\scoot-563 -Wait -PassThru `
+          $process = Start-Process powershell.exe -Credential $credential -WorkingDirectory C:\scoot-563 -Wait -PassThru `
             -RedirectStandardOutput C:\scoot-563\reader-out.log -RedirectStandardError C:\scoot-563\reader-err.log `
-            -ArgumentList '-NoProfile', '-NonInteractive', '-File', 'C:\scoot-563\run.ps1', '-Phase', 'restored', '-SsasHost', 'localhost', '-TabDatabase', 'scoot', '-NoLoad', '-OutRoot', 'C:\scoot-563\reader'
+            -ArgumentList '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', 'C:\scoot-563\run.ps1', '-Phase', 'restored', '-SsasHost', 'localhost', '-TabDatabase', 'scoot', '-NoLoad', '-OutRoot', 'C:\scoot-563\reader'
           Get-Content C:\scoot-563\reader-out.log, C:\scoot-563\reader-err.log
           "exit code $($process.ExitCode)"
           Get-ChildItem C:\scoot-563\reader\out-*\sspi-*.log -ErrorAction SilentlyContinue | ForEach-Object { "##### $($_.Name)"; Get-Content $_ }
