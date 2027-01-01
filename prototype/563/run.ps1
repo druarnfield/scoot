@@ -75,7 +75,7 @@ function Tickets([string]$name) {
 function Case {
     param([string]$Name, [string[]]$Arguments, [string]$HostName = $SsasHost, [string]$Target = '', [string]$Tamper = '', [string]$Chunk = '', [string]$Padding = '')
     Say ''
-    Say "=== case $Name: scoot $($Arguments -join ' '); host $HostName; target override '$Target'; tamper '$Tamper'; chunk '$Chunk'; padding '$Padding'"
+    Say "=== case ${Name}: scoot $($Arguments -join ' '); host $HostName; target override '$Target'; tamper '$Tamper'; chunk '$Chunk'; padding '$Padding'"
     klist purge | Out-Null
     $env:SSAS_HOST = $HostName
     $env:SCOOT_SSPI_LOG = "$out\sspi-$Name.log"

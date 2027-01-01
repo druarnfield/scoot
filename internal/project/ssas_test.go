@@ -83,10 +83,10 @@ func TestAnSSASSourceResolves(t *testing.T) {
 	})
 	for name, want := range map[string]project.ResolvedSSASSource{
 		// With an instance there is no port: it is looked up.
-		"sales_cube": {Host: "ssas01", Instance: "FINANCE", Database: "Sales", User: `CORP\reader`, Password: "pw-of-cube", ChunkConnections: 2, TimeLimitMinutes: 45},
+		"sales_cube": {Authentication: "password", Host: "ssas01", Instance: "FINANCE", Database: "Sales", User: `CORP\reader`, Password: "pw-of-cube", ChunkConnections: 2, TimeLimitMinutes: 45},
 		// The defaults of the SSAS spec, section 2.
-		"plain": {Host: "ssas01", Port: 2383, Database: "Sales", User: "reader@corp.example", Password: "pw-of-plain", ChunkConnections: 4, TimeLimitMinutes: 30},
-		"fixed": {Host: "ssas01", Port: 2400, Database: "Sales", User: "reader", Password: "pw-of-plain", ChunkConnections: 4, TimeLimitMinutes: 30},
+		"plain": {Authentication: "password", Host: "ssas01", Port: 2383, Database: "Sales", User: "reader@corp.example", Password: "pw-of-plain", ChunkConnections: 4, TimeLimitMinutes: 30},
+		"fixed": {Authentication: "password", Host: "ssas01", Port: 2400, Database: "Sales", User: "reader", Password: "pw-of-plain", ChunkConnections: 4, TimeLimitMinutes: 30},
 	} {
 		src := p.Source(name)
 		got, problems := src.SSAS.ResolveAt(src.Path, vars)
