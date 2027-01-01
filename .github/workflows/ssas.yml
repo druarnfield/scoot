@@ -88,7 +88,7 @@ jobs:
           $credential = [pscredential]::new($env:SCOOT_TEST_SSAS_USER, (ConvertTo-SecureString $env:SCOOT_TEST_SSAS_PASSWORD -AsPlainText -Force))
           $process = Start-Process (Get-Process -Id $PID).Path -Credential $credential -WorkingDirectory C:\scoot-563 -Wait -PassThru `
             -RedirectStandardOutput C:\scoot-563\reader-out.log -RedirectStandardError C:\scoot-563\reader-err.log `
-            -ArgumentList '-NoProfile', '-NonInteractive', '-File', 'C:\scoot-563\run.ps1', '-Phase', 'restored', '-SsasHost', 'localhost', '-Domain', '""', '-TabDatabase', 'scoot', '-NoLoad', '-OutRoot', 'C:\scoot-563\reader'
+            -ArgumentList '-NoProfile', '-NonInteractive', '-File', 'C:\scoot-563\run.ps1', '-Phase', 'restored', '-SsasHost', 'localhost', '-TabDatabase', 'scoot', '-NoLoad', '-OutRoot', 'C:\scoot-563\reader'
           Get-Content C:\scoot-563\reader-out.log, C:\scoot-563\reader-err.log
           "exit code $($process.ExitCode)"
           Get-ChildItem C:\scoot-563\reader\out-*\sspi-*.log -ErrorAction SilentlyContinue | ForEach-Object { "##### $($_.Name)"; Get-Content $_ }
