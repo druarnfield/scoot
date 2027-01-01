@@ -15,7 +15,7 @@ jobs:
   readers:
     name: Readers (${{ matrix.mode }})
     runs-on: windows-2022
-    timeout-minutes: 150
+    timeout-minutes: 330
     strategy:
       fail-fast: false
       matrix:
@@ -24,7 +24,7 @@ jobs:
       run:
         shell: pwsh
     env:
-      ROWS: "200000"
+      ROWS: "5000000"
       ROUNDS: "5"
     steps:
       - uses: actions/checkout@v7

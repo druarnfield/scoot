@@ -113,7 +113,6 @@ foreach ($statement in Get-ChildItem "$PSScriptRoot\statements\$Mode" | Sort-Obj
         foreach ($side in $order) { $turn++; Invoke-Read $side $file $main[$side] $round $turn @() | Out-Null }
     }
     # Outside the ratio: where each side's time goes.
-    Invoke-Read reference $file 'text fetched, not written' 1 0 @('-nowrite') | Out-Null
     Invoke-Read reference $file 'XML, not compressed' 1 0 @('-format', 'XML', '-extra', '"Transport Compression=None"') | Out-Null
     Invoke-Read reference $file 'binary, not compressed' 1 0 @('-extra', '"Transport Compression=None"') | Out-Null
     Invoke-Read scoot $file 'client, rows dropped' 1 0 @('-mode', 'client') | Out-Null
