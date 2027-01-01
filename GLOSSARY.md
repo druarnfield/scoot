@@ -83,7 +83,7 @@ _Avoid_: Backfill query, history query
 
 **Run date**:
 The date a pipeline run takes as today, in UTC. It is the day the run starts unless the run is told another.
-_Avoid_: Now, current date, logical date, execution date
+_Avoid_: Now (now is the moment on the clock, which a run reads for its timings and its records; the run date is a day, and a run may be told another), current date, logical date, execution date
 
 **Strategy**:
 The rule a pipeline declares for how an extract changes its target.
