@@ -1,0 +1,234 @@
+name: SSAS native provider
+
+# Ticket #578: Microsoft's native provider (MSOLAP), a client that reads
+# binary XML, beside scoot's throwaway binary reader: on the wire, as a
+# witness for values, and a trial of what a production binary reader needs.
+# A throwaway: it starts on a push to the branch ssas-readers/578 that
+# changes this file, and is never merged.
+#
+# Run 1.
+on:
+  push:
+    branches: ["ssas-readers/578"]
+    paths: [".github/workflows/ssas-native.yml"]
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  ROWS: "5000000"
+  ROUNDS: "5"
+
+jobs:
+  readers:
+    name: Readers (${{ matrix.mode }})
+    runs-on: windows-2022
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [tabular, multidimensional]
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Build the readers
+        shell: bash
+        run: |
+          go version
+          gcc --version | head -1
+          out="$RUNNER_TEMP/programs"
+          mkdir -p "$out"
+          git fetch --depth 1 origin tag v0.3.2
+          git worktree add --detach "$RUNNER_TEMP/v032" v0.3.2
+          mkdir -p "$RUNNER_TEMP/v032/_native"
+          cp -r _native/scootland "$RUNNER_TEMP/v032/_native/"
+          (cd "$RUNNER_TEMP/v032" && CGO_ENABLED=1 go build -trimpath -buildvcs=false -ldflags="-s -w -X main.commit=$(git rev-parse v0.3.2^{commit})" -o "$out/scootland-0.3.2.exe" ./_native/scootland)
+          CGO_ENABLED=1 go build -tags decode -trimpath -buildvcs=false -ldflags="-s -w -X main.commit=$(git rev-parse HEAD)" -o "$out/scootland-decode.exe" ./_native/scootland
+          CGO_ENABLED=0 go build -tags decode -trimpath -buildvcs=false -ldflags="-s -w -X main.commit=$(git rev-parse HEAD)" -o "$out/scootread-decode.exe" ./_readers/scootread
+          CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "$out/relay.exe" ./_adomd/relay
+          dotnet publish _adomd/adomdread -c Release -f net8.0 -o "$RUNNER_TEMP/adomd-net8"
+          dotnet publish _adomd/adomdread -c Release -f net48 -o "$RUNNER_TEMP/adomd-net48"
+          ls -l "$out"
+      - name: Install SSAS, its databases and its accounts
+        run: ./scripts/ssas-runner/setup.ps1 -Mode ${{ matrix.mode }}
+      - name: Place the programs, and say what the machine is
+        run: |
+          Copy-Item "$env:RUNNER_TEMP\programs", "$env:RUNNER_TEMP\adomd-net8", "$env:RUNNER_TEMP\adomd-net48" C:\scoot-ssas -Recurse
+          "Processor: $((Get-CimInstance Win32_Processor).Name), $env:NUMBER_OF_PROCESSORS logical" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
+          ([xml](Get-Content (Get-ChildItem 'C:\Program Files\Microsoft SQL Server\MSAS*\OLAP\Config\msmdsrv.ini' | Select-Object -First 1).FullName -Raw)).ConfigurationSettings.Network.OuterXml
+      - name: The larger databases of ticket 550
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./_binxml/databases.ps1 -Mode ${{ matrix.mode }} -Rows $env:ROWS
+      - name: Values, by scoot's two readers, as landed, and by the provider
+        run: ./_native/witness.ps1 -Mode ${{ matrix.mode }}
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: values-${{ matrix.mode }}
+          path: |
+            C:\scoot-ssas\native
+            !C:\scoot-ssas\native\duck
+      - name: What the production reader needs, each tried
+        if: always()
+        run: ./_native/needs.ps1
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: needs-${{ matrix.mode }}
+          path: |
+            C:\scoot-ssas\native\*.md
+            C:\scoot-ssas\native\*.log
+            C:\scoot-ssas\native\tests.txt
+      - name: The short speed comparison, rows landed
+        if: always()
+        run: ./_native/measure.ps1 -Mode ${{ matrix.mode }} -Rounds $env:ROUNDS
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: timings-${{ matrix.mode }}
+          path: |
+            C:\scoot-ssas\native\bench\results.jsonl
+            C:\scoot-ssas\native\bench\machine.json
+            C:\scoot-ssas\native\bench\failed.txt
+      - name: The provider on the wire
+        if: always()
+        run: ./_native/wire.ps1 -Mode ${{ matrix.mode }}
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: wire-${{ matrix.mode }}
+          path: C:\scoot-ssas\wire
+          compression-level: 1
+      - name: A server with binary XML or compression switched off
+        if: always()
+        run: ./_native/switched.ps1 -Mode ${{ matrix.mode }}
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: switched-${{ matrix.mode }}
+          path: |
+            C:\scoot-ssas\native\switched-off.md
+            C:\scoot-ssas\wire\off-*
+
+  # The dumps and the cells read again on Linux, from the artifacts.
+  read-again:
+    name: The dumps and the values, read from the artifacts
+    needs: readers
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: actions/download-artifact@v7
+        with:
+          path: artifacts
+      - name: Read
+        run: |
+          mkdir -p reports
+          for mode in tabular multidimensional; do
+            if [ -d "artifacts/wire-$mode" ]; then
+              WIRE_DIR="$PWD/artifacts/wire-$mode" WIRE_OUT="$PWD/reports/wire-$mode" go test -count=1 -timeout 40m -run '^TestWireDumps$' ./internal/xmla || true
+              cp "artifacts/wire-$mode/protection.md" "reports/protection-$mode.md" || true
+              cp "artifacts/wire-$mode/protection-timings.jsonl" "reports/protection-timings-$mode.jsonl" || true
+            fi
+            if [ -d "artifacts/switched-$mode/wire" ]; then
+              WIRE_DIR="$PWD/artifacts/switched-$mode/wire" WIRE_OUT="$PWD/reports/switched-wire-$mode" go test -count=1 -timeout 10m -run '^TestWireDumps$' ./internal/xmla || true
+            fi
+            [ -d "artifacts/values-$mode" ] && go run ./_native/compare "artifacts/values-$mode" > "reports/values-$mode.md" || true
+            [ -f "artifacts/timings-$mode/results.jsonl" ] && go run ./_native/summary "artifacts/timings-$mode/results.jsonl" "artifacts/timings-$mode/machine.json" > "reports/timings-$mode.md" || true
+            mkdir -p "reports/needs-$mode" && cp artifacts/needs-$mode/*.md artifacts/needs-$mode/tests.txt "reports/needs-$mode/" || true
+            cp "artifacts/switched-$mode/native/switched-off.md" "reports/needs-$mode/" 2>/dev/null || find "artifacts/switched-$mode" -name switched-off.md -exec cp {} "reports/needs-$mode/" \; || true
+            cat "reports/timings-$mode.md" >> "$GITHUB_STEP_SUMMARY" || true
+          done
+          find artifacts -maxdepth 3 | head -80
+          ls -R reports | head -80
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: reports
+          path: reports
+
+  # scoot's Linux binary against the runner's server: under WSL on the
+  # Windows runner, through the relay made to listen on every address.
+  linux-wsl:
+    name: scoot's Linux binary, under WSL beside the server
+    runs-on: windows-2022
+    timeout-minutes: 90
+    continue-on-error: true
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: Vampire/setup-wsl@v5
+        with:
+          distribution: Ubuntu-22.04
+      - name: Build
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/programs"
+          CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "$RUNNER_TEMP/programs/relay.exe" ./_adomd/relay
+          CGO_ENABLED=0 GOOS=linux go build -tags decode -trimpath -buildvcs=false -ldflags="-s -w" -o "$RUNNER_TEMP/programs/scootread-linux" ./_readers/scootread
+      - name: Install SSAS, its databases and its accounts
+        run: ./scripts/ssas-runner/setup.ps1 -Mode tabular
+      - name: Try
+        run: |
+          . ./_adomd/common.ps1
+          Copy-Item "$env:RUNNER_TEMP\programs" C:\scoot-ssas -Recurse
+          $out = "$Root\linux"
+          New-Item -ItemType Directory -Force $out | Out-Null
+          $port = Get-ServerPort
+          'EVALUATE ROW("one", 1, "half", 0.5, "text", "héllo")' | Set-Content -NoNewline -Encoding utf8 "$Root\one.dax"
+          'EVALUATE t ORDER BY t[id]' | Set-Content -NoNewline "$Root\t.dax"
+          $env:WSLENV = 'SCOOT_TEST_SSAS_USER:SCOOT_TEST_SSAS_PASSWORD'
+          $ErrorActionPreference = 'Continue'
+          function Say([string]$Line) { $Line | Tee-Object -FilePath "$out\said.txt" -Append }
+          Say "wsl --list --verbose:"
+          (wsl --list --verbose) -replace "`0", '' | ForEach-Object { Say "  $_" }
+          Say "uname: $(wsl -- uname -a)"
+          New-NetFirewallRule -DisplayName 'relay for WSL' -Direction Inbound -LocalPort $RelayPort -Protocol TCP -Action Allow | Out-Null
+          $relay = Start-Process "$Root\programs\relay.exe" -ArgumentList '-listen', "0.0.0.0:$RelayPort", '-to', "127.0.0.1:$port", '-dir', "$out\relay" -PassThru -WindowStyle Hidden
+          Start-Sleep -Seconds 2
+          $gateway = (wsl -- bash -c "ip route show default | cut -d' ' -f3").Trim()
+          $nameserver = (wsl -- bash -c "grep -m1 nameserver /etc/resolv.conf | cut -d' ' -f2").Trim()
+          Say "the host as WSL sees it: default route $gateway, name server $nameserver"
+          $reached = ''
+          foreach ($address in @('127.0.0.1', $gateway, $nameserver) | Where-Object { $_ } | Select-Object -Unique) {
+            $said = (wsl -- bash -c "timeout 5 bash -c 'exec 3<>/dev/tcp/$address/$RelayPort' && echo open || echo no") 2>&1 | Select-Object -Last 1
+            Say "a TCP connection from WSL to ${address}:$RelayPort through the relay: $said"
+            if ("$said" -eq 'open' -and -not $reached) { $reached = $address }
+          }
+          if (-not $reached) { Say 'WSL reaches the relay at no address: the Linux binary was not tried against the server.'; exit 0 }
+          foreach ($try in @{ name = 'text'; more = @() }, @{ name = 'compressed text'; more = @('-compress', 'xpress-copies') }, @{ name = 'binary'; more = @('-compress', 'sx') }, @{ name = 'compressed binary'; more = @('-compress', 'sx-xpress-copies') }) {
+            foreach ($statement in 'one.dax', 't.dax') {
+              $arguments = @('/mnt/c/scoot-ssas/programs/scootread-linux', '-mode', 'client', '-host', $reached, '-port', "$RelayPort", '-database', 'scoot', '-statement', "/mnt/c/scoot-ssas/$statement", '-digest') + $try.more
+              $line = (wsl -- @arguments 2>&1 | ForEach-Object { "$_" }) -join ' '
+              Say "scoot's Linux binary, $($try.name), ${statement}: exit code $LASTEXITCODE. $line"
+            }
+          }
+          # The Windows binary on the same statements, for the digests.
+          foreach ($try in @{ name = 'text'; more = @() }, @{ name = 'compressed binary'; more = @('-compress', 'sx-xpress-copies') }) {
+            foreach ($statement in 'one.dax', 't.dax') {
+              go run -tags decode ./_readers/scootread -mode client -host localhost -port $port -database scoot -statement "$Root\$statement" -digest @($try.more) 2>&1 | ForEach-Object { Say "scoot's Windows binary, $($try.name), ${statement}: $_" }
+            }
+          }
+          Stop-Process -Id $relay.Id -Force
+          '```', (Get-Content "$out\said.txt"), '```' | Add-Content $env:GITHUB_STEP_SUMMARY
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: linux-wsl
+          path: C:\scoot-ssas\linux

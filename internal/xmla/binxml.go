@@ -258,6 +258,9 @@ func (r *binReader) textdata() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	if n > binMaxUnits {
+		return nil, responseError("a value of %d UTF-16 units is longer than the %d that are read", n, binMaxUnits)
+	}
 	p, err := r.take(2 * n)
 	if err != nil {
 		return nil, err

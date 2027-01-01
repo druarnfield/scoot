@@ -16,5 +16,7 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.AnalysisServices.AdomdClient" Version="19.120.4" />
+    <!-- Ticket #578: Microsoft's native provider (MSOLAP) through OLE DB. .NET Framework has System.Data.OleDb of its own. -->
+    <PackageReference Include="System.Data.OleDb" Version="8.0.0" Condition="'$(TargetFramework)' == 'net8.0'" />
   </ItemGroup>
 </Project>

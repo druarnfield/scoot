@@ -204,6 +204,9 @@ func (c *Conn) query(statement string) (*Rows, error) {
 	if err := c.send(executeEnvelope(c.sessionID, c.database, statement)); err != nil {
 		return nil, err
 	}
+	if binaryReplies != nil && binaryReplies(c) {
+		return c.readBinary()
+	}
 	message, err := c.receive()
 	if err != nil {
 		return nil, err

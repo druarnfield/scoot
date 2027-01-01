@@ -7,7 +7,9 @@ package xmla
 import (
 	"fmt"
 	"io"
+	"math"
 	"strconv"
+	"strings"
 )
 
 // binRows is the rowset of one statement, read from binary XML.
@@ -25,6 +27,9 @@ type binRows struct {
 	Rendered int
 	// Valueless counts cells that held no atomic value.
 	Valueless int
+
+	// colTypes counts the atoms read for each column's cells, by token byte.
+	colTypes [][256]int
 
 	ahead     binKind // a token read and not yet used
 	haveAhead bool
@@ -147,27 +152,43 @@ func (b *binRows) text() (string, error) {
 	return s, nil
 }
 
-// fault reads a Fault or an Exception and what follows it, and returns what
-// the server said.
-func (b *binRows) fault() error {
-	said := ""
+// fault reads a Fault or an Exception and what follows it, to the end of
+// the reply, and returns the error the text reader gives for the same
+// reply: the code and words of each Error, under what.
+func (b *binRows) fault(what string) error {
+	var errs []serverError
 	for {
 		k, err := b.next()
 		if err != nil {
+			if len(errs) > 0 {
+				return statementError(what, errs)
+			}
 			return err
 		}
 		switch k {
 		case binEOF:
-			return &binFault{Text: said}
+			e := statementError(what, errs)
+			e.whole = true
+			return e
 		case binStart:
-			local := b.r.Name.Local
+			if b.r.Name.Local != "Error" {
+				if err := b.attributes(nil); err != nil {
+					return err
+				}
+				continue
+			}
+			var se serverError
 			if err := b.attributes(func(name *binName, value string) {
-				if local == "Error" && name.Local == "Description" && said == "" {
-					said = value
+				switch name.Local {
+				case "ErrorCode":
+					se.CodeAttr = value
+				case "Description":
+					se.DescriptionAttr = value
 				}
 			}); err != nil {
 				return err
 			}
+			errs = append(errs, se)
 		case binValue:
 		}
 	}
@@ -193,6 +214,7 @@ func readBinRowset(r io.Reader) (*binRows, error) {
 					return nil, responseError("the schema block declares no row type")
 				}
 				b.row = make([]Value, len(b.cols))
+				b.colTypes = make([][256]int, len(b.cols))
 				return b, nil
 			}
 		case binStart:
@@ -203,7 +225,7 @@ func readBinRowset(r io.Reader) (*binRows, error) {
 				if err := b.attributes(nil); err != nil {
 					return nil, err
 				}
-				return nil, b.fault()
+				return nil, b.fault("the server refused the statement")
 			case name.Local == "root" && name.URI == nsCellset:
 				return nil, responseError("the server answered with a cellset")
 			case name.Local == "schema" && name.URI == nsSchema && !inSchema:
@@ -268,7 +290,7 @@ func (b *binRows) Next() (bool, error) {
 			if err := b.attributes(nil); err != nil {
 				return false, err
 			}
-			return false, b.fault()
+			return false, b.fault("the server failed the statement")
 		}
 		return false, responseError("an element, %s, follows the rows; only rows are read", b.r.Name.Local)
 	}
@@ -362,8 +384,11 @@ func (b *binRows) cell(i int) error {
 		return fmt.Errorf("row %d, column %q: a cell of declared type %q arrived as %s", b.n, b.cols[i].Name, b.cols[i].XSDType, bxTokenName(a.Type))
 	}
 	if !null {
-		if binPrintUndeclared && kind == None {
-			v.Text = b.printed(v)
+		if i < len(b.colTypes) {
+			b.colTypes[i][a.Type]++
+		}
+		if binPrintUndeclared && kind == None || keepPrinted {
+			v.Text = b.printed(v, a.Type)
 		}
 		b.row[i] = v
 	}
@@ -390,7 +415,17 @@ func (b *binRows) value(kind Kind, a *binAtom) (Value, bool) {
 		}
 	case bxFloat, bxReal:
 		if kind == Float || kind == None {
-			return Value{Kind: Float, Float: a.F}, true
+			f := a.F
+			if f == 0 && math.Signbit(f) {
+				rulingCells["negative zero, binary"]++
+				if rulings {
+					f = 0 // #551's ruling: negative zero lands 0
+				}
+			}
+			if a.Type == bxReal {
+				rulingCells["a 4-byte real, binary"]++
+			}
+			return Value{Kind: Float, Float: f}, true
 		}
 	case bxMoney, bxSmallMoney:
 		if kind == Decimal || kind == None {
@@ -409,6 +444,7 @@ func (b *binRows) value(kind Kind, a *binAtom) (Value, bool) {
 			// A member property of a date in a column that declares
 			// xsd:string: the text reply prints it, and so must this.
 			b.Rendered++
+			rulingCells["a date in a column declared a string, binary"]++
 			return Value{Kind: String, Str: a.Time.Format("2006-01-02T15:04:05.999999")}, true
 		}
 	case bxBoolean:
@@ -421,17 +457,20 @@ func (b *binRows) value(kind Kind, a *binAtom) (Value, bool) {
 
 // binPrintUndeclared has the reader give every cell of a column with no
 // declared type a printed text as well, as the text reader keeps the
-// server's. For the timing of ticket #573: what printing costs. The text is
-// Go's, not the server's spelling.
+// server's. The spelling is the server's as far as it was worked out from
+// text replies (ticket #578): the comparison of the two says how far.
 var binPrintUndeclared bool
 
-func (b *binRows) printed(v Value) string {
+func (b *binRows) printed(v Value, typ byte) string {
 	b.buf = b.buf[:0]
 	switch v.Kind {
 	case Int:
 		b.buf = strconv.AppendInt(b.buf, v.Int, 10)
 	case Float:
-		b.buf = strconv.AppendFloat(b.buf, v.Float, 'E', -1, 64)
+		if typ == bxReal {
+			return spellDouble(v.Float, 9, 9)
+		}
+		return spellDouble(v.Float, 15, 17)
 	case Time:
 		b.buf = v.Time.AppendFormat(b.buf, "2006-01-02T15:04:05.999999")
 	case Bool:
@@ -440,4 +479,37 @@ func (b *binRows) printed(v Value) string {
 		return v.Str
 	}
 	return string(b.buf)
+}
+
+// spellDouble prints a double as the server's text replies do: the fewest
+// significant digits, from least to most, that read back as the same value;
+// one digit, a point, the rest with no trailing zeros; and E with the
+// exponent, left out when it is zero. 0.1 is "1.E-1", 2 is "2.".
+func spellDouble(f float64, least, most int) string {
+	switch {
+	case math.IsNaN(f):
+		return "NaN"
+	case math.IsInf(f, 1):
+		return "INF"
+	case math.IsInf(f, -1):
+		return "-INF"
+	}
+	var s string
+	for digits := least; digits <= most; digits++ {
+		s = strconv.FormatFloat(f, 'E', digits-1, 64)
+		if back, err := strconv.ParseFloat(s, 64); err == nil && back == f {
+			break
+		}
+	}
+	mantissa, exponent, _ := strings.Cut(s, "E")
+	if strings.Contains(mantissa, ".") {
+		mantissa = strings.TrimRight(mantissa, "0")
+	} else {
+		mantissa += "."
+	}
+	n, _ := strconv.Atoi(exponent)
+	if n == 0 {
+		return mantissa
+	}
+	return mantissa + "E" + strconv.Itoa(n)
 }

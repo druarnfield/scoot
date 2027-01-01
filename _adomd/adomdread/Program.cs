@@ -9,9 +9,14 @@
 //
 // It logs in as the account the process runs as, unless ADOMD_USER and
 // ADOMD_PASSWORD are set and -credentials is given.
+//
+// With -provider oledb (ticket #578) the same three go through Microsoft's
+// native provider, MSOLAP, by System.Data.OleDb: the connection string then
+// names the provider (Provider=MSOLAP;Data Source=...;Initial Catalog=...).
 using System;
 using System.Collections.Generic;
 using System.Data;
+using System.Data.OleDb;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -25,6 +30,19 @@ using Microsoft.AnalysisServices.AdomdClient;
 static class Program
 {
     static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+    static bool OleDb;
+
+    static IDbConnection Connect(string connection)
+    {
+        if (OleDb) return new OleDbConnection(connection);
+        return new AdomdConnection(connection);
+    }
+
+    static string ServerVersion(IDbConnection c)
+    {
+        if (c is OleDbConnection o) return o.ServerVersion + " through " + o.Provider;
+        return ((AdomdConnection)c).ServerVersion;
+    }
 
     static int Main(string[] argv)
     {
@@ -38,6 +56,7 @@ static class Program
         try
         {
             string connection = Get(a, "connection", "");
+            OleDb = Get(a, "provider", "") == "oledb";
             if (a.ContainsKey("credentials"))
                 connection += ";User ID=" + Environment.GetEnvironmentVariable("ADOMD_USER") + ";Password=" + Environment.GetEnvironmentVariable("ADOMD_PASSWORD");
             switch (argv.Length > 0 ? argv[0] : "")
@@ -103,14 +122,14 @@ static class Program
         var p = new Pass();
         var types = new Dictionary<Type, long>();
         var watch = Stopwatch.StartNew();
-        var conn = new AdomdConnection(connection);
+        IDbConnection conn = Connect(connection);
         conn.Open();
         p.Connect = watch.Elapsed.TotalSeconds;
-        p.ServerVersion = conn.ServerVersion;
-        AdomdCommand command = conn.CreateCommand();
+        p.ServerVersion = ServerVersion(conn);
+        IDbCommand command = conn.CreateCommand();
         command.CommandText = statement;
         command.CommandTimeout = 7200;
-        AdomdDataReader reader = command.ExecuteReader();
+        IDataReader reader = command.ExecuteReader();
         p.Executed = watch.Elapsed.TotalSeconds;
         int n = reader.FieldCount;
         p.Columns = n;
@@ -153,7 +172,7 @@ static class Program
         Pass again = a.ContainsKey("again") ? OnePass(connection, statement) : null;
 
         var j = new Json();
-        j.Str("reader", "adomd").Str("variant", Get(a, "variant", "")).Str("runtime", RuntimeInformation.FrameworkDescription)
+        j.Str("reader", OleDb ? "msolap" : "adomd").Str("variant", Get(a, "variant", "")).Str("runtime", RuntimeInformation.FrameworkDescription)
             .Str("driver", Driver()).Str("os", RuntimeInformation.OSDescription).Str("account", Account())
             .Str("server_version", p.ServerVersion).Str("connection", Shown(Get(a, "connection", "")))
             .Num("rows", p.Rows).Num("columns", p.Columns).Num("non_null", p.NonNull)
@@ -191,16 +210,17 @@ static class Program
             foreach (string file in files)
             {
                 string name = Path.GetFileNameWithoutExtension(file);
-                string database = File.Exists(Path.ChangeExtension(file, ".database")) ? File.ReadAllText(Path.ChangeExtension(file, ".database")).Trim() : "";
-                string cs = database == "" ? connection : connection + ";Catalog=" + database;
-                AdomdConnection conn = null;
+                // The database is the statement's own when a file beside it names one, else -catalog's.
+                string database = File.Exists(Path.ChangeExtension(file, ".database")) ? File.ReadAllText(Path.ChangeExtension(file, ".database")).Trim() : Get(a, "catalog", "");
+                string cs = database == "" ? connection : connection + (OleDb ? ";Initial Catalog=" : ";Catalog=") + database;
+                IDbConnection conn = null;
                 try
                 {
-                    conn = new AdomdConnection(cs);
+                    conn = Connect(cs);
                     conn.Open();
-                    AdomdCommand command = conn.CreateCommand();
+                    IDbCommand command = conn.CreateCommand();
                     command.CommandText = File.ReadAllText(file);
-                    AdomdDataReader reader = command.ExecuteReader();
+                    IDataReader reader = command.ExecuteReader();
                     int n = reader.FieldCount;
                     long row = 0;
                     while (reader.Read())
@@ -268,6 +288,18 @@ static class Program
                 j.Str("value", s.Length <= 200 ? s : s.Substring(0, 200) + "…").Str("raw", s.Length + " UTF-16 units" + (s.Length <= 40 ? ": " + Units(s) : "")).Str("key", "s:" + Sha(s));
                 return;
         }
+        if (v is Guid g)
+        {
+            j.Str("value", g.ToString("D")).Str("key", "g:" + g.ToString("D").ToLowerInvariant());
+            return;
+        }
+        if (v is byte[] bytes)
+        {
+            var hex = new StringBuilder();
+            foreach (byte x in bytes) hex.Append(x.ToString("x2"));
+            j.Str("value", hex.Length <= 80 ? hex.ToString() : hex.ToString(0, 80) + "…").Str("raw", bytes.Length + " bytes").Str("key", "x:" + hex);
+            return;
+        }
         if (v is sbyte || v is byte || v is short || v is ushort || v is int || v is uint || v is long || v is ulong)
         {
             string n = Convert.ToString(v, Inv);
@@ -312,29 +344,29 @@ static class Program
         Console.WriteLine("scenario " + scenario + " as " + Account() + " on " + RuntimeInformation.FrameworkDescription + ", " + Driver());
         var watch = Stopwatch.StartNew();
         Action<string> say = s => Console.WriteLine(watch.Elapsed.TotalSeconds.ToString("0.000", Inv) + " " + s);
-        var conn = new AdomdConnection(connection);
+        IDbConnection conn = Connect(connection);
         try
         {
             conn.Open();
-            say("opened: server " + conn.ServerVersion + ", session " + (string.IsNullOrEmpty(conn.SessionID) ? "none" : "one"));
+            say("opened: server " + ServerVersion(conn));
             switch (scenario)
             {
                 case "open-close":
                     break;
                 case "close-keep":
                     // Close without ending the session.
-                    conn.Close(false);
+                    ((AdomdConnection)conn).Close(false);
                     say("closed, session kept");
                     return 0;
                 case "reader":
                 case "reader-twice":
                     for (int k = 0; k < (scenario == "reader" ? 1 : 2); k++)
                     {
-                        AdomdCommand command = conn.CreateCommand();
+                        IDbCommand command = conn.CreateCommand();
                         command.CommandText = statement;
                         try
                         {
-                            AdomdDataReader reader = command.ExecuteReader();
+                            IDataReader reader = command.ExecuteReader();
                             say("ExecuteReader returned, " + reader.FieldCount + " columns");
                             long rows = 0;
                             while (reader.Read()) { rows++; for (int i = 0; i < reader.FieldCount; i++) reader.GetValue(i); }
@@ -346,7 +378,7 @@ static class Program
                     break;
                 case "cellset":
                     {
-                        AdomdCommand command = conn.CreateCommand();
+                        AdomdCommand command = ((AdomdConnection)conn).CreateCommand();
                         command.CommandText = statement;
                         CellSet cells = command.ExecuteCellSet();
                         say("ExecuteCellSet returned, " + cells.Axes.Count + " axes, " + cells.Cells.Count + " cells");
@@ -354,7 +386,7 @@ static class Program
                     break;
                 case "nonquery":
                     {
-                        AdomdCommand command = conn.CreateCommand();
+                        IDbCommand command = conn.CreateCommand();
                         command.CommandText = statement;
                         try { say("ExecuteNonQuery returned " + command.ExecuteNonQuery()); }
                         catch (Exception e) { say("failed: " + Describe(e)); }
@@ -362,18 +394,24 @@ static class Program
                     break;
                 case "schema":
                     {
-                        DataSet cubes = conn.GetSchemaDataSet("MDSCHEMA_CUBES", null);
+                        if (conn is OleDbConnection o)
+                        {
+                            DataTable tables = o.GetOleDbSchemaTable(OleDbSchemaGuid.Cubes, null);
+                            say("GetOleDbSchemaTable(Cubes) returned " + tables.Rows.Count + " rows");
+                            break;
+                        }
+                        DataSet cubes = ((AdomdConnection)conn).GetSchemaDataSet("MDSCHEMA_CUBES", null);
                         say("GetSchemaDataSet(MDSCHEMA_CUBES) returned " + cubes.Tables[0].Rows.Count + " rows");
                     }
                     break;
                 case "timeout":
                     {
-                        AdomdCommand command = conn.CreateCommand();
+                        IDbCommand command = conn.CreateCommand();
                         command.CommandText = statement;
                         command.CommandTimeout = int.Parse(Get(a, "after", "2"), Inv);
                         try
                         {
-                            AdomdDataReader reader = command.ExecuteReader();
+                            IDataReader reader = command.ExecuteReader();
                             long rows = 0;
                             while (reader.Read()) rows++;
                             say(rows + " rows read: no timeout");
@@ -385,7 +423,7 @@ static class Program
                     {
                         // Cancelled from a second thread, so many milliseconds after the statement is sent.
                         int after = int.Parse(Get(a, "after", "1000"), Inv);
-                        AdomdCommand command = conn.CreateCommand();
+                        IDbCommand command = conn.CreateCommand();
                         command.CommandText = statement;
                         var canceller = new Thread(() =>
                         {
@@ -399,7 +437,7 @@ static class Program
                         try
                         {
                             say("ExecuteReader called");
-                            AdomdDataReader reader = command.ExecuteReader();
+                            IDataReader reader = command.ExecuteReader();
                             say("ExecuteReader returned");
                             while (reader.Read()) rows++;
                             say(rows + " rows read: the statement ended before the cancel");
@@ -411,9 +449,9 @@ static class Program
                     break;
                 case "close-halfway":
                     {
-                        AdomdCommand command = conn.CreateCommand();
+                        IDbCommand command = conn.CreateCommand();
                         command.CommandText = statement;
-                        AdomdDataReader reader = command.ExecuteReader();
+                        IDataReader reader = command.ExecuteReader();
                         int rows = 0;
                         while (rows < 1000 && reader.Read()) rows++;
                         say(rows + " rows read, closing the reader");

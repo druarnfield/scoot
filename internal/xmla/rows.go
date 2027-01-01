@@ -22,6 +22,7 @@ import (
 	"errors"
 	"io"
 	"strconv"
+	"strings"
 	"unicode/utf8"
 )
 
@@ -48,6 +49,13 @@ type Rows struct {
 	err  error
 
 	tag, text, plain []byte
+
+	// bin, when set, is the throwaway binary reader the rows come from
+	// (ticket #578): Next, More and Row go to it.
+	bin       *binRows
+	binPeeked bool
+	binMore   bool
+	binErr    error
 }
 
 func newRows(c *Conn, cols []Column, names [][]byte, open []string) *Rows {
@@ -76,7 +84,13 @@ func (r *Rows) Next() bool {
 	// A context that ended while the caller held a row stops the rows here,
 	// though more of them are already in the buffer.
 	more, err := false, error(nil)
-	if !r.st.stopped.Load() {
+	if !r.st.stopped.Load() && r.bin != nil {
+		if r.binPeeked {
+			more, err, r.binPeeked = r.binMore, r.binErr, false
+		} else {
+			more, err = r.bin.Next()
+		}
+	} else if !r.st.stopped.Load() {
 		more, err = r.next()
 		if err == errReported {
 			err = r.report.failure(r.rest())
@@ -108,6 +122,15 @@ func (r *Rows) More() bool {
 	if r.done || r.c.closed {
 		return false
 	}
+	if r.bin != nil {
+		// The binary reader has no tag to look at: the next row is read now
+		// and handed over by Next. No caller holds a row across More.
+		if !r.binPeeked {
+			r.binMore, r.binErr = r.bin.Next()
+			r.binPeeked = true
+		}
+		return r.binMore && r.binErr == nil
+	}
 	if r.ahead == nil {
 		form, name, _, err := r.nextElement(false)
 		r.ahead = &aheadTag{form: form, name: name, err: err}
@@ -120,7 +143,12 @@ func isRow(form int, name []byte) bool { return form != tagEnd && string(name) =
 
 // Row is the row Next read, one value for each column. It is valid until the
 // next call of Next.
-func (r *Rows) Row() []Value { return r.row }
+func (r *Rows) Row() []Value {
+	if r.bin != nil {
+		return r.bin.row
+	}
+	return r.row
+}
 
 // Err is the error that ended the rows, or nil when they were read to their
 // end.
@@ -232,6 +260,8 @@ func (r *Rows) cell(i int, form int, attrs []byte) error {
 	if undeclared {
 		kind = cellKind(own)
 	}
+	// #551's ruling, under its switch: a 4-byte real lands as the real.
+	real := rulings && (string(own) == "xsd:float" || !undeclared && r.cols[i].XSDType == "xsd:float")
 	text := []byte(nil)
 	if form == tagStart {
 		if err := r.readText(); err != nil {
@@ -275,7 +305,15 @@ func (r *Rows) cell(i int, form int, attrs []byte) error {
 	if err != nil {
 		return r.cellError(i, err)
 	}
-	if undeclared {
+	if string(own) == "xsd:float" || !undeclared && r.cols[i].XSDType == "xsd:float" {
+		rulingCells["a 4-byte real, text"]++
+	}
+	if real && v.Kind == Float {
+		if f, err := strconv.ParseFloat(strings.TrimSpace(printed), 32); err == nil {
+			v.Float = f
+		}
+	}
+	if undeclared || keepPrinted {
 		v.Text = printed
 	}
 	r.row[i] = v

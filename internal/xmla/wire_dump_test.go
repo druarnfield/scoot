@@ -15,6 +15,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -121,6 +122,10 @@ func wireFrames(body []byte) (data []byte, frames, tokenBytes int, ok bool) {
 	return data, frames, tokenBytes, frames > 0
 }
 
+// wireTokens finds a login token: the reports give its length, the raw
+// dumps keep it.
+var wireTokens = regexp.MustCompile(`(?s)<SspiHandshake>(.*?)</SspiHandshake>`)
+
 func wireLooksXML(b []byte) bool {
 	t := bytes.TrimLeft(b, "\xef\xbb\xbf \r\n\t")
 	return len(t) > 0 && t[0] == '<' && utf8.Valid(b[:min(len(b), 4096)])
@@ -221,6 +226,10 @@ func wireDescribe(m *wireMessage, limit int) string {
 		body = data
 	}
 	show := func(text string) {
+		text = wireTokens.ReplaceAllStringFunc(text, func(m string) string {
+			sub := wireTokens.FindStringSubmatch(m)
+			return fmt.Sprintf("<SspiHandshake>(a token of %d characters, left out)</SspiHandshake>", len(sub[1]))
+		})
 		if len(text) > limit {
 			text = text[:limit] + " …"
 		}
