@@ -134,7 +134,7 @@ environments:
 - `default_environment` is required and must name an entry, even when there is one.
 - The environment is chosen by `--environment` (`-e`), else `SCOOT_ENVIRONMENT`, else `default_environment`.
 - `retention_days` was added by #277: the environment's retention period, a whole number, at least 7. Unset keeps everything (section 10).
-- SQL logins only. No Windows authentication or Kerberos. *(Superseded in part: the Windows binary has Windows authentication, #506, ADR 0028. Kerberos from Linux is still not offered.)*
+- SQL logins only. No Windows authentication or Kerberos. *(Superseded in part: the Windows binary has Windows authentication, #506, ADR 0028, and a `user` with a backslash is a Windows account given with its password, which scoot logs in as over NTLM from Linux and through Windows on Windows, #519. Kerberos from Linux is still not offered.)*
 - `engine` must equal the running engine's version exactly, patch included. On a mismatch every command except `validate` and `doctor` refuses to run, naming both versions; those two report it as a failed check. A build with no stamped version reports `dev` and skips the check with a warning (`dev_build` in `doctor`).
 
 **Source file.** `type` is `oracle` or `sqlserver`. One connection per source, with no per-environment variants.
