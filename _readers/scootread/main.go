@@ -49,6 +49,10 @@ import (
 
 const timeLimit = 2 * time.Hour
 
+// commit is the commit of scoot this program was built from, set by the
+// build with -X main.commit.
+var commit = "not recorded"
+
 type result struct {
 	Reader     string  `json:"reader"`
 	Variant    string  `json:"variant"`
@@ -64,6 +68,7 @@ type result struct {
 	Compress   string  `json:"compress,omitempty"`
 	Compressed string  `json:"compressed_messages,omitempty"`
 	Rate       float64 `json:"rate_mbit,omitempty"`
+	Commit     string  `json:"commit"`
 	Build      string  `json:"build"` // "0.3.2" as released, or "decode": 0.3.2 with the decode stage
 	Digest     string  `json:"digest,omitempty"`
 	OS         string  `json:"os"`
@@ -240,7 +245,7 @@ func main() {
 	fail(err)
 	res.Rate = *rate
 	res.Reader, res.Variant, res.Wire, res.Sent, res.Procs = "scoot", *variant, received.Load(), sent.Load(), runtime.GOMAXPROCS(0)
-	res.Compress, res.OS, res.Build = *compress, runtime.GOOS, build
+	res.Compress, res.OS, res.Build, res.Commit = *compress, runtime.GOOS, build, commit
 	if res.Variant == "" {
 		res.Variant = *mode
 	}

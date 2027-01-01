@@ -30,10 +30,10 @@ if [ ! -x "$work/scootread-0.3.2" ]; then
     git -C "$root" worktree add --detach "$work/v032" v0.3.2 >/dev/null
     mkdir -p "$work/v032/_readers"
     cp -r "$here/scootread" "$work/v032/_readers/"
-    (cd "$work/v032" && go build -trimpath -buildvcs=false -o "$work/scootread-0.3.2" ./_readers/scootread)
+    (cd "$work/v032" && go build -trimpath -buildvcs=false -ldflags="-X main.commit=$(git -C "$root" rev-parse 'v0.3.2^{commit}')" -o "$work/scootread-0.3.2" ./_readers/scootread)
     git -C "$root" worktree remove --force "$work/v032"
 fi
-(cd "$root" && go build -tags decode -trimpath -buildvcs=false -o "$work/scootread-decode" ./_readers/scootread)
+(cd "$root" && go build -tags decode -trimpath -buildvcs=false -ldflags="-X main.commit=$(git rev-parse HEAD)" -o "$work/scootread-decode" ./_readers/scootread)
 
 arms=(0.3.2 decode xpress xpress-copies)
 n=0

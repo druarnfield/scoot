@@ -33,6 +33,7 @@ type read struct {
 	ServerVersion              string `json:"server_version"`
 	DuckDB                     string
 	OS                         string
+	Commit, Build              string
 	Procs                      int `json:"gomaxprocs"`
 }
 
@@ -144,6 +145,14 @@ func main() {
 	p("%s, %d cores, %d GB; %s. Database `%s`; the fact table has %d rows. SSAS %s; MSOLAP %s; DuckDB %s; scoot's GOMAXPROCS %d. Adapters: %s; idle, they received %d bytes in a minute.\n\n",
 		machine.Processor, machine.Cores, machine.Memory, where, machine.Database, machine.Rows, versions.ServerVersion, versions.Provider, versions.DuckDB, versions.Procs,
 		strings.Join(machine.Adapters, "; "), machine.IdleReceived)
+
+	builds := map[string]string{}
+	for _, r := range reads {
+		if r.Build != "" {
+			builds[r.Build] = r.Commit
+		}
+	}
+	p("Built from: the 0.3.2 arm %s; the other arms %s.\n\n", builds["0.3.2"], builds["decode"])
 
 	p("### The values\n\n| statement | rows | scoot's four arms give the same text | the reference against scoot's 0.3.2 |\n|---|---|---|---|\n")
 	for _, v := range lines[struct {

@@ -48,9 +48,9 @@ jobs:
           git worktree add --detach "$RUNNER_TEMP/v032" v0.3.2
           mkdir -p "$RUNNER_TEMP/v032/_readers"
           cp -r _readers/scootread "$RUNNER_TEMP/v032/_readers/"
-          (cd "$RUNNER_TEMP/v032" && CGO_ENABLED=1 go build -trimpath -buildvcs=false -ldflags="-s -w" -o "$out/scootread-0.3.2.exe" ./_readers/scootread)
+          (cd "$RUNNER_TEMP/v032" && CGO_ENABLED=1 go build -trimpath -buildvcs=false -ldflags="-s -w -X main.commit=$(git rev-parse v0.3.2^{commit})" -o "$out/scootread-0.3.2.exe" ./_readers/scootread)
           git diff --stat v0.3.2 HEAD -- internal cmd go.mod go.sum
-          CGO_ENABLED=1 go build -tags decode -trimpath -buildvcs=false -ldflags="-s -w" -o "$out/scootread-decode.exe" ./_readers/scootread
+          CGO_ENABLED=1 go build -tags decode -trimpath -buildvcs=false -ldflags="-s -w -X main.commit=$(git rev-parse HEAD)" -o "$out/scootread-decode.exe" ./_readers/scootread
           CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "$out/compare.exe" ./_readers/compare
           (cd _readers/reference && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -gcflags="-l=4 -B" -o "$out/reference.exe" .)
           ls -l "$out"
