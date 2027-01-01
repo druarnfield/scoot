@@ -23,6 +23,10 @@ param(
     [string]$Server = '',
     [int]$Port = 0,
     [string]$Database = '',
+    # The directory of statements under statements\, when it is not the mode's.
+    [string]$Statements = '',
+    # Only the statements whose file names are like this.
+    [string]$Only = '*',
     # Rates in Mbit/s that scoot's sockets are held to, after the unshaped reads.
     [double[]]$Rates = @(),
     [string]$Work = 'C:\scoot-ssas\bench',
@@ -173,7 +177,8 @@ $memory = [int]((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB
 } | ConvertTo-Json -Compress > "$Work\machine.json"
 
 $armNames = @($arms.Keys)
-foreach ($statement in Get-ChildItem "$PSScriptRoot\statements\$Mode" | Sort-Object Name) {
+if (-not $Statements) { $Statements = $Mode }
+foreach ($statement in Get-ChildItem "$PSScriptRoot\statements\$Statements" | Where-Object Name -like $Only | Sort-Object Name) {
     $file = "$Work\$($statement.Name)"
     Copy-Item $statement.FullName $file
     $short = $statement.Name

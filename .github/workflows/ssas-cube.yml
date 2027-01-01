@@ -1,0 +1,64 @@
+name: SSAS cube
+
+# Builds the larger Multidimensional cube of #550 on a runner, from a fact
+# table made in a SQL Server there, reads its two statements once, and keeps
+# its backup as an artifact. A throwaway: never merged.
+on:
+  push:
+    branches: ["ssas-readers/**"]
+    paths: ["_readers/cube/**", "_readers/statements/benchmd/**", ".github/workflows/ssas-cube.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  cube:
+    name: Cube
+    runs-on: windows-2022
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      ROWS: "2000000"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Install SSAS, its databases and its accounts
+        run: ./scripts/ssas-runner/setup.ps1 -Mode multidimensional
+      - name: Install a SQL Server for the cube's source
+        run: |
+          choco install sql-server-express -y --no-progress
+          if ($LASTEXITCODE -notin 0, 3010) { throw 'SQL Server Express setup failed' }
+          Get-Service | Where-Object Name -like 'MSSQL*' | Format-Table Name, Status
+      - name: The fact table
+        run: |
+          $readers = 'NT Service\MSOLAP$SCOOTMD,' + $env:SCOOT_TEST_SSAS_ADMIN_USER
+          sqlcmd -S 'localhost\SQLEXPRESS' -E -b -i _readers/cube/source.sql -v Rows=$env:ROWS Readers="$readers"
+          if ($LASTEXITCODE -ne 0) { throw 'the fact table was not made' }
+      - name: The cube
+        run: |
+          $work = 'C:\scoot-ssas'
+          Copy-Item _readers/cube/cube.ps1 $work
+          $admin = [pscredential]::new($env:SCOOT_TEST_SSAS_ADMIN_USER, (ConvertTo-SecureString $env:SCOOT_TEST_SSAS_ADMIN_PASSWORD -AsPlainText -Force))
+          $process = Start-Process powershell.exe -Credential $admin -WorkingDirectory $work -Wait -PassThru `
+            -RedirectStandardOutput "$work\cube.out" -RedirectStandardError "$work\cube.err" `
+            -ArgumentList '-NoProfile', '-NonInteractive', '-File', "$work\cube.ps1", '-Reader', $env:SCOOT_TEST_SSAS_USER, '-Backup', "$work\benchmd.abf"
+          Get-Content "$work\cube.out", "$work\cube.err"
+          if ($process.ExitCode -ne 0) { throw "cube.ps1 failed with exit code $($process.ExitCode)" }
+      - name: Read its two statements
+        run: |
+          go build -tags decode -o "$env:RUNNER_TEMP\scootread.exe" ./_readers/scootread
+          foreach ($statement in Get-ChildItem _readers/statements/benchmd) {
+            foreach ($compress in '', 'xpress') {
+              $more = if ($compress) { @('-compress', $compress) } else { @() }
+              & "$env:RUNNER_TEMP\scootread.exe" -instance SCOOTMD -database benchmd -language mdx -statement $statement.FullName -tmp "$env:RUNNER_TEMP\duck" -variant "$($statement.Name) $compress" @more
+            }
+          }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: benchmd
+          path: C:\scoot-ssas\benchmd.abf
+          compression-level: 0

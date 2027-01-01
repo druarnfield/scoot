@@ -8,6 +8,7 @@ name: SSAS readers
 on:
   push:
     branches: ["ssas-readers/**"]
+    paths-ignore: ["_readers/cube/**", "_readers/statements/benchmd/**", ".github/workflows/ssas-cube.yml"]
 
 permissions:
   contents: read
@@ -21,6 +22,14 @@ jobs:
       fail-fast: false
       matrix:
         mode: [tabular, multidimensional]
+        include:
+          # The MDX statements alone, for the floor: the Tabular grid at the
+          # full size and the sample cube's two. The run before this one
+          # (53098266083) reads every statement.
+          - mode: tabular
+            only: "1-grid.mdx"
+          - mode: multidimensional
+            only: "*.mdx"
     defaults:
       run:
         shell: pwsh
@@ -58,7 +67,7 @@ jobs:
       - name: Install SSAS, its databases and its accounts
         run: ./scripts/ssas-runner/setup.ps1 -Mode ${{ matrix.mode }}
       - name: Read each statement with both
-        run: ./_readers/measure.ps1 -Mode ${{ matrix.mode }} -Rows $env:ROWS -Rounds $env:ROUNDS -BesideRounds 3 -ReferenceRounds 3 -Programs "$env:RUNNER_TEMP\readers"
+        run: ./_readers/measure.ps1 -Mode ${{ matrix.mode }} -Rows $env:ROWS -Rounds $env:ROUNDS -BesideRounds 3 -ReferenceRounds 3 -Only "${{ matrix.only }}" -Programs "$env:RUNNER_TEMP\readers"
       - name: Summary
         if: always()
         run: |

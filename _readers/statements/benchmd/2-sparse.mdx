@@ -1,0 +1,3 @@
+SELECT {[Measures].[Amount], [Measures].[Quantity], [Measures].[Orders]} ON COLUMNS,
+  [Product].[Product].[Product].MEMBERS * [Day].[Day].[Day].MEMBERS ON ROWS
+FROM [Bench]
