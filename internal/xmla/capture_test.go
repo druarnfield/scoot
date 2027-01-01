@@ -357,16 +357,20 @@ func (c *capture) run() {
 	statements = usable
 
 	for _, arm := range []struct {
-		bits       byte
-		afterLogin bool
-	}{{xmla.RespXpress, false}, {xmla.RespSX | xmla.RespXpress, false}, {xmla.RespSX, false}, {xmla.RespXpress, true}, {xmla.RespSX | xmla.RespXpress, true}} {
-		name := optionBits(arm.bits)
-		if arm.afterLogin {
-			name += " after the login only"
-		}
+		bits byte
+		from int
+	}{
+		{xmla.RespXpress, xmla.FromTheFirstRecord}, {xmla.RespSX | xmla.RespXpress, xmla.FromTheFirstRecord}, {xmla.RespSX, xmla.FromTheFirstRecord},
+		{xmla.RespXpress, xmla.AfterTheLogin}, {xmla.RespSX | xmla.RespXpress, xmla.AfterTheLogin},
+		{xmla.RespSX | xmla.RespXpress, xmla.AfterTheSession}, {xmla.RespSX, xmla.AfterTheSession},
+	} {
+		name := optionBits(arm.bits) + []string{"", " after the login only", " once the session has begun"}[arm.from]
+		// Binary XML is not read here, so its rowsets are reached only by the
+		// arm that begins the session in text.
+		brief := arm.from == xmla.AfterTheLogin
 		c.say("")
 		c.say("### Asking for %s", name)
-		xmla.SetCaptureOptions(t, arm.bits, arm.afterLogin)
+		xmla.SetCaptureOptions(t, arm.bits, arm.from)
 		conn, err := c.open()
 		loginsSeen(name)
 		if err != nil {
@@ -374,10 +378,10 @@ func (c *capture) run() {
 			continue
 		}
 		for _, st := range statements {
-			if arm.afterLogin && st.name != "wide" && st.name != "one-row" {
+			if brief && st.name != "wide" && st.name != "one-row" {
 				continue
 			}
-			if _, _, err := c.raw(conn, st, name, !arm.afterLogin); err != nil {
+			if _, _, err := c.raw(conn, st, name, !brief); err != nil {
 				_ = conn.Close()
 				if conn, err = c.open(); err != nil {
 					c.say("- Open FAILED: %v", err)
@@ -394,14 +398,14 @@ func (c *capture) run() {
 	c.say("")
 	c.say("### One connection asking 0x10, then 0x00, then 0x10")
 	bits := xmla.RespXpress
-	xmla.SetCaptureOptions(t, 0, false)
+	xmla.SetCaptureOptions(t, 0, xmla.FromTheFirstRecord)
 	if conn, err := c.open(); err != nil {
 		c.say("- Open FAILED: %v", err)
 	} else {
 		logins = nil
 		for _, b := range []byte{xmla.RespXpress, 0, xmla.RespXpress} {
 			bits = b
-			xmla.SetCaptureOptions(t, bits, false)
+			xmla.SetCaptureOptions(t, bits, xmla.FromTheFirstRecord)
 			if _, _, err := c.raw(conn, statements[0], "this request "+optionBits(bits), false); err != nil {
 				break
 			}
@@ -413,7 +417,7 @@ func (c *capture) run() {
 	// so the last flag word stops at each bit in turn.
 	c.say("")
 	c.say("### A sweep of 70 one-row replies under 0x10, each one character longer")
-	xmla.SetCaptureOptions(t, xmla.RespXpress, false)
+	xmla.SetCaptureOptions(t, xmla.RespXpress, xmla.FromTheFirstRecord)
 	if conn, err := c.open(); err != nil {
 		c.say("- Open FAILED: %v", err)
 	} else {
@@ -456,7 +460,7 @@ func (c *capture) run() {
 			continue
 		}
 		read := func(bits byte) ([]xmla.Column, [][]xmla.Value, error) {
-			xmla.SetCaptureOptions(t, bits, false)
+			xmla.SetCaptureOptions(t, bits, xmla.FromTheFirstRecord)
 			conn, err := c.open()
 			if err != nil {
 				return nil, nil, err
