@@ -37,6 +37,7 @@ import (
 
 	"github.com/druarnfield/scoot/internal/definition"
 	"github.com/druarnfield/scoot/internal/source"
+	"github.com/druarnfield/scoot/internal/ssas"
 )
 
 // Query is a source query: a source object as written, a statement as
@@ -156,6 +157,29 @@ type failure struct{ name, err error }
 
 func (f *failure) Error() string   { return f.err.Error() }
 func (f *failure) Unwrap() []error { return []error{f.name, f.err} }
+
+// LoginRefusal is what the source said that refused the login an error is of,
+// for the pipelines after the one that asked: they do not connect, so it holds
+// nothing of the attempts made, nor of the chunk they were made at. It is false
+// for an error that is no refused login.
+func LoginRefusal(err error) (said string, refused bool) {
+	if !errors.Is(err, ErrLoginRefused) {
+		return "", false
+	}
+	var named *failure
+	if errors.As(err, &named) && named.name == ErrLoginRefused {
+		err = named.err
+	}
+	var chunk *ssas.ChunkError
+	if errors.As(err, &chunk) {
+		err = chunk.Err
+	}
+	var tried *ssas.AttemptsError
+	if errors.As(err, &tried) {
+		err = tried.Err
+	}
+	return err.Error(), true
+}
 
 // InvalidChunkValuesError is why what a values statement returned cannot be
 // the chunk values. The source did not fail: the pipeline is at fault.

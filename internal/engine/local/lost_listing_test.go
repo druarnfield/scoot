@@ -76,10 +76,21 @@ func TestAPlanConnectsAgainWhenItsConnectionToAFileSourceDiedBetweenTwoPipelines
 }
 
 // The new login may be the one that is refused: its answer is the source's,
-// and the pipelines after it do not ask for another.
+// and the pipelines after it do not ask for another. They give the answer and
+// not the attempts, of which they made none.
 func TestALoginRefusedForAListingIsNotAskedAgain(t *testing.T) {
 	t.Parallel()
 	const refused = "530 Login incorrect."
+	// saysAttempts holds that only the pipeline that made attempts says so.
+	saysAttempts := func(t *testing.T, name, message string) {
+		t.Helper()
+		if made := name == "b_returns"; strings.Contains(message, "after 2 attempts: ") != made || strings.Contains(message, "attempt") != made {
+			t.Errorf("%s says %q; it made attempts: %t", name, message, made)
+		}
+		if start := "the source drop could not be connected to: could not log in: "; name == "c_returns" && !strings.HasPrefix(message, start) {
+			t.Errorf("%s says %q, want it to start %q", name, message, start)
+		}
+	}
 	t.Run("in a plan", func(t *testing.T) {
 		t.Parallel()
 		r, fake := twoFeeds(t, true)
@@ -90,6 +101,8 @@ func TestALoginRefusedForAListingIsNotAskedAgain(t *testing.T) {
 		for name, code := range map[string]engine.PipelineErrorCode{"b_returns": engine.BlockSourceMetadataFailed, "c_returns": engine.BlockSourceUnreachable} {
 			if p := blockedBy(t, result, name, code); !strings.Contains(p.Block.Message, refused) {
 				t.Errorf("%s is blocked with %q, want what the server said", name, p.Block.Message)
+			} else {
+				saysAttempts(t, name, p.Block.Message)
 			}
 		}
 		if got := logins(fake); got != 2 {
@@ -110,6 +123,7 @@ func TestALoginRefusedForAListingIsNotAskedAgain(t *testing.T) {
 				if !strings.Contains(p.Error.Message, refused) {
 					t.Errorf("%s failed with %q, want what the server said", p.Pipeline, p.Error.Message)
 				}
+				saysAttempts(t, p.Pipeline, p.Error.Message)
 			}
 		}
 		if want := []engine.PipelineErrorCode{engine.BlockSourceMetadataFailed, engine.BlockSourceUnreachable}; !slices.Equal(codes, want) {
