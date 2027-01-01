@@ -13,7 +13,9 @@ Three Linux VMs on Azure for measuring scoot with its source on another server t
 - **Scoot runs on the dev machine**, about 15 ms from the servers. A VM `scoot-dev-runner` exists only if the owner asked for it.
 - **Oracle Free's limits**: 2 CPU threads, 2 GB of memory and 12 GB of user data, whatever the VM has.
 
-The firewall admits the dev machine's IP only. Nothing else can connect, and a run from anywhere else will time out.
+The firewall admits the dev machine's IP only. Nothing else outside Azure can connect, and a run from anywhere else will time out.
+
+**The test domain may be joined to this network.** The owner can join the network of the SSAS test VM and its domain (`infra/ssas-domain/`, `docs/agents/ssas-vm.md`) to this one, so that a Windows client there loads `target`. While it is joined, every machine on each side reaches every port on the other, both ways. Joining and parting are the owner's, and the networks are parted before these servers are destroyed.
 
 ## Credentials
 

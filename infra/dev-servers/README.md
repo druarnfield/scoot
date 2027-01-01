@@ -68,6 +68,9 @@ be destroyed when a round of measuring ends and built again for the next.
 Deallocated they still cost about 86 USD a month, for disks and addresses;
 destroyed they cost nothing.
 
+If the test domain's network is joined to this one (`infra/ssas-domain`,
+"Reaching the dev servers"), part them there before a destroy here.
+
 A change to a script in `cloud-init/` replaces that server at the next apply,
 data and all.
 

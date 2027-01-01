@@ -22,7 +22,7 @@ To break a spec into tickets use the `spec-tickets` skill, and to build a spec's
 
 ### SSAS test VM
 
-A Windows VM on Azure that bills by the hour. Read `docs/agents/ssas-vm.md` before connecting to it, starting it or touching `infra/ssas-vm/`: it says where the credentials are, what an agent may never do, and that starting or deallocating it needs the owner's yes first.
+A Windows VM on Azure that bills by the hour. Read `docs/agents/ssas-vm.md` before connecting to it, starting it or touching `infra/ssas-vm/`: it says where the credentials are, what an agent may never do, and that starting or deallocating it needs the owner's yes first. The same page covers the test domain beside it, `infra/ssas-domain/`: a domain controller and a client, for logins with Windows authentication.
 
 ### Dev servers on Azure
 
