@@ -352,7 +352,7 @@ func (s *sspiSealer) Seal(plain []byte) (data, token []byte, err error) {
 	if status(r) != secEOK {
 		return nil, nil, fmt.Errorf("EncryptMessage: 0x%08x", status(r))
 	}
-	if bufs[2].cb != uint32(offer) || !untouched || (offer == int(s.sizes.blockSize) && bufs[2].cb != 0) {
+	if bufs[2].cb != 0 || !untouched {
 		s.padded++
 	}
 	s.shape("sent", int(bufs[1].cb), int(bufs[0].cb))

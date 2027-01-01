@@ -56,12 +56,16 @@ func TestSSPITrace(t *testing.T) {
 	if *traceInstance != "" {
 		spn += ":" + *traceInstance
 	}
+	machine, _ := os.Hostname()
 	variants := []traceVariant{
 		{name: "negotiate, no target, Conn.login unchanged", pkg: "Negotiate", req: fullReq, strict: true, padOffer: -1},
 		{name: "negotiate, no target, loose loop", pkg: "Negotiate", req: fullReq, padOffer: -1},
 		{name: "negotiate, target " + spn + ", Conn.login unchanged", pkg: "Negotiate", target: spn, req: fullReq, strict: true, padOffer: -1},
 		{name: "negotiate, target " + spn + ", loose loop", pkg: "Negotiate", target: spn, req: fullReq, padOffer: -1},
 		{name: "negotiate, a target no server has, loose loop", pkg: "Negotiate", target: "MSOLAPSvc.3/nosuchhost", req: fullReq, padOffer: -1},
+		{name: "negotiate, target MSOLAPSvc.3/" + machine + " (the machine's own name), loose loop", pkg: "Negotiate", target: "MSOLAPSvc.3/" + machine, req: fullReq, padOffer: -1},
+		{name: "negotiate, target MSOLAPSvc.3/127.0.0.1, loose loop", pkg: "Negotiate", target: "MSOLAPSvc.3/127.0.0.1", req: fullReq, padOffer: -1},
+		{name: "control: package NTLM through SSPI, a target no server has, loose loop", pkg: "NTLM", target: "MSOLAPSvc.3/nosuchhost", req: fullReq, padOffer: -1},
 		{name: "negotiate, no target, mutual authentication asked, loose loop", pkg: "Negotiate", req: fullReq | iscReqMutualAuth, padOffer: -1},
 		{name: "negotiate, target, mutual authentication asked, loose loop", pkg: "Negotiate", target: spn, req: fullReq | iscReqMutualAuth, padOffer: -1},
 		{name: "negotiate, no target, confidentiality and connection only, loose loop", pkg: "Negotiate", req: minimalReq, padOffer: -1},
