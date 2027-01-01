@@ -8,7 +8,8 @@ name: SSAS readers
 on:
   push:
     branches: ["ssas-readers/**"]
-    paths-ignore: ["_readers/cube/**", "_readers/statements/benchmd/**", ".github/workflows/ssas-cube.yml"]
+    # Only a change to this file starts it: the Azure scripts beside it do not.
+    paths: [".github/workflows/ssas-readers.yml"]
 
 permissions:
   contents: read

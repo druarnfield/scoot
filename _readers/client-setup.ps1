@@ -20,7 +20,10 @@ New-Item -ItemType Directory -Force $tools, $out | Out-Null
 function Get-Archive([string]$Url, [string]$Into) {
     $zip = "$tools\download.zip"
     Invoke-WebRequest -Uri $Url -OutFile $zip -UseBasicParsing
-    Expand-Archive $zip $Into -Force
+    New-Item -ItemType Directory -Force $Into | Out-Null
+    # Windows' own tar reads a zip, far faster than Expand-Archive.
+    tar.exe -xf $zip -C $Into
+    if ($LASTEXITCODE -ne 0) { throw "could not unpack $Url" }
     Remove-Item $zip
 }
 

@@ -134,14 +134,18 @@ function Invoke-Read([string]$Arm, [string]$Statement, [string]$Kind, [int]$Roun
         $language = if ($Statement -like '*.mdx') { 'mdx' } else { 'dax' }
         $arguments = @('-database', $Database, '-statement', $Statement, '-language', $language, '-json', $json, '-variant', $Kind, '-tmp', "$Work\duck") + $where + $arms[$Arm].more + $More
         if ($Out) { $arguments += @('-out', $Out) }
+        # Windows PowerShell stops at a program's first line of error output
+        # when told to stop at errors.
+        $ErrorActionPreference = 'Continue'
         & "$Work\$($arms[$Arm].program)" @arguments 2>&1 | Where-Object { $_ -is [Management.Automation.ErrorRecord] } | Select-Object -First 5 | ForEach-Object { Write-Host $_ }
         $code = $LASTEXITCODE
+        $ErrorActionPreference = 'Stop'
     }
     $watch.Stop()
     $after, $netAfter = (Get-ServerCounters), (Get-Adapters)
     if ($code -ne 0 -or -not (Test-Path $json)) {
         Write-Host "FAILED: $Arm ($Kind) of $name, exit code $code"
-        "$name $Arm $Kind" >> "$Work\failed.txt"
+        "$name $Arm $Kind" | Add-Content -Encoding utf8 "$Work\failed.txt"
         return
     }
     $read = Get-Content $json -Raw | ConvertFrom-Json
@@ -151,7 +155,7 @@ function Invoke-Read([string]$Arm, [string]$Statement, [string]$Kind, [int]$Roun
         server_cpu_s = $after.cpu - $before.cpu; server_ws_before = $before.ws; server_ws_after = $after.ws
         adapter_received = $netAfter.received - $net.received; adapter_sent = $netAfter.sent - $net.sent
     }
-    ($read | ConvertTo-Json -Compress) >> $results
+    ($read | ConvertTo-Json -Compress) | Add-Content -Encoding utf8 $results
     Write-Host ("{0,-14} {1,-22} {2,-16} round {3,2}: {4,9:n0} rows in {5,7:n2}s" -f $Arm, $Kind, $name, $Round, $read.rows, $read.total_s)
     $read
 }
@@ -163,6 +167,7 @@ $idleAfter = Get-Adapters
 $link = $null
 if ($remote) {
     & "$Work\scootread-decode.exe" -mode link -host $Server -port $Port -json "$Work\link.json" | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "the server does not answer on port $Port" }
     $link = Get-Content "$Work\link.json" -Raw | ConvertFrom-Json
 }
 $adapters = @(Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object Status -eq 'Up' | ForEach-Object { "$($_.InterfaceDescription), $($_.LinkSpeed)" })
@@ -174,7 +179,7 @@ $memory = [int]((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB
     remote = $remote; database = $Database; adapters = $adapters
     idle_received_a_minute = $idleAfter.received - $idle.received; idle_sent_a_minute = $idleAfter.sent - $idle.sent
     connect_rtt_ms = $link.connect_rtt_ms; connect_rtt_min_ms = $link.connect_rtt_min_ms
-} | ConvertTo-Json -Compress > "$Work\machine.json"
+} | ConvertTo-Json -Compress | Set-Content -Encoding utf8 "$Work\machine.json"
 
 $armNames = @($arms.Keys)
 if (-not $Statements) { $Statements = $Mode }
@@ -192,7 +197,7 @@ foreach ($statement in Get-ChildItem "$PSScriptRoot\statements\$Statements" | Wh
         $r = Invoke-Read $arm $file 'values, as text' 0 0 @('-mode', 'client', '-digest') "$Work\$arm.tsv"
         if ($r) { $texts[$arm] = $r }
     }
-    if ($texts.Count -ne $armNames.Count) { Write-Host "SKIPPED: $short was not read by every arm"; "$short" >> "$Work\skipped.txt"; continue }
+    if ($texts.Count -ne $armNames.Count) { Write-Host "SKIPPED: $short was not read by every arm"; "$short" | Add-Content -Encoding utf8 "$Work\skipped.txt"; continue }
     $digests = @($texts.Values | ForEach-Object { $_.digest } | Sort-Object -Unique)
     $verdict = @{ statement = $short; mode = $Mode; rows = $texts['0.3.2'].rows; arms_agree = ($digests.Count -eq 1) }
     if ($digests.Count -ne 1) { Write-Host "VALUES DIFFER between scoot's arms on $short" }
@@ -201,7 +206,7 @@ foreach ($statement in Get-ChildItem "$PSScriptRoot\statements\$Statements" | Wh
         & "$Work\compare.exe" -reference "$Work\reference.tsv" -scoot "$Work\0.3.2.tsv" -json "$Work\compare.json" | Write-Host
         $verdict.reference = Get-Content "$Work\compare.json" -Raw | ConvertFrom-Json
     }
-    ($verdict | ConvertTo-Json -Compress -Depth 5) >> "$Work\values.jsonl"
+    ($verdict | ConvertTo-Json -Compress -Depth 5) | Add-Content -Encoding utf8 "$Work\values.jsonl"
     Remove-Item "$Work\*.tsv" -ErrorAction SilentlyContinue
 
     # The extract stage, not counted: its rows by DuckDB's own digest.

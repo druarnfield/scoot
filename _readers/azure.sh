@@ -7,6 +7,7 @@
 # passes through here.
 #
 #   bench ROWS DATABASE READERS   the SSAS VM: make a Tabular bench database
+#   client-provider               the client: install MSOLAP and make C:\scoot-ssas writable
 #   sampler-start [HOURS]         the SSAS VM: start the sampler of the server's CPU
 #   sampler-stop                  the SSAS VM: stop it and remove its files
 #   server-cpu WINDOWS            the SSAS VM: the CPU used in each stretch (looks only)
@@ -29,6 +30,7 @@ step=${1:-}
 shift || true
 case "$step" in
     bench) run ssas bench-databases.ps1 "Rows=$1" "Database=$2" "Readers=$3" ;;
+    client-provider) run client azure/client-provider.ps1 ;;
     sampler-start) run ssas azure/sampler-start.ps1 "Hours=${1:-8}" ;;
     sampler-stop) run ssas azure/sampler-stop.ps1 ;;
     server-cpu) run ssas azure/server-cpu.ps1 "Windows=$1" ;;
@@ -44,5 +46,5 @@ case "$step" in
         printf '%s' "$text" | base64 -d | gunzip >"$out"
         echo "read $(wc -c <"$out") bytes in $pieces pieces"
         ;;
-    *) sed -n '2,14p' "$0" >&2; exit 2 ;;
+    *) sed -n '2,15p' "$0" >&2; exit 2 ;;
 esac
