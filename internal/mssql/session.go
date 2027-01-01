@@ -398,9 +398,15 @@ func (r *reader) run() error {
 	}
 }
 
+// hostName is the name of the machine scoot runs on. A test stands in for it.
+var hostName = os.Hostname
+
 // workstation is the name of the machine scoot runs on, as a connection
-// string would have given it to the driver.
+// string would have given it to the driver, and never empty: Windows refuses
+// the driver's NTLM login without one (issue #519).
 func workstation() string {
-	name, _ := os.Hostname()
-	return name
+	if name, _ := hostName(); name != "" {
+		return name
+	}
+	return "localhost"
 }

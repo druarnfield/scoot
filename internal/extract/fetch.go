@@ -237,8 +237,8 @@ func (l *listedFiles) fetchOne(ctx context.Context, dir string, f ListedFile) (f
 		case err != nil:
 			err = fmt.Errorf("the data file %w", err)
 		case arrived < f.Size:
-			// Not every server says that a transfer was cut (#456), and the
-			// count cannot tell that from a file that shrank.
+			// An FTP server without SIZE may call a cut transfer whole
+			// (#456), and the count cannot tell that from a file that shrank.
 			err = fmt.Errorf("the data file %s changed while it was fetched or its transfer was cut short: its listing gave it %s and %s arrived; nothing of it is loaded: run again, which cures both",
 				f.Name, numtext.Count(f.Size, "byte"), numtext.Count(arrived, "byte"))
 		case arrived > f.Size:
@@ -264,13 +264,16 @@ func (l *listedFiles) fetchOne(ctx context.Context, dir string, f ListedFile) (f
 // new connection when the one it was made on was lost: fetchAttempts times
 // at most. file is the data file the call fetches, or empty. A failure of
 // any other sort, a cancel and a login the source refuses end it at once: a
-// refused login is asked once (ADR 0020).
+// refused login is asked once (ADR 0020). It leaves the source dead when the
+// last attempt left it no connection that answers.
 func (s *fileSource) attempts(ctx context.Context, file string, retried func(Retry), do func(filesource.Driver) error) error {
 	for attempt := 1; ; attempt++ {
 		err := s.reconnected(ctx, attempt > 1)
 		if err == nil {
 			err = do(s.driver)
 		}
+		// A cancel closes the connection under the call.
+		s.dead = err != nil && (ctx.Err() != nil || errors.Is(err, filesource.ErrLost) || errors.Is(err, ErrLoginRefused))
 		switch {
 		case err == nil:
 			return nil

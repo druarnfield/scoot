@@ -8,6 +8,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -208,8 +209,7 @@ func (c *connection) get() (*sql.DB, error) {
 		c.made = true
 		c.mu.Unlock()
 		c.err = c.onMaster(func(master *sql.DB) error {
-			_, err := master.Exec("CREATE DATABASE " + sqltext.Bracket(Database()))
-			return err
+			return createDatabase(context.Background(), master, Database(), "")
 		})
 		if c.err != nil {
 			return
@@ -218,6 +218,43 @@ func (c *connection) get() (*sql.DB, error) {
 		c.db, c.err = openSQLServer(cfg)
 	})
 	return c.db, c.err
+}
+
+// createTries is how often a database is asked for in all while SQL Server
+// answers that it could not lock model.
+const createTries = 5
+
+// createDatabase makes a database on the server, of the collation given, or of
+// the server's own when that is empty. CREATE DATABASE holds the
+// database model to itself, so of several test binaries that make databases
+// at once each waits for those before it, and SQL Server refuses the one that
+// has waited about 20 seconds: error 1807, "Retry the operation later" (#512).
+// That refusal alone is tried again, and at once: the wait has been the
+// server's. Any other is returned as it came.
+func createDatabase(ctx context.Context, on statements, name, collation string) error {
+	tsql := "CREATE DATABASE " + sqltext.Bracket(name)
+	if collation != "" {
+		tsql += " COLLATE " + collation
+	}
+	for try := 1; ; try++ {
+		_, err := on.ExecContext(ctx, tsql)
+		if err == nil || try == createTries || !toldToRetry(err) {
+			return err
+		}
+	}
+}
+
+// toldToRetry says whether the server's reply holds error 1807. The error the
+// driver names is the reply's last, 1802, which says only that the database
+// was not made.
+func toldToRetry(err error) bool {
+	const number = 1807
+	var server mssqldb.Error
+	if !errors.As(err, &server) {
+		return false
+	}
+	return server.Number == number ||
+		slices.ContainsFunc(server.All, func(one mssqldb.Error) bool { return one.Number == number })
 }
 
 func (c *connection) close() {
@@ -408,7 +445,7 @@ type OwnDatabase struct {
 func NewDatabase(t *testing.T) *OwnDatabase {
 	t.Helper()
 	f := New(t)
-	return newDatabase(t, f.Schema, MSSQL, f.Exec, f.SourceFile())
+	return newDatabase(t, f.Schema, MSSQL, f.db, f.SourceFile())
 }
 
 // NewDatabase2017 is the same on SQL Server 2017: a source on another server
@@ -417,13 +454,15 @@ func NewDatabase2017(t *testing.T) *OwnDatabase {
 	t.Helper()
 	f := New(t)
 	old := f.SQLServer2017()
-	return newDatabase(t, f.Schema, MSSQL2017, old.Exec, old.SourceFile())
+	return newDatabase(t, f.Schema, MSSQL2017, old.db, old.SourceFile())
 }
 
-func newDatabase(t *testing.T, id string, server func(database string) (mssql.Config, bool), exec func(tsql string), file string) *OwnDatabase {
+func newDatabase(t *testing.T, id string, server func(database string) (mssql.Config, bool), on *sql.DB, file string) *OwnDatabase {
 	t.Helper()
 	d := &OwnDatabase{t: t, name: Database() + "_" + id, file: file}
-	exec("CREATE DATABASE " + sqltext.Bracket(d.name))
+	if err := createDatabase(context.Background(), on, d.name, ""); err != nil {
+		t.Fatalf("create %s: %v", d.name, err)
+	}
 	d.cfg, _ = server(d.name)
 	t.Cleanup(func() {
 		if d.srv != nil {
@@ -432,7 +471,7 @@ func newDatabase(t *testing.T, id string, server func(database string) (mssql.Co
 		if d.db != nil {
 			d.db.Close()
 		}
-		exec(fmt.Sprintf("ALTER DATABASE %[1]s SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE %[1]s", sqltext.Bracket(d.name)))
+		dropDatabase(t, on, d.name)
 	})
 	var err error
 	if d.db, err = openSQLServer(d.cfg); err == nil {
@@ -444,6 +483,29 @@ func newDatabase(t *testing.T, id string, server func(database string) (mssql.Co
 		t.Fatalf("connect to %s: %v", d.name, err)
 	}
 	return d
+}
+
+// dropDatabase drops a database a test made, whoever is still connected to it.
+func dropDatabase(t testing.TB, on *sql.DB, name string) {
+	t.Helper()
+	drop := fmt.Sprintf("ALTER DATABASE %[1]s SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE %[1]s", sqltext.Bracket(name))
+	if _, err := execOn(context.Background(), on, drop); err != nil {
+		t.Fatalf("%s\n%v", drop, err)
+	}
+}
+
+// CollatedDatabase makes a database on SQL Server 2019 whose default collation
+// is the one given, and gives its name. A test has one: it is reached through
+// the fixture's own connections, by its name, and is dropped when the test
+// ends.
+func (f *Fixture) CollatedDatabase(collation string) string {
+	f.t.Helper()
+	name := Database() + "_" + f.Schema + "_c"
+	if err := createDatabase(context.Background(), f.db, name, collation); err != nil {
+		f.t.Fatalf("create %s with the collation %s: %v", name, collation, err)
+	}
+	f.t.Cleanup(func() { dropDatabase(f.t, f.db, name) })
+	return name
 }
 
 // SourceFile is a source file for the database, every connection value a

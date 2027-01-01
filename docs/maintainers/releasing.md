@@ -44,7 +44,13 @@ It is semver, and the git tag is it with a `v` in front.
 
 The number does not choose the procedure: [a patch release](#a-patch-release) is cut by a shorter one only when it meets the conditions there. A new builder base or a Go patch changes the build, and so takes the full one.
 
-A release sets the version in the tutorial too, in the commit that is tagged. [The tutorial](../tutorials/load-your-first-csv-file.md) runs scoot from the image of one version, and it has that version in three places:
+A release sets the version in the pages that hold it, in the commit that is tagged, and `make set-version TO=X.Y.Z` makes the edit. It runs `scripts/set-version.sh`, which moves every place listed below from the version the tutorial's project file has to the one you give, and prints the files it changed. It also sets the version in the one line of `internal/user_docs_install_upgrade_airflow_test.go` that names the image of the Airflow page. It leaves history as it is: this page, [what is tested](../reference/what-is-tested.md), the specs and the saved records.
+
+**When a page holds the old version in a form the script does not know,** it names the file and the line and writes nothing. Add the form to the script, with a case in `scripts/set-version_test.sh`, or reword the page. It reads `README.md`, `docs/README.md`, the four folders of user pages and `infra/airflow/`, so it reads a new page that no list here names yet.
+
+It does not take out the lines that say a version isn't released yet, which is done by hand. One that names the version being moved from is a form the script does not know: take it out first.
+
+[The tutorial](../tutorials/load-your-first-csv-file.md) runs scoot from the image of one version, and it has that version in three places:
 
 - the image tag in step 4 of the page, `ghcr.io/druarnfield/scoot:X.Y.Z`;
 - the line `scoot X.Y.Z` that the page shows `scoot --version` printing;
@@ -62,7 +68,7 @@ The how-to pages hold the version too, and the same commit sets it there:
 
 **Install scoot runs `init` through the image, and the tag there must be of the first release that has `init`, or of a later one.** Release 0.3.0 has no `init`, and 0.3.1 is the first that does: the line was run before its tag, with an image built from that commit.
 
-`TestHowToPagesAreAtTheTutorialsVersion` holds every image tag and every `engine:` of those pages to the tutorial's version, but for 0.1.0. It does not read the archive names or the shown output: search `docs/how-to/` for the old version.
+`TestHowToPagesAreAtTheTutorialsVersion` holds every image tag and every `engine:` of those pages to the tutorial's version, but for 0.1.0. It does not read the archive names or the shown output: the script sets those.
 
 Four reference pages hold the version too, and the same commit sets it there:
 
@@ -140,7 +146,7 @@ So a patch release has no migration to close and needs no rehearsal.
 
 For [a patch release](#a-patch-release), step 2 is the pages its tickets name, and steps 4, 5, 8 and 9 fall away.
 
-1. Pick the version, by the rules above, and [set it in the tutorial](#the-version).
+1. Pick the version, by the rules above, and [set it in the pages](#the-version): `make set-version TO=X.Y.Z`.
 2. Run the how-to pages that read a server again, and do the cold read again: [the pages run again by hand](#the-pages-run-again-by-hand).
 3. Run the hand-run dev-server suite (spec, "Testing Decisions"). CI does not run it. No pipeline has been run from the Windows binary against the dev servers, and [what is tested](../reference/what-is-tested.md#the-windows-binary) says its Oracle read is untested on Windows: if a Windows machine that reaches them turns up, run one pipeline from Oracle and one from SQL Server there before the tag, and change that sentence.
 4. **Close the migration**, if this is the first release to hold one: [its checksum is recorded](#closing-a-migration) before the tag, and [the text for its release notes](#what-the-release-notes-say-of-a-migration) is ready.

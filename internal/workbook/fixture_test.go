@@ -7,6 +7,7 @@ package workbook
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"fmt"
 	"hash/crc32"
 	"sort"
@@ -140,7 +141,7 @@ func readOpened(file string, data []byte, how reading, o Options) (string, error
 			continue
 		}
 		var sb strings.Builder
-		lay, err := b.Rows(i, func(r *Row) error {
+		lay, err := b.Rows(context.Background(), i, func(r *Row) error {
 			if r.Hidden {
 				sb.WriteString("hidden ")
 			}

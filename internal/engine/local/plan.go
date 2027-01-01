@@ -120,6 +120,12 @@ func (e *Engine) Plan(ctx context.Context, req engine.PlanRequest) (result engin
 			return engine.PlanResult{}, unreadable(prep.envName, err, "what is at %s could not be read", target)
 		}
 		inputs = append(inputs, facts.Input)
+		if facts.LoginRefused != "" {
+			// Asked for a new connection in place of a lost one: the
+			// pipelines after this one do not ask again.
+			source.conn.Close()
+			sources[src.Name] = attempt{unreachable: facts.LoginRefused}
+		}
 	}
 
 	return plan.Result(plan.Header{

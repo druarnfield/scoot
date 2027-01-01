@@ -37,6 +37,7 @@ import (
 
 	"github.com/druarnfield/scoot/internal/definition"
 	"github.com/druarnfield/scoot/internal/source"
+	"github.com/druarnfield/scoot/internal/ssas"
 )
 
 // Query is a source query: a source object as written, a statement as
@@ -82,7 +83,9 @@ type Options struct {
 	// unlimited and does not look at it.
 	TimeLimit time.Duration
 	// Once says nothing that fails while the source query is opened is
-	// tried again: a plan asks once.
+	// tried again: a plan asks once. The listing of a file source whose
+	// connection was lost is the exception: a plan's connection stands idle
+	// between two pipelines, and may have died meanwhile.
 	Once bool
 	// Progress is told how the read goes.
 	Progress Progress
@@ -130,7 +133,7 @@ type Retry struct {
 	// the read is not chunked, and for a first connection to the source.
 	Chunk *string
 	// File is the data file the attempt was to fetch, by its name under the
-	// root; empty for any other attempt.
+	// root; empty for any other attempt, a listing's among them.
 	File string
 	// Attempt is the attempt that failed, counted from 1, and Of how many
 	// there can be.
@@ -154,6 +157,29 @@ type failure struct{ name, err error }
 
 func (f *failure) Error() string   { return f.err.Error() }
 func (f *failure) Unwrap() []error { return []error{f.name, f.err} }
+
+// LoginRefusal is what the source said that refused the login an error is of,
+// for the pipelines after the one that asked: they do not connect, so it holds
+// nothing of the attempts made, nor of the chunk they were made at. It is false
+// for an error that is no refused login.
+func LoginRefusal(err error) (said string, refused bool) {
+	if !errors.Is(err, ErrLoginRefused) {
+		return "", false
+	}
+	var named *failure
+	if errors.As(err, &named) && named.name == ErrLoginRefused {
+		err = named.err
+	}
+	var chunk *ssas.ChunkError
+	if errors.As(err, &chunk) {
+		err = chunk.Err
+	}
+	var tried *ssas.AttemptsError
+	if errors.As(err, &tried) {
+		err = tried.Err
+	}
+	return err.Error(), true
+}
 
 // InvalidChunkValuesError is why what a values statement returned cannot be
 // the chunk values. The source did not fail: the pipeline is at fault.

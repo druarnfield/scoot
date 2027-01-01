@@ -568,11 +568,18 @@ func (d *Driver) list(folder, prefix string, deep bool, out *[]filesource.File) 
 // once the data connection has ended: over plain FTP a cut one ends as a
 // whole one does, and under TLS it does too when the cut comes between two
 // records. The server's word is not enough either: it says 226 once the last
-// byte has left it, and what is then on the way can still be lost. So no
-// error here does not make the file whole. A run counts the bytes against the
-// listing (internal/extract), and so must any other caller.
+// byte has left it, and what is then on the way can still be lost. So the
+// server is asked for the file's size first, and fewer bytes than that are a
+// lost connection (#456, ADR 0020). A server that gives no size leaves a cut
+// it called whole without an error here, and a file may have changed since it
+// was listed: a run counts the bytes against the listing (internal/extract),
+// and so must any other caller.
 func (d *Driver) Fetch(ctx context.Context, name string, into io.Writer) error {
 	err := d.during(ctx, func() error {
+		size, err := d.size(name)
+		if err != nil {
+			return err
+		}
 		response, err := d.conn.Retr(path.Join(d.root, name))
 		var reply *textproto.Error
 		switch {
@@ -582,13 +589,17 @@ func (d *Driver) Fetch(ctx context.Context, name string, into io.Writer) error {
 		case err != nil:
 			return d.failure(name+" could not be opened", err)
 		}
-		_, err = io.Copy(into, response)
+		arrived, err := io.Copy(into, response)
 		if ended := whole(response.Close()); err == nil {
 			err = ended
 		}
 		d.transferred()
 		if err != nil {
 			return d.failure(name+" could not be fetched", err)
+		}
+		if arrived < size {
+			return filesource.Lost(fmt.Errorf("%s could not be fetched: %d of the %d bytes that the server gave as its size arrived, though the server called the transfer whole: it was cut short on the way, or the file shrank meanwhile",
+				name, arrived, size))
 		}
 		return nil
 	})
@@ -597,6 +608,24 @@ func (d *Driver) Fetch(ctx context.Context, name string, into io.Writer) error {
 		return filesource.Lost(fmt.Errorf("%s could not be fetched: %w", name, silent))
 	}
 	return err
+}
+
+// noSize is the size of a file whose server gives none.
+const noSize = -1
+
+// size is the size the server gives a file now, or noSize. Any answer that is
+// not a size is noSize, whatever its code: servers without SIZE do not agree
+// on one, and what is wrong with the file itself the fetch is told too. Only a
+// lost connection is an error.
+func (d *Driver) size(name string) (int64, error) {
+	size, err := d.conn.FileSize(path.Join(d.root, name))
+	if err == nil {
+		return size, nil
+	}
+	if lost := d.failure(name+" could not be opened", err); errors.Is(lost, filesource.ErrLost) {
+		return noSize, lost
+	}
+	return noSize, nil
 }
 
 // whole is the error of a transfer's end, but for a server that says 250

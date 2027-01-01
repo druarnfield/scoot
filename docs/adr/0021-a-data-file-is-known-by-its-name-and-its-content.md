@@ -24,3 +24,9 @@ The list has no bound. Every other loader found to keep one bounds it (14 days, 
 - **After the root moves, the listing is not trusted once.** Every matching file is hashed. Files that kept their names are still loaded files; under `append`, a new name with loaded content then stops the run.
 - **`plan` fetches the loaded files whose listing has moved,** since a changed file blocks an `append` pipeline.
 - **The names are data in the state schema,** and a later engine must read them as this one wrote them: relative to the root, compared exactly, case included. *Added 29 December 2026, decided with the owner (#394):* A matching file whose name the list cannot hold as it is, over 450 characters, ending in a space or not valid UTF-8, fails the pipeline run before anything is read (`invalid_file_name`). Read, it would fail at the commit, or be recorded under another name and read again on every run.
+
+## Amendment: an `append` loads a changed file that gave no rows
+
+*Added 1 January 2027, decided with the owner (#514).*
+
+- **An `append` loads a changed file as new, with no stop, when scoot's own record of the file shows 0 rows and `accepted: false`.** The record proves the target got nothing from it. A file an operator accepted still stops with `changed_file`, since scoot cannot know what the target holds of it.

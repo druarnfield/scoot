@@ -201,7 +201,8 @@ func TestAConnectionCutUnderAFetchIsLostAndAMissingFileIsNot(t *testing.T) {
 }
 
 // Over plain FTP a data connection that is cut ends as a whole one does: only
-// the server's word on the control connection says which it was.
+// the server's word on the control connection says which it was. One it calls
+// whole here is whole: one it calls whole and is not is in size_test.go.
 func TestAFetchIsWholeOnlyWhenTheServerSaysSo(t *testing.T) {
 	file := ftptest.File{Name: "orders.csv", Content: []byte("order_no\nA-0001\nA-0002\n")}
 	for name, c := range map[string]struct {
@@ -217,7 +218,11 @@ func TestAFetchIsWholeOnlyWhenTheServerSaysSo(t *testing.T) {
 		"it closes the session first": {"421 Timeout.", false, true, "421 Timeout."},
 	} {
 		t.Run(name, func(t *testing.T) {
-			fake := &ftptest.Fake{Cut: func(string) (int, string, bool) { return 9, c.reply, true }}
+			after := 9
+			if c.whole {
+				after = len(file.Content)
+			}
+			fake := &ftptest.Fake{Cut: func(string) (int, string, bool) { return after, c.reply, true }}
 			err := connect(t, fake.Serve(t, file).Config(".")).Fetch(context.Background(), "orders.csv", io.Discard)
 			switch {
 			case c.whole && err != nil:

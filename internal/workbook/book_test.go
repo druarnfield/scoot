@@ -5,6 +5,7 @@ package workbook
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"reflect"
@@ -114,7 +115,7 @@ func TestASheetGivesItsMergedCellsAndItsHiddenRowsAndColumns(t *testing.T) {
 			t.Fatalf("%s: %v", name, err)
 		}
 		var hidden []int32
-		lay, err := b.Rows(0, func(r *Row) error {
+		lay, err := b.Rows(context.Background(), 0, func(r *Row) error {
 			if r.Hidden {
 				hidden = append(hidden, r.N)
 			}
@@ -146,14 +147,14 @@ func TestAChartSheetOrMacroSheetIsListedWithItsKindAndHoldsNoCells(t *testing.T)
 		3: `the workbook "ledger.xlsm", sheet "Trend" (part xl/chartsheets/sheet1.xml): it is a chart sheet, which holds no cells to read`,
 		4: `the workbook "ledger.xlsm", sheet "Macro1" (part xl/macrosheets/sheet1.xml): it is a macro sheet, which holds no cells to read`,
 	} {
-		_, err := b.Rows(sheet, func(*Row) error {
+		_, err := b.Rows(context.Background(), sheet, func(*Row) error {
 			t.Errorf("sheet %d handed over a row", sheet)
 			return nil
 		})
 		if err == nil || err.Error() != want {
 			t.Errorf("reading sheet %d failed with\n  %v\nwant\n  %s", sheet, err, want)
 		}
-		if _, err := b.Layout(sheet); err == nil || err.Error() != want {
+		if _, err := b.Layout(context.Background(), sheet); err == nil || err.Error() != want {
 			t.Errorf("the layout of sheet %d failed with\n  %v\nwant\n  %s", sheet, err, want)
 		}
 	}
@@ -254,7 +255,7 @@ func TestAFailureOfTheRowFunctionStopsThePassAndComesBackAsItIs(t *testing.T) {
 	}
 	stop := errors.New("the extract table is full")
 	seen := 0
-	_, err = b.Rows(0, func(*Row) error { seen++; return stop })
+	_, err = b.Rows(context.Background(), 0, func(*Row) error { seen++; return stop })
 	if err != stop || seen != 1 {
 		t.Errorf("got %v after %d rows, want the function's own failure after 1", err, seen)
 	}

@@ -174,7 +174,8 @@ type PlanFile struct {
 type FileReason string
 
 const (
-	// FileNew is a matching file that is not a loaded file.
+	// FileNew is a matching file that is not a loaded file, or under append a
+	// changed one that a run loaded with no rows.
 	FileNew FileReason = "new"
 	// FileChanged is a loaded file whose bytes are no longer those that were
 	// loaded.
