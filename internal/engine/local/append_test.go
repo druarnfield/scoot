@@ -526,7 +526,7 @@ func TestAFailureInsideTheControlTransactionLeavesAnAppendTargetAsItWas(t *testi
 func TestARecasedColumnMovesIntoACaseSensitiveTargetThatIsChangedInPlace(t *testing.T) {
 	t.Parallel()
 	f := testdb.New(t)
-	database := collated(t, f, "Latin1_General_CS_AS")
+	database := f.CollatedDatabase("Latin1_General_CS_AS")
 	f.Exec("CREATE TABLE " + f.Table("base") + " (Id int NOT NULL, Region nvarchar(10) NULL, Amount int NULL)")
 	f.Exec("INSERT INTO " + f.Table("base") + " VALUES (1, N'north', 10), (2, N'south', 20)")
 	f.Exec("CREATE VIEW " + f.Table("sales_src") + " AS SELECT Id, Region, Amount FROM " + f.Table("base"))

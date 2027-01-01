@@ -207,18 +207,6 @@ func TestAValueThatCannotBeConvertedToTheDeclaredTypeFailsTheRun(t *testing.T) {
 	}
 }
 
-// collated makes a database of the test's own with the given default
-// collation, dropped when the test ends, and returns its name.
-func collated(t *testing.T, f *testdb.Fixture, collation string) string {
-	t.Helper()
-	database := testdb.Database() + "_" + f.Schema + "_c"
-	f.Exec("CREATE DATABASE " + sqltext.Bracket(database) + " COLLATE " + collation)
-	t.Cleanup(func() {
-		f.Exec(fmt.Sprintf("ALTER DATABASE %[1]s SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE %[1]s", sqltext.Bracket(database)))
-	})
-	return database
-}
-
 // projectIn is a project whose environment is the given database. The
 // source stays the binary's database.
 func projectIn(t *testing.T, f *testdb.Fixture, database string, pipelines map[string]string) string {
@@ -248,7 +236,7 @@ func TestACharOrVarcharOverrideIsRefusedInAMultiByteDatabase(t *testing.T) {
 		return map[string]string{"names": fmt.Sprintf("source: src\ntable: %s\ntarget: dbo.names\nstrategy: full\ncolumns:\n%s", f.Table("names_src"), columns)}
 	}
 
-	database := collated(t, f, "Japanese_CI_AS")
+	database := f.CollatedDatabase("Japanese_CI_AS")
 
 	refused := projectIn(t, f, database, pipeline("  name: {type: varchar(20)}\n  BODY: {type: varchar(max)}\n  id: {type: bigint}\n"))
 	blocksAndFails(t, f, refused, "names", engine.BlockMultiByteCodePageOverride,
