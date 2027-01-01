@@ -40,11 +40,18 @@ const (
 	RespXpress byte = 0x10
 )
 
-// SetCaptureOptions has every connection ask for the RESP bits: on every
-// record from the first, or only once the login is done.
-func SetCaptureOptions(t *testing.T, bits byte, afterLoginOnly bool) {
+// When a connection begins to ask for the RESP bits.
+const (
+	FromTheFirstRecord = iota
+	AfterTheLogin      // once the seal is up: BeginSession asks
+	AfterTheSession    // once the session has begun: only statements ask
+)
+
+// SetCaptureOptions has every connection ask for the RESP bits from a point
+// of its life on.
+func SetCaptureOptions(t *testing.T, bits byte, from int) {
 	captureOptions = func(c *Conn) byte {
-		if afterLoginOnly && c.seal == nil {
+		if from == AfterTheLogin && c.seal == nil || from == AfterTheSession && c.sessionID == "" {
 			return 0
 		}
 		return bits
