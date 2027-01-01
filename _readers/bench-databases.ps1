@@ -4,7 +4,9 @@
 # process that runs as the administrator account.
 param(
     [Parameter(Mandatory)][int]$Rows,
-    [Parameter(Mandatory)][string]$Reader
+    # The accounts given the reader's role, with commas between them.
+    [Parameter(Mandatory)][string]$Readers,
+    [string]$Database = 'bench'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -61,25 +63,25 @@ $dates = New-Table 'bench_dates' ([int]($Rows * 2 / 5)) $columns
 
 $create = [ordered]@{
     createOrReplace = [ordered]@{
-        object   = @{ database = 'bench' }
+        object   = @{ database = $Database }
         database = [ordered]@{
-            name               = 'bench'
+            name               = $Database
             compatibilityLevel = 1600
             model              = [ordered]@{
                 culture = 'en-US'
                 tables  = @($fact, $wide, $dates)
-                roles   = @(@{ name = 'reader'; modelPermission = 'read'; members = @(@{ memberName = $Reader }) })
+                roles   = @(@{ name = 'reader'; modelPermission = 'read'; members = @($Readers -split ',' | ForEach-Object { @{ memberName = $_.Trim() } }) })
             }
         }
     }
 }
 $watch = [Diagnostics.Stopwatch]::StartNew()
 Send-Command ($create | ConvertTo-Json -Depth 12)
-Send-Command (@{ refresh = @{ type = 'full'; objects = @(@{ database = 'bench' }) } } | ConvertTo-Json -Depth 8)
-"the bench database of $Rows fact rows was made in $([int]$watch.Elapsed.TotalSeconds)s"
+Send-Command (@{ refresh = @{ type = 'full'; objects = @(@{ database = $Database }) } } | ConvertTo-Json -Depth 8)
+"the database $Database of $Rows fact rows was made in $([int]$watch.Elapsed.TotalSeconds)s"
 
 $connection = New-Object Microsoft.AnalysisServices.Server
 $connection.Connect('localhost')
-$database = $connection.Databases.FindByName('bench')
+$database = $connection.Databases.FindByName($Database)
 "its estimated size is $([int]($database.EstimatedSize / 1MB)) MiB"
 $connection.Disconnect()

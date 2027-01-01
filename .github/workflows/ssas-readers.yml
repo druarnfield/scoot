@@ -1,6 +1,7 @@
 name: SSAS readers
 
-# The measurement of #548: scoot's SSAS reader beside the reference reader
+# The measurement of #550, after #548's: scoot's SSAS reader in four arms
+# beside the reference reader
 # (_readers/reference), on an SSAS installed as the live suite installs it.
 # A throwaway: it starts on a push to a branch named ssas-readers/** and is
 # never merged.
@@ -15,7 +16,7 @@ jobs:
   readers:
     name: Readers (${{ matrix.mode }})
     runs-on: windows-2022
-    timeout-minutes: 330
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
@@ -24,39 +25,51 @@ jobs:
       run:
         shell: pwsh
     env:
-      ROWS: "5000000"
-      ROUNDS: "5"
+      # A trial at a small size: the harness of #550 on localhost.
+      ROWS: "200000"
+      ROUNDS: "2"
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
       # scoot's side is built as scripts/build-windows.sh builds scoot.exe,
-      # the reference as the older tool was built.
-      - name: Build the two readers
+      # twice: from the 0.3.2 tag, with the measurement's program copied in,
+      # and from this branch, which is 0.3.2 with the decode stage. The
+      # reference is built as the older tool was.
+      - name: Build the readers
         shell: bash
         run: |
           go version
           gcc --version | head -1
           out="$RUNNER_TEMP/readers"
           mkdir -p "$out"
-          CGO_ENABLED=1 go build -trimpath -buildvcs=false -ldflags="-s -w" -o "$out/scootread.exe" ./_readers/scootread
+          git fetch --depth 1 origin tag v0.3.2
+          git worktree add --detach "$RUNNER_TEMP/v032" v0.3.2
+          mkdir -p "$RUNNER_TEMP/v032/_readers"
+          cp -r _readers/scootread "$RUNNER_TEMP/v032/_readers/"
+          (cd "$RUNNER_TEMP/v032" && CGO_ENABLED=1 go build -trimpath -buildvcs=false -ldflags="-s -w" -o "$out/scootread-0.3.2.exe" ./_readers/scootread)
+          git diff --stat v0.3.2 HEAD -- internal cmd go.mod go.sum
+          CGO_ENABLED=1 go build -tags decode -trimpath -buildvcs=false -ldflags="-s -w" -o "$out/scootread-decode.exe" ./_readers/scootread
+          CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "$out/compare.exe" ./_readers/compare
           (cd _readers/reference && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -gcflags="-l=4 -B" -o "$out/reference.exe" .)
           ls -l "$out"
+          go test ./internal/xmla -run 'XXX' -bench DecompressBlock -benchtime 2s
       - name: Install SSAS, its databases and its accounts
         run: ./scripts/ssas-runner/setup.ps1 -Mode ${{ matrix.mode }}
       - name: Read each statement with both
-        run: ./_readers/measure.ps1 -Mode ${{ matrix.mode }} -Rows $env:ROWS -Rounds $env:ROUNDS -Programs "$env:RUNNER_TEMP\readers"
+        run: ./_readers/measure.ps1 -Mode ${{ matrix.mode }} -Rows $env:ROWS -Rounds $env:ROUNDS -BesideRounds 1 -ReferenceRounds 1 -Rates 100 -Programs "$env:RUNNER_TEMP\readers"
       - name: Summary
         if: always()
         run: |
           $bench = 'C:\scoot-ssas\bench'
           if (Test-Path "$bench\skipped.txt") { "Skipped, not read by both: $((Get-Content "$bench\skipped.txt") -join ', ')`n" >> $env:GITHUB_STEP_SUMMARY }
-          go run ./_readers/summary "$bench\results.jsonl" "$bench\machine.json" | Tee-Object -Variable summary
+          if (Test-Path "$bench\failed.txt") { "Failed reads: $((Get-Content "$bench\failed.txt") -join '; ')`n" >> $env:GITHUB_STEP_SUMMARY }
+          go run ./_readers/summary "$bench\results.jsonl" "$bench\machine.json" "$bench\values.jsonl" | Tee-Object -Variable summary
           $summary >> $env:GITHUB_STEP_SUMMARY
           Get-ChildItem "$bench\*.cpu" | ForEach-Object {
             "--- $($_.Name)"
-            go tool pprof -top -nodecount 30 "$env:RUNNER_TEMP\readers\scootread.exe" $_.FullName
+            go tool pprof -top -nodecount 25 "$env:RUNNER_TEMP\readers\scootread-decode.exe" $_.FullName
           }
       - uses: actions/upload-artifact@v7
         if: always()
@@ -65,4 +78,5 @@ jobs:
           path: |
             C:\scoot-ssas\bench\results.jsonl
             C:\scoot-ssas\bench\machine.json
+            C:\scoot-ssas\bench\values.jsonl
             C:\scoot-ssas\bench\*.cpu

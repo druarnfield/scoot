@@ -24,3 +24,13 @@ func askFor(compress string) error {
 	}
 	return nil
 }
+
+// compressedOrFail refuses a read that asked for compression and got a
+// message back without it.
+func compressedOrFail(compress string) (int64, error) {
+	compressed, plain := xmla.MessagesSeen()
+	if compress != "" && (plain > 0 || compressed == 0) {
+		return compressed, errors.New("compression was asked for and not every message came back compressed")
+	}
+	return compressed, nil
+}

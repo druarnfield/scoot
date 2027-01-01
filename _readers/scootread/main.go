@@ -36,6 +36,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -49,25 +50,27 @@ import (
 const timeLimit = 2 * time.Hour
 
 type result struct {
-	Reader   string  `json:"reader"`
-	Variant  string  `json:"variant"`
-	Rows     int64   `json:"rows"`
-	Columns  int     `json:"columns"`
-	OutBytes int64   `json:"out_bytes"`
-	Connect  float64 `json:"connect_s"`
-	FirstRow float64 `json:"first_row_s"` // until the statement's schema block is read
-	Total    float64 `json:"total_s"`
-	Wire     int64   `json:"wire_bytes"` // received on the sockets, sealed
-	Sent     int64   `json:"sent_bytes"`
-	PeakRate int64   `json:"peak_bytes_a_second"` // the most received in one second of the clock
-	Compress string  `json:"compress,omitempty"`
-	Build    string  `json:"build"` // "0.3.2" as released, or "decode": 0.3.2 with the decode stage
-	Digest   string  `json:"digest,omitempty"`
-	OS       string  `json:"os"`
-	RTT      float64 `json:"connect_rtt_ms,omitempty"` // -mode link: the middle
-	RTTMin   float64 `json:"connect_rtt_min_ms,omitempty"`
-	DuckDB   string  `json:"duckdb"`
-	Procs    int     `json:"gomaxprocs"`
+	Reader     string  `json:"reader"`
+	Variant    string  `json:"variant"`
+	Rows       int64   `json:"rows"`
+	Columns    int     `json:"columns"`
+	OutBytes   int64   `json:"out_bytes"`
+	Connect    float64 `json:"connect_s"`
+	FirstRow   float64 `json:"first_row_s"` // until the statement's schema block is read
+	Total      float64 `json:"total_s"`
+	Wire       int64   `json:"wire_bytes"` // received on the sockets, sealed
+	Sent       int64   `json:"sent_bytes"`
+	PeakRate   int64   `json:"peak_bytes_a_second"` // the most received in one second of the clock
+	Compress   string  `json:"compress,omitempty"`
+	Compressed int64   `json:"compressed_messages,omitempty"`
+	Rate       float64 `json:"rate_mbit,omitempty"`
+	Build      string  `json:"build"` // "0.3.2" as released, or "decode": 0.3.2 with the decode stage
+	Digest     string  `json:"digest,omitempty"`
+	OS         string  `json:"os"`
+	RTT        float64 `json:"connect_rtt_ms,omitempty"` // -mode link: the middle
+	RTTMin     float64 `json:"connect_rtt_min_ms,omitempty"`
+	DuckDB     string  `json:"duckdb"`
+	Procs      int     `json:"gomaxprocs"`
 	procStat
 }
 
@@ -80,10 +83,48 @@ type target struct {
 type counted struct {
 	net.Conn
 	n, sent *atomic.Int64
+	bucket  *bucket
+}
+
+// bucket holds what all the sockets receive to a rate: a read that takes the
+// count past what the rate allows so far sleeps until it is allowed. The
+// server is held back by TCP, as a slower link would hold it.
+type bucket struct {
+	mu      sync.Mutex
+	rate    float64 // bytes a second
+	started time.Time
+	taken   float64
+}
+
+func (b *bucket) take(n int) {
+	if b == nil || n == 0 {
+		return
+	}
+	b.mu.Lock()
+	if b.started.IsZero() {
+		b.started = time.Now()
+	}
+	b.taken += float64(n)
+	// Never more than a tenth of a second of credit from an idle stretch.
+	earliest := time.Since(b.started).Seconds() - 0.1
+	if at := b.taken / b.rate; at < earliest {
+		b.taken = earliest * b.rate
+	}
+	wait := time.Duration((b.taken/b.rate - time.Since(b.started).Seconds()) * float64(time.Second))
+	b.mu.Unlock()
+	if wait > 0 {
+		time.Sleep(wait)
+	}
 }
 
 func (c counted) Read(p []byte) (int, error) {
+	// Small reads under a rate, so that the bucket and not the buffer sets
+	// the pace.
+	if c.bucket != nil && len(p) > 64<<10 {
+		p = p[:64<<10]
+	}
 	n, err := c.Conn.Read(p)
+	c.bucket.take(n)
 	c.n.Add(int64(n))
 	return n, err
 }
@@ -151,6 +192,7 @@ func main() {
 	compress := flag.String("compress", "", "xpress or xpress-copies: ask for compressed responses")
 	digest := flag.Bool("digest", false, "sum up the rows read, after the clock has stopped")
 	connects := flag.Int("connects", 20, "link: how many connects")
+	rate := flag.Float64("rate", 0, "hold what is received to this many Mbit/s")
 	flag.Parse()
 	fail(askFor(*compress))
 	t.user, t.password = os.Getenv("SCOOT_TEST_SSAS_USER"), os.Getenv("SCOOT_TEST_SSAS_PASSWORD")
@@ -168,12 +210,16 @@ func main() {
 		defer f.Close()
 	}
 	var received, sent atomic.Int64
+	var shaped *bucket
+	if *rate > 0 {
+		shaped = &bucket{rate: *rate * 1e6 / 8}
+	}
 	dial := func(ctx context.Context, network, addr string) (net.Conn, error) {
 		conn, err := (&net.Dialer{}).DialContext(ctx, network, addr)
 		if err != nil {
 			return nil, err
 		}
-		return counted{conn, &received, &sent}, nil
+		return counted{conn, &received, &sent, shaped}, nil
 	}
 	var res result
 	peak := peakRate(&received)
@@ -190,6 +236,9 @@ func main() {
 	res.PeakRate = peak()
 	pprof.StopCPUProfile()
 	fail(err)
+	res.Compressed, err = compressedOrFail(*compress)
+	fail(err)
+	res.Rate = *rate
 	res.Reader, res.Variant, res.Wire, res.Sent, res.Procs = "scoot", *variant, received.Load(), sent.Load(), runtime.GOMAXPROCS(0)
 	res.Compress, res.OS, res.Build = *compress, runtime.GOOS, build
 	if res.Variant == "" {
