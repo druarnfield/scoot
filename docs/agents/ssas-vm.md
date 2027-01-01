@@ -72,7 +72,7 @@ Two more Windows VMs in the same network, for running a login to SSAS with Windo
 
 - **Built from**: `infra/ssas-domain/` (Terraform, `domain.sh` and the scripts it runs inside the VMs). Its README has the owner's commands, and the order to start things in.
 - **The domain** is `ad.scoot.test`, short name `SCOOTAD`. Its ordinary user, `SCOOTAD\scootreader`, reads the two sample databases and is an administrator of nothing.
-- **The SSAS VM is a member only once the owner has joined it.** Joined or not, it is used as this page says: the NTLM account, the ports and `make test-ssas` are the same, and the old tests need neither new machine running.
+- **The SSAS VM is a member of the domain**, since 1 January 2027, unless the owner has taken it out. Joined or not, it is used as this page says: the NTLM account, the ports and `make test-ssas` are the same, and the old tests need neither new machine running.
 - **Credentials**: every password of the domain is in `~/ssas/domain.tfstate`, the owner's. There is no connection file: nothing on the dev machine logs in to the domain. A run on the client is started by the owner.
 
 Every rule of this page holds for the two new VMs as for the SSAS VM: ask before starting or deallocating one, naming each machine; always deallocate; ask again at the end of a use. And beside the list below, never:

@@ -20,11 +20,14 @@ with every password, is `~/ssas/domain.tfstate` on the dev machine. The two
 values Terraform is given, the subscription id and the administrator's name,
 are the ones `~/ssas/terraform.tfvars` already holds for `infra/ssas-vm`.
 
-**What has been run, on 1 January 2027:** the apply, the promotion, the
-accounts, the client's join and its setup, each once and each as written. The
-role script has run against SSAS on a GitHub runner, in both server modes.
-Nothing that touches the SSAS VM has been run in a domain: its join, the
-SPNs, its status report, the unjoin and the removal of its account.
+**What has been run, on 1 January 2027:** every step of `domain.sh`, each as
+written, but `spns remove`, `spns add-browser` and `ssas-roles remove`. The
+SSAS VM joined, was taken out with the domain controller deallocated, and
+joined again; it is a member now. The live suite gave the same verdicts, test
+for test, before the join, joined with the domain controller running, joined
+with it deallocated, and out of the domain (#562 has the figures). Not run
+here: a login from the client, which is the run the domain is for (#563), and
+the link to the dev servers, which is planned only.
 
 ## How it is put together
 
@@ -117,6 +120,10 @@ The steps, with the SSAS VM and the domain controller both running:
 4. State C: the suite, and `./domain.sh ssas-status`.
 5. Deallocate the SSAS VM and the domain controller. Start the SSAS VM alone.
    State D: the suite, and `./domain.sh ssas-status`.
+
+With its domain controller deallocated the SSAS VM cannot name the domain's
+groups, so `ssas-status` says its administrators cannot be listed. That is
+expected, and the suite does not depend on it.
 
 What `ssas-status` is read for: the firewall rule's profile is `Any`; the
 SSAS services run as before; the local account's password does not expire (a

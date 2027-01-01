@@ -21,7 +21,10 @@ Get-CimInstance Win32_Service |
 'password rules for local accounts:'
 net.exe accounts | Select-Object -First 6
 Get-LocalUser | Where-Object Enabled | Format-Table Name, PasswordExpires, PasswordLastSet
-"Administrators: $((Get-LocalGroupMember -Group 'Administrators' | ForEach-Object Name) -join ', ')"
+# A member that cannot reach its domain controller cannot name the domain's
+# groups, and Get-LocalGroupMember then fails outright.
+try { "Administrators: $((Get-LocalGroupMember -Group 'Administrators' | ForEach-Object Name) -join ', ')" }
+catch { "Administrators: cannot be listed ($($_.Exception.Message.Trim()))" }
 
 # Event 4624 with logon type 3: who came in over the network, under which
 # domain or machine name, and by which package.
