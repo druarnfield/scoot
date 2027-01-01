@@ -37,16 +37,16 @@ type CellLine struct {
 // SXCompare is what a binary reply and a text reply had in common and not.
 type SXCompare struct {
 	Elements   int
-	Seen       string           // the token histogram
-	Header     string           // version and XML declaration
-	Names      int              // name definitions
-	Flushes    int              // FLUSH-DEFINED-NAME-TOKENS
-	Extensions int              // EXTN-TOKEN
-	BadUTF16   int              // unpaired surrogates
-	Renamed    map[string]int   // element or name-attribute pairs that differ, by class
-	OnlyText   map[string]int   // attributes only the text reply has
-	OnlyBinary map[string]int   // attributes only the binary reply has
-	Namespaces [2]int           // namespace declarations: text, binary
+	Seen       string         // the token histogram
+	Header     string         // version and XML declaration
+	Names      int            // name definitions
+	Flushes    int            // FLUSH-DEFINED-NAME-TOKENS
+	Extensions int            // EXTN-TOKEN
+	BadUTF16   int            // unpaired surrogates
+	Renamed    map[string]int // element or name-attribute pairs that differ, by class
+	OnlyText   map[string]int // attributes only the text reply has
+	OnlyBinary map[string]int // attributes only the binary reply has
+	Namespaces [2]int         // namespace declarations: text, binary
 	Values     map[string]*ValueStat
 	Structure  []string // what did not line up, first few
 	Cells      []CellLine

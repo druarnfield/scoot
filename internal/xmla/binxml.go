@@ -156,7 +156,7 @@ type binSeen struct {
 	QNames    int // qname definitions
 	Flushes   int
 	Extension []int // the length of each extension
-	BadUTF16 int
+	BadUTF16  int
 }
 
 // binReader reads one binary XML document.

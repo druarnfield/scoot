@@ -112,3 +112,34 @@ func SetStoredWhenEqual(t *testing.T, stored bool) {
 	xpressStoredWhenEqual = stored
 	t.Cleanup(func() { xpressStoredWhenEqual = old })
 }
+
+// The binary XML of ticket #572.
+
+// QuerySX sends a statement on a connection that asks for binary XML and
+// reads its reply with the throwaway rowset reader. It returns the function
+// that reads the next row, and the reply's content type.
+func QuerySX(c *Conn, statement string, limit time.Duration) (func() (bool, error), string, error) {
+	c.activity = ActivityStatement
+	_ = c.nc.SetDeadline(time.Now().Add(limit))
+	if err := c.send(executeEnvelope(c.sessionID, c.database, statement)); err != nil {
+		return nil, "", err
+	}
+	m, err := readDIMEMessage(c.br)
+	if err != nil {
+		return nil, "", err
+	}
+	c.frames.r, c.frames.plain = m, nil
+	var r io.Reader = &c.frames
+	switch m.Type {
+	case typeSX:
+	case typeSXXpress:
+		r = &xpressReader{r: r}
+	default:
+		return nil, m.Type, responseError("the reply is %q, not binary XML", m.Type)
+	}
+	b, err := readBinRowset(r)
+	if err != nil {
+		return nil, m.Type, err
+	}
+	return b.Next, m.Type, nil
+}

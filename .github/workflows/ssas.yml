@@ -12,6 +12,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   live:
@@ -19,7 +20,7 @@ jobs:
     # Pinned: SSAS 2022 and its NTLM login are tried on Windows Server 2022
     # only, and windows-latest has a tighter NTLM policy.
     runs-on: windows-2022
-    timeout-minutes: 30
+    timeout-minutes: 200
     strategy:
       fail-fast: false
       matrix:
@@ -34,24 +35,87 @@ jobs:
           go-version-file: go.mod
       - name: Install SSAS, its databases and its accounts
         run: ./scripts/ssas-runner/setup.ps1 -Mode ${{ matrix.mode }}
-      # The capture of ticket #549, on this branch only: what the server is
-      # set to, then the capture, then its report and the unsealed bytes.
-      - name: The server's Network settings
+      # Ticket #572, on this branch only: binary XML read from a capture.
+      - name: The server's Network settings, and the processor
         run: |
           Get-ChildItem 'C:\Program Files\Microsoft SQL Server\MSAS*\OLAP\Config\msmdsrv.ini' | ForEach-Object {
             $_.FullName
             ([xml](Get-Content $_.FullName -Raw)).ConfigurationSettings.Network.OuterXml
           }
-      - name: Capture
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\binxml" | Out-Null
+          "Processor: $((Get-CimInstance Win32_Processor).Name), $env:NUMBER_OF_PROCESSORS logical" | Tee-Object "$env:RUNNER_TEMP\binxml\${{ matrix.mode }}-machine.md"
+      - name: The larger databases of #550
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./_binxml/databases.ps1 -Mode ${{ matrix.mode }}
+      - name: Capture, and compare each binary reply with its text reply
         env:
           CGO_ENABLED: "0"
-          SCOOT_CAPTURE_DIR: ${{ runner.temp }}\capture
-        run: go test -count=1 -v -timeout 25m -run '^TestCapture' ./internal/xmla
+          SCOOT_BINXML_DIR: ${{ runner.temp }}\binxml
+        run: go test -count=1 -v -timeout 50m -run '^TestBinaryXMLCapture' ./internal/xmla
+      - name: The decoder against the text scanner, offline
+        if: always()
+        env:
+          CGO_ENABLED: "0"
+          CAPTURES: ${{ runner.temp }}\binxml
+        run: go test -count=6 -timeout 50m -run XXX -bench Offline ./internal/xmla | Tee-Object "$env:RUNNER_TEMP\binxml\${{ matrix.mode }}-bench-windows.txt"
+      - name: The read end to end, four content types
+        if: always()
+        env:
+          CGO_ENABLED: "0"
+          SCOOT_BINXML_DIR: ${{ runner.temp }}\binxml
+          SCOOT_BINXML_ARMS: "1"
+        run: go test -count=1 -v -timeout 80m -run '^TestBinaryXMLArms' ./internal/xmla
       - name: Report
         if: always()
-        run: Get-Content "$env:RUNNER_TEMP\capture\*-report.md" | Add-Content $env:GITHUB_STEP_SUMMARY
+        run: |
+          $dir = "$env:RUNNER_TEMP\binxml"
+          Get-Content "$dir\*-machine.md", "$dir\*-arms.md" -ErrorAction SilentlyContinue | Add-Content $env:GITHUB_STEP_SUMMARY
+          "`n``````" , (Get-Content "$dir\*-bench-windows.txt" -ErrorAction SilentlyContinue), "``````" | Add-Content $env:GITHUB_STEP_SUMMARY
+          Get-Content "$dir\*-report.md" -ErrorAction SilentlyContinue | Add-Content $env:GITHUB_STEP_SUMMARY
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: capture-${{ matrix.mode }}
-          path: ${{ runner.temp }}\capture
+          name: binxml-${{ matrix.mode }}
+          path: ${{ runner.temp }}\binxml
+
+  # The same captures on Linux, where production reads: the comparison made
+  # again from the artifact, and the two readers' rates.
+  linux:
+    name: From the artifact, on Linux
+    needs: live
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: actions/download-artifact@v7
+        with:
+          path: captures
+      - name: Compare again
+        env:
+          CAPTURES: ${{ github.workspace }}/captures
+        run: |
+          grep -m1 'model name' /proc/cpuinfo | tee machine.txt
+          go test -count=1 -v -timeout 30m -run '^TestOfflineCompare' ./internal/xmla > compare.txt 2>&1 || true
+          tail -5 compare.txt
+          grep -c 'the two readers' compare.txt || true
+          grep -n 'NOT IN STEP\|STOPPED\|is not the text reply\|--- FAIL\|^ok\|^FAIL' compare.txt || true
+      - name: The decoder against the text scanner
+        env:
+          CAPTURES: ${{ github.workspace }}/captures
+        run: |
+          go test -count=6 -timeout 40m -run XXX -bench Offline ./internal/xmla | tee bench-linux.txt
+          { cat machine.txt; echo '```'; cat bench-linux.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: binxml-linux
+          path: |
+            machine.txt
+            compare.txt
+            bench-linux.txt
