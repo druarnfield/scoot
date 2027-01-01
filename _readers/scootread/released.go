@@ -15,4 +15,4 @@ func askFor(compress string) error {
 	return nil
 }
 
-func compressedOrFail(string) (int64, error) { return 0, nil }
+func compressedOrFail(string) (string, error) { return "", nil }

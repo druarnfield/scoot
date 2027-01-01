@@ -62,7 +62,7 @@ type result struct {
 	Sent       int64   `json:"sent_bytes"`
 	PeakRate   int64   `json:"peak_bytes_a_second"` // the most received in one second of the clock
 	Compress   string  `json:"compress,omitempty"`
-	Compressed int64   `json:"compressed_messages,omitempty"`
+	Compressed string  `json:"compressed_messages,omitempty"`
 	Rate       float64 `json:"rate_mbit,omitempty"`
 	Build      string  `json:"build"` // "0.3.2" as released, or "decode": 0.3.2 with the decode stage
 	Digest     string  `json:"digest,omitempty"`

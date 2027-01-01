@@ -11,17 +11,25 @@ const RespXpress byte = 0x10
 // of ticket #550 alone: nothing of scoot calls it.
 func AskForCompression() {
 	captureOptions = func(*Conn) byte { return RespXpress }
-	messageSeen = func(_ Activity, contentType string, _ byte) {
-		if contentType == typeXMLXpress {
+	messageSeen = func(activity Activity, contentType string, _ byte) {
+		switch {
+		case contentType == typeXMLXpress && activity == ActivityStatement:
 			compressedSeen.Add(1)
-		} else {
+		case contentType == typeXMLXpress:
+			otherCompressedSeen.Add(1)
+		case activity == ActivityStatement:
 			plainSeen.Add(1)
+		default:
+			otherPlainSeen.Add(1)
 		}
 	}
 }
 
-var compressedSeen, plainSeen atomic.Int64
+var compressedSeen, plainSeen, otherCompressedSeen, otherPlainSeen atomic.Int64
 
-// MessagesSeen is how many messages have come back compressed and how many
-// not, since AskForCompression.
-func MessagesSeen() (compressed, plain int64) { return compressedSeen.Load(), plainSeen.Load() }
+// MessagesSeen is how many replies to statements have come back compressed
+// and how many not, since AskForCompression, and the same for every other
+// message (the login's, the session's).
+func MessagesSeen() (compressed, plain, otherCompressed, otherPlain int64) {
+	return compressedSeen.Load(), plainSeen.Load(), otherCompressedSeen.Load(), otherPlainSeen.Load()
+}

@@ -4,6 +4,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 
 	"github.com/druarnfield/scoot/internal/xmla"
 )
@@ -25,12 +26,17 @@ func askFor(compress string) error {
 	return nil
 }
 
-// compressedOrFail refuses a read that asked for compression and got a
-// message back without it.
-func compressedOrFail(compress string) (int64, error) {
-	compressed, plain := xmla.MessagesSeen()
-	if compress != "" && (plain > 0 || compressed == 0) {
-		return compressed, errors.New("compression was asked for and not every message came back compressed")
+// compressedOrFail refuses a read that asked for compression and whose
+// statement's reply came back without it. It gives what came back as
+// "statements compressed/plain, others compressed/plain".
+func compressedOrFail(compress string) (string, error) {
+	compressed, plain, otherCompressed, otherPlain := xmla.MessagesSeen()
+	if compress == "" {
+		return "", nil
 	}
-	return compressed, nil
+	seen := fmt.Sprintf("statements %d/%d, others %d/%d", compressed, plain, otherCompressed, otherPlain)
+	if plain > 0 || compressed == 0 {
+		return seen, errors.New("compression was asked for and a statement's reply came back without it: " + seen)
+	}
+	return seen, nil
 }
