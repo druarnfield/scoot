@@ -98,7 +98,7 @@ function Case {
 # The second witness: Microsoft's own client with integrated security.
 function Witness([string]$name) {
     Say ''
-    Say "=== witness $name: Invoke-ASCmd with integrated security"
+    Say "=== witness ${name}: Invoke-ASCmd with integrated security"
     klist purge | Out-Null
     try {
         Import-Module SqlServer -ErrorAction Stop
