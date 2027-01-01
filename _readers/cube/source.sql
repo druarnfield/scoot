@@ -18,14 +18,15 @@ FROM (SELECT TOP ($(Rows)) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) - 1 AS v
 GO
 -- Who reads it: the SSAS service, which processes the cube, and the account
 -- that defines it.
-DECLARE @name sysname, @names nvarchar(max) = N'$(Readers)';
+DECLARE @q nvarchar(300), @name sysname, @names nvarchar(max) = N'$(Readers)';
 DECLARE names CURSOR FOR SELECT value FROM STRING_SPLIT(@names, ',');
 OPEN names;
 FETCH NEXT FROM names INTO @name;
 WHILE @@FETCH_STATUS = 0
 BEGIN
-    IF SUSER_ID(@name) IS NULL EXEC('CREATE LOGIN ' + QUOTENAME(@name) + ' FROM WINDOWS');
-    EXEC('CREATE USER ' + QUOTENAME(@name) + ' FOR LOGIN ' + QUOTENAME(@name) + '; ALTER ROLE db_datareader ADD MEMBER ' + QUOTENAME(@name));
+    SET @q = QUOTENAME(@name);
+    IF SUSER_ID(@name) IS NULL EXEC('CREATE LOGIN ' + @q + ' FROM WINDOWS');
+    EXEC('CREATE USER ' + @q + ' FOR LOGIN ' + @q + '; ALTER ROLE db_datareader ADD MEMBER ' + @q);
     FETCH NEXT FROM names INTO @name;
 END
 SELECT COUNT(*) AS fact_rows FROM dbo.fact;
