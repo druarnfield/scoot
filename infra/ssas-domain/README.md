@@ -20,9 +20,11 @@ with every password, is `~/ssas/domain.tfstate` on the dev machine. The two
 values Terraform is given, the subscription id and the administrator's name,
 are the ones `~/ssas/terraform.tfvars` already holds for `infra/ssas-vm`.
 
-**No script here has been run in a domain.** The configuration has been
-planned, the scripts parsed, and the role script run against SSAS on a GitHub
-runner; the rest is seen for the first time when the owner runs it.
+**What has been run, on 1 January 2027:** the apply, the promotion, the
+accounts, the client's join and its setup, each once and each as written. The
+role script has run against SSAS on a GitHub runner, in both server modes.
+Nothing that touches the SSAS VM has been run in a domain: its join, the
+SPNs, its status report, the unjoin and the removal of its account.
 
 ## How it is put together
 
