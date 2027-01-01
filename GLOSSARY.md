@@ -43,8 +43,12 @@ A named set of connection settings for the SQL Server instance a run writes to, 
 _Avoid_: Target (a target is a table), profile, connection
 
 **Windows authentication**:
-Logging in to a SQL Server as the Windows account that scoot is running as, with no user or password given. An environment or a SQL Server source asks for it by name; scoot never falls back to it.
+Logging in to a SQL Server or an SSAS server as the Windows account that scoot is running as, with no user or password given. An environment, a SQL Server source or an SSAS source asks for it by name; scoot never falls back to it.
 _Avoid_: Integrated authentication (that would take in Kerberos from Linux, which scoot does not do), trusted connection, single sign-on
+
+**Kerberos service name**:
+The name scoot gives Windows for the SSAS service it is logging in to under **Windows authentication**, which Windows uses to ask for Kerberos.
+_Avoid_: Target name (a target is a table, and its name is the table's), service name (an Oracle source's key), SPN for what scoot asks (an SPN is what an administrator registers on the server's account; when no SPN matches the Kerberos service name, Windows logs in by NTLM)
 
 **Windows account login**:
 Logging in to a SQL Server as a Windows account that the file names, with its password: a `user` written `DOMAIN\name`. Not **Windows authentication**, which is the account scoot runs as and takes no password.
@@ -58,12 +62,28 @@ The set of rows one pipeline run reads from its source.
 _Avoid_: Batch, payload
 
 **Chunk**:
-One of the parts in which a pipeline run reads its extract: one statement sent to the source for one chunk value. A chunk is a part of the read and has no tie to a group.
+One of the parts in which a pipeline run reads its extract: one statement sent to the source for one chunk value. A chunk is a part of the read and has no tie to a group, unless the pipeline declares a chunk column and groups by it.
 _Avoid_: Partition, slice, page (a chunk is not a page of results), batch; "chunk" for one data file of a file set
 
 **Chunk value**:
 The value that tells one chunk's statement which part of the source to read.
 _Avoid_: Partition key, period (a chunk value need not be a period)
+
+**Chunk column**:
+A column of the extract that scoot fills with the chunk value its row was read under, not from what the source returned. The author declares it, and a pipeline has at most one.
+_Avoid_: Period column, partition column, file column (that one comes from a data file)
+
+**Local values query**:
+A query that scoot runs itself, and not on the source, to get a pipeline run's chunk values. It may work them out from the run date.
+_Avoid_: Period pattern (the older tools' feature), calendar, "values statement" for this (a values statement is sent to the source)
+
+**Full-refresh values query**:
+The local values query a pipeline gives for a full refresh. It returns the chunk values of the whole history the target should hold.
+_Avoid_: Backfill query, history query
+
+**Run date**:
+The date a pipeline run takes as today, in UTC. It is the day the run starts unless the run is told another.
+_Avoid_: Now (now is the moment on the clock, which a run reads for its timings and its records; the run date is a day, and a run may be told another), current date, logical date, execution date
 
 **Strategy**:
 The rule a pipeline declares for how an extract changes its target.

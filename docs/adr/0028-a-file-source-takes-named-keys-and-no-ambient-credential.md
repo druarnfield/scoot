@@ -71,3 +71,11 @@ An environment or a SQL Server source may ask for Windows authentication, and sc
 ADR 0006 keeps environments apart by which variables are set where. An environment under Windows authentication has no such variable, so what guards it is what that account may do on the server. That is outside scoot and has to be managed there.
 
 Only the Windows binary can do it. Kerberos from Linux is not offered.
+
+### An SSAS source may ask for it too
+
+*Added 1 January 2027. Decided, and not yet built.*
+
+An SSAS source asks with the same key and the same words, `authentication: windows`, under the same rules: `user` and `password` are refused beside it, and scoot never falls back in either direction. It is one idea across source types, so it keeps one name. The Windows binary reaches Windows' own security interface by its own declarations, with no new dependency, and the Linux binary refuses when it connects, as it does for SQL Server.
+
+When this was decided, a login so had been seen only against an SSAS on the same machine as scoot (issue #558). A server on another machine, a domain account and Kerberos had not been seen.
