@@ -5,13 +5,14 @@
 #   .\run.ps1 -Phase registered     the SPNs are on the SSAS machine's account
 #   .\run.ps1 -Phase removed        after the owner ran: ./domain.sh spns remove
 #   .\run.ps1 -Phase restored       after the owner ran: ./domain.sh spns add
+#   .\run.ps1 -Phase load           the runs alone, once the target's login is right
 #
 # Written for Windows PowerShell 5.1, which the client has.
 # It asks for the target SQL Server's address, login and password, and keeps
 # them in this process's environment only. Nothing it writes holds the
 # password. The logs name the servers: read them before they go anywhere kept.
 param(
-    [Parameter(Mandatory)][ValidateSet('registered', 'removed', 'restored')][string]$Phase,
+    [Parameter(Mandatory)][ValidateSet('registered', 'removed', 'restored', 'load')][string]$Phase,
     [string]$SsasHost = 'scoot-ssas',
     [string]$Domain = 'ad.scoot.test',
     [string]$OtherMachine = 'scoot-dc',
@@ -57,8 +58,10 @@ if (-not $NoLoad) {
     if (-not $env:TARGET_PASSWORD) {
         # Windows PowerShell 5.1 has no -MaskInput.
         $secure = Read-Host 'Its password' -AsSecureString
-        $env:TARGET_PASSWORD = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure))
+        $env:TARGET_PASSWORD = ([Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure))).Trim()
     }
+    $env:TARGET_HOST = $env:TARGET_HOST.Trim(); $env:TARGET_USER = $env:TARGET_USER.Trim()
+    Write-Host "the password given is $($env:TARGET_PASSWORD.Length) characters long"
 } else {
     # Nothing answers here: doctor's environment check fails, and its source
     # checks run all the same.
@@ -143,6 +146,27 @@ switch ($Phase) {
         Case -Name '21-doctor' -Arguments $doctor
         if (-not $NoLoad) { Case -Name '22-run' -Arguments @('run') }
         Case -Name '23-doctor-full-name' -Arguments $doctor -HostName $full
+    }
+    'load' {
+        # The target must take the login before anything is run: ask again
+        # until doctor says it connects.
+        $env:SSAS_HOST = $SsasHost
+        foreach ($try in 1..4) {
+            $said = (& $Scoot doctor --project-dir $Project 2>&1 | Out-String)
+            if ($said -match 'ok\s+environment_connects') { Say 'the target takes the login'; break }
+            $line = ($said -split "`n" | Where-Object { $_ -match 'environment_connects' } | Select-Object -First 1)
+            Write-Host "the target does not take the login: $line"
+            if ($try -eq 4) { Say 'the target never took the login; nothing was run'; exit 1 }
+            $secure = Read-Host 'Its password again' -AsSecureString
+            $env:TARGET_PASSWORD = ([Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure))).Trim()
+            Write-Host "the password given is $($env:TARGET_PASSWORD.Length) characters long"
+        }
+        Case -Name '41-run' -Arguments @('run')
+        Case -Name '42-run-again' -Arguments @('run')
+        Case -Name '43-run-small-frames' -Arguments @('run', '--select', 'tab_sales') -Chunk '2888'
+        Case -Name '44-run-no-target' -Arguments @('run') -Target 'none'
+        if ($address) { Case -Name '45-run-by-address' -Arguments @('run', '--select', 'tab_sales') -HostName $address }
+        Case -Name '46-doctor' -Arguments $doctor
     }
     'restored' {
         Witness 'restored'
