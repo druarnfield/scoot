@@ -69,6 +69,11 @@ var daxCases = []typeCase{
 	{"s_astral", `"😀"`, "U+1F600, beyond the BMP"},
 	{"s_comb", `"e" & UNICHAR(769)`, "e and U+0301, not composed"},
 	{"s_long", `REPT("x", 70000) & "é"`, "70,000 x and an é"},
+	// The lengths at which a multi-byte length grows a byte.
+	{"s_127", `REPT("a", 127)`, "127 a"},
+	{"s_128", `REPT("a", 128)`, "128 a"},
+	{"s_16383", `REPT("a", 16383)`, "16,383 a"},
+	{"s_16384", `REPT("a", 16384)`, "16,384 a"},
 	{"blank", `BLANK()`, "null"},
 }
 
@@ -163,6 +168,7 @@ func sxStatements(mode xmlatest.ServerKind, cube string, have map[string]bool) [
   ROW("i", 1, "d", 0.5, "c", CURRENCY(1.5), "s", "a", "t", DATE(2020, 1, 2), "b", TRUE()),
   ROW("i", BLANK(), "d", BLANK(), "c", BLANK(), "s", BLANK(), "t", BLANK(), "b", BLANK()),
   ROW("i", 2, "d", BLANK(), "c", CURRENCY(2), "s", "", "t", BLANK(), "b", FALSE()))`, cells: true, mayFail: true},
+		{name: "dax-names", text: `EVALUATE ROW("a b", 1, "é col", 2, "x.y", 3, "1st", 4, "a<b", 5)`, cells: true, mayFail: true},
 		{name: "dax-empty", text: `EVALUATE FILTER(ROW("n", 1, "s", "x", "c", CURRENCY(1)), FALSE())`, cells: true},
 		{name: "dax-fault", text: `EVALUATE ROW("x", 1 +)`, mayFail: true},
 		{name: "dax-late-fault", text: `EVALUATE SELECTCOLUMNS(GENERATESERIES(1, 300000), "v", IF([Value] = 299999, ERROR("late"), [Value]))`, mayFail: true},
@@ -204,6 +210,16 @@ FROM [Model]`},
 	return append(all,
 		sxStatement{name: "mdx-measures", cells: true, text: `SELECT {[Measures].[Internet Sales Amount], [Measures].[Internet Order Quantity], [Measures].[Internet Order Count],
   [Measures].[Internet Gross Profit Margin], [Measures].[Internet Average Unit Price], [Measures].[Customer Count]} ON COLUMNS,
+  [Date].[Calendar Year].[Calendar Year].MEMBERS ON ROWS
+FROM [Adventure Works]`},
+		// One column whose cells are of several types down the rows, and
+		// whose first is empty.
+		sxStatement{name: "mdx-mixed", cells: true, mayFail: true, text: `WITH MEMBER [Measures].[mix] AS
+  CASE WHEN IsEmpty([Measures].[Internet Order Quantity]) THEN NULL
+       WHEN [Measures].[Internet Order Quantity] > 20000 THEN "many"
+       WHEN [Measures].[Internet Order Quantity] > 3000 THEN [Measures].[Internet Sales Amount]
+       ELSE [Measures].[Internet Order Quantity] / 7 END
+SELECT {[Measures].[mix], [Measures].[Internet Order Quantity]} ON COLUMNS,
   [Date].[Calendar Year].[Calendar Year].MEMBERS ON ROWS
 FROM [Adventure Works]`},
 		sxStatement{name: "mdx-properties", text: `SELECT {[Measures].[Internet Sales Amount]} ON COLUMNS,

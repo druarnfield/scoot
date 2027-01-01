@@ -44,7 +44,7 @@ jobs:
           }
           New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\binxml" | Out-Null
           "Processor: $((Get-CimInstance Win32_Processor).Name), $env:NUMBER_OF_PROCESSORS logical" | Tee-Object "$env:RUNNER_TEMP\binxml\${{ matrix.mode }}-machine.md"
-      - name: The larger databases of #550
+      - name: The larger databases of ticket 550
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
@@ -54,6 +54,12 @@ jobs:
           CGO_ENABLED: "0"
           SCOOT_BINXML_DIR: ${{ runner.temp }}\binxml
         run: go test -count=1 -v -timeout 50m -run '^TestBinaryXMLCapture' ./internal/xmla
+      # The report alone, at once: a run's artifacts can be read while it runs.
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: report-${{ matrix.mode }}
+          path: ${{ runner.temp }}\binxml\*-report.md
       - name: The decoder against the text scanner, offline
         if: always()
         env:
@@ -96,6 +102,7 @@ jobs:
       - uses: actions/download-artifact@v7
         with:
           path: captures
+          pattern: binxml-*
       - name: Compare again
         env:
           CAPTURES: ${{ github.workspace }}/captures
