@@ -70,7 +70,13 @@ func (c *Conn) login(m mechanism) error {
 		}
 		if done {
 			if len(token) != 0 {
-				return responseError("login: the server sent a token after the login was complete")
+				// A mechanism that says what to do with such a token is
+				// given it; for any other it is a fault.
+				late, ok := m.(interface{ lateToken([]byte) })
+				if !ok {
+					return responseError("login: the server sent a token after the login was complete")
+				}
+				late.lateToken(token)
 			}
 			return nil
 		}

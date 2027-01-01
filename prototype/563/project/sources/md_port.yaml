@@ -1,0 +1,9 @@
+# Multidimensional, the named instance, by its port: the login can only ask
+# for the default instance's target name.
+type: ssas
+host: {env: SSAS_HOST}
+port: {env: SSAS_MD_PORT}
+database: awmd
+authentication: {env: SSAS_AUTHENTICATION}
+user: {env: SSAS_USER}
+password: {env: SSAS_PASSWORD}

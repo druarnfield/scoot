@@ -1,0 +1,3 @@
+SELECT {[Measures].[Internet Order Quantity]} ON COLUMNS,
+NONEMPTY([Product].[Category].[Category].MEMBERS, [Measures].[Internet Order Quantity]) ON ROWS
+FROM [Adventure Works]

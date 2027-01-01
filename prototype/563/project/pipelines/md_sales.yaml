@@ -1,0 +1,9 @@
+source: md
+language: mdx
+query_file: md_sales.mdx
+# By the product's category. Category 2, the components, is sold to nobody on
+# the internet: an empty chunk.
+chunks: {type: integer, values: [2, 1, 3, 4]}
+target: dbo.win_md_sales
+strategy: merge
+key: [subcategory, date]

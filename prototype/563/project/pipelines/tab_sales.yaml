@@ -1,0 +1,9 @@
+source: tab
+language: dax
+query_file: tab_sales.dax
+chunks: {type: integer, values: [0, 1, 2]}
+target: dbo.win_tab_sales
+strategy: merge
+key: [order number, line]
+columns:
+  Order Number: {type: nvarchar(20)}

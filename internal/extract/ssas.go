@@ -69,7 +69,7 @@ func ssasConfig(cfg project.ResolvedSSASSource, trace *xmlaTrace) ssas.Config {
 	}
 	return ssas.Config{
 		Host: cfg.Host, Port: cfg.Port, Instance: cfg.Instance, Database: cfg.Database, User: cfg.User, Password: cfg.Password,
-		Trace: hook,
+		Authentication: cfg.Authentication, Trace: hook,
 	}
 }
 
@@ -203,7 +203,10 @@ func (s *ssasSource) chunked(q Query, o Options, values []ssas.ChunkValue, limit
 // check sends one fixed statement, under the source's time limit, because a
 // wrong database does not fail at login.
 func (s *ssasSource) check(ctx context.Context) (string, error) {
-	return "", ssasFailure(s.conn.Check(ctx, s.cfg.TimeLimit()))
+	if err := s.conn.Check(ctx, s.cfg.TimeLimit()); err != nil {
+		return "", ssasFailure(err)
+	}
+	return s.conn.WindowsNote(ctx, s.cfg.TimeLimit()), nil
 }
 
 func (s *ssasSource) close() {

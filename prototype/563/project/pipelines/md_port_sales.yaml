@@ -1,0 +1,5 @@
+source: md_port
+language: mdx
+query_file: md_port_sales.mdx
+target: dbo.win_md_port_sales
+strategy: full

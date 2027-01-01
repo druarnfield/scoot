@@ -1,0 +1,13 @@
+# The project of the run for #563: two SSAS instances read with Windows
+# authentication, one SQL Server loaded with a user and a password.
+name: proto563
+engine: dev
+default_environment: dev
+environments:
+  dev:
+    host: {env: TARGET_HOST}
+    port: {env: TARGET_PORT}
+    database: {env: TARGET_DATABASE}
+    user: {env: TARGET_USER}
+    password: {env: TARGET_PASSWORD}
+    trust_server_certificate: true

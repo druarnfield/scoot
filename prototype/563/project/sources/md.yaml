@@ -1,0 +1,8 @@
+# Multidimensional, the named instance, by its name.
+type: ssas
+host: {env: SSAS_HOST}
+instance: SCOOTMD
+database: awmd
+authentication: {env: SSAS_AUTHENTICATION}
+user: {env: SSAS_USER}
+password: {env: SSAS_PASSWORD}

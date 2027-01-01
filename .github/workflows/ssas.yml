@@ -1,25 +1,45 @@
 name: SSAS
 
-# The live suite against real SSAS, installed on the runner in each server
-# mode. Weekly on main, to catch a change in the runner image or the
-# installer; on demand; and called by pull-request.yml for a change that
-# touches the SSAS code.
+# On this throwaway branch, for #563: builds the prototype scoot.exe, whose
+# SSAS source takes `authentication: windows`, and rehearses the run's own
+# script with it on a runner, against SSAS on localhost. Every login there is
+# NTLM's same-machine form: the rehearsal shows that the wiring holds, and
+# nothing of Kerberos.
 on:
-  workflow_call:
   workflow_dispatch:
-  schedule:
-    - cron: "0 18 * * 0" # schedules run on the default branch only
 
 permissions:
   contents: read
 
 jobs:
-  live:
-    name: Live suite (${{ matrix.mode }})
-    # Pinned: SSAS 2022 and its NTLM login are tried on Windows Server 2022
-    # only, and windows-latest has a tighter NTLM policy.
-    runs-on: windows-2022
+  build:
+    name: Build scoot.exe
+    runs-on: windows-2025
     timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - id: go
+        shell: bash
+        run: echo "version=$(sed -n 's/^ARG GO_VERSION=//p' Dockerfile)" >>"$GITHUB_OUTPUT"
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ steps.go.outputs.version }}
+      - name: Build scoot.exe
+        shell: bash
+        run: |
+          scripts/build-windows.sh dev "$RUNNER_TEMP/kit"
+          cp -r prototype/563/project prototype/563/run.ps1 "$RUNNER_TEMP/kit/"
+          sha256sum "$RUNNER_TEMP/kit/scoot.exe"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: scoot-563
+          path: ${{ runner.temp }}/kit
+
+  rehearse:
+    name: Rehearsal (${{ matrix.mode }})
+    needs: build
+    runs-on: windows-2022
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -29,36 +49,46 @@ jobs:
         shell: pwsh
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: actions/download-artifact@v7
         with:
-          go-version-file: go.mod
-      - name: Install SSAS, its databases and its accounts
-        run: ./scripts/ssas-runner/setup.ps1 -Mode ${{ matrix.mode }}
-      # The trace of #558, in place of the live suite on this throwaway
-      # branch: the same test binary, once as the runner's own account and
-      # once started under the read-only account's credential.
-      - name: Build the trace
+          name: scoot-563
+          path: C:\scoot-563
+      - name: Install SSAS, and with Tabular a SQL Server engine to load
         env:
-          CGO_ENABLED: "0"
+          SCOOT_563_SQLENGINE: ${{ matrix.mode == 'tabular' && '1' || '' }}
+        run: ./scripts/ssas-runner/setup.ps1 -Mode ${{ matrix.mode }}
+      # The runner's Tabular model is one small table, not Adventure Works.
+      - name: The runner's own Tabular statement
+        if: matrix.mode == 'tabular'
         run: |
-          cmd /c ver
-          go test -c -o C:\scoot-ssas\xmla.test.exe ./internal/xmla
-      - name: Trace, as the runner's account
+          $pad = Get-Content C:\scoot-563\project\queries\tab_sales.dax | Where-Object { $_ -match 'padding|^/\*|^\*/' }
+          ($pad + 'EVALUATE SELECTCOLUMNS(FILTER(t, MOD(t[id], 3) = <<chunk>>), "Order Number", t[name], "Line", t[id], "Amount", t[amount])') |
+            Set-Content C:\scoot-563\project\queries\tab_sales.dax
+          $connection = [Data.SqlClient.SqlConnection]::new("Server=localhost;User ID=sa;Password=$env:SCOOT_563_SA;Encrypt=True;TrustServerCertificate=True")
+          $connection.Open()
+          $command = $connection.CreateCommand()
+          $command.CommandText = 'CREATE DATABASE scoot_563'
+          $command.ExecuteNonQuery() | Out-Null
+          $connection.Close()
+      - name: The run's script, as the runner's account
         run: |
-          $trace = @('-test.run', '^TestSSPITrace$', '-test.v', '-sspi-mode', '${{ matrix.mode }}',
-            '-sspi-port', "$(if ($env:SCOOT_TEST_SSAS_TABULAR_PORT) { $env:SCOOT_TEST_SSAS_TABULAR_PORT } else { 0 })",
-            '-sspi-instance', "$env:SCOOT_TEST_SSAS_MULTIDIMENSIONAL_INSTANCE",
-            '-sspi-database', "$env:SCOOT_TEST_SSAS_TABULAR_DATABASE$env:SCOOT_TEST_SSAS_MULTIDIMENSIONAL_DATABASE")
-          $trace = $trace | Where-Object { $_ -ne '' }
-          if (-not $env:SCOOT_TEST_SSAS_MULTIDIMENSIONAL_INSTANCE) { $trace = $trace | Where-Object { $_ -ne '-sspi-instance' } }
-          $trace -join ' ' | Set-Content C:\scoot-ssas\trace-args.txt
-          & C:\scoot-ssas\xmla.test.exe @trace
-      - name: Trace, as the read-only account
+          icacls C:\scoot-563 /grant 'Everyone:(OI)(CI)F' /T | Out-Null
+          if ('${{ matrix.mode }}' -eq 'tabular') {
+            $env:TARGET_HOST = 'localhost'; $env:TARGET_USER = 'sa'; $env:TARGET_PASSWORD = $env:SCOOT_563_SA
+            C:\scoot-563\run.ps1 -Phase registered -SsasHost localhost -Domain '' -TabDatabase scoot -MdPort 2383
+          } else {
+            C:\scoot-563\run.ps1 -Phase registered -SsasHost localhost -Domain '' -NoLoad
+          }
+      - name: The handshake logs
+        if: always()
+        run: Get-ChildItem C:\scoot-563\out-*\sspi-*.log | ForEach-Object { "##### $($_.Name)"; Get-Content $_ }
+      - name: Doctor, as the read-only account
         if: always()
         run: |
           $credential = [pscredential]::new($env:SCOOT_TEST_SSAS_USER, (ConvertTo-SecureString $env:SCOOT_TEST_SSAS_PASSWORD -AsPlainText -Force))
-          $process = Start-Process C:\scoot-ssas\xmla.test.exe -Credential $credential -WorkingDirectory C:\scoot-ssas -Wait -PassThru `
-            -RedirectStandardOutput C:\scoot-ssas\reader-out.log -RedirectStandardError C:\scoot-ssas\reader-err.log `
-            -ArgumentList (Get-Content C:\scoot-ssas\trace-args.txt)
-          Get-Content C:\scoot-ssas\reader-out.log, C:\scoot-ssas\reader-err.log
+          $process = Start-Process (Get-Process -Id $PID).Path -Credential $credential -WorkingDirectory C:\scoot-563 -Wait -PassThru `
+            -RedirectStandardOutput C:\scoot-563\reader-out.log -RedirectStandardError C:\scoot-563\reader-err.log `
+            -ArgumentList '-NoProfile', '-NonInteractive', '-File', 'C:\scoot-563\run.ps1', '-Phase', 'restored', '-SsasHost', 'localhost', '-Domain', '""', '-TabDatabase', 'scoot', '-NoLoad', '-OutRoot', 'C:\scoot-563\reader'
+          Get-Content C:\scoot-563\reader-out.log, C:\scoot-563\reader-err.log
           "exit code $($process.ExitCode)"
+          Get-ChildItem C:\scoot-563\reader\out-*\sspi-*.log -ErrorAction SilentlyContinue | ForEach-Object { "##### $($_.Name)"; Get-Content $_ }

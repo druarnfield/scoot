@@ -132,6 +132,7 @@ func (l *loader) validateSource(source *Source) {
 			host: s.Host, port: s.Port, user: s.User, password: s.Password,
 			named: map[string]Value[string]{"database": s.Database, "instance": s.Instance},
 		})
+		c.login(s.login(), &s.Fields, "")
 		if s.seen["port"] && s.seen["instance"] {
 			c.add(s.At("instance"), "instance: it cannot be combined with port, because the port of an instance is looked up; remove one of the two")
 		}

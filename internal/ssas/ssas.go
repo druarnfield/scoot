@@ -33,6 +33,10 @@ type Config struct {
 	// or user@domain.
 	User     string
 	Password string
+	// Authentication is "windows" for a login as the Windows account scoot
+	// runs as, which only the Windows binary can; User and Password are
+	// then not read. Anything else is a user and a password.
+	Authentication string
 	// Trace, when set, is called with the plaintext of every frame the
 	// connection sends and receives. Nothing in it is redacted.
 	Trace func(TraceEvent)
@@ -79,10 +83,19 @@ func Open(ctx context.Context, cfg Config) (*Connection, error) {
 	c := &Connection{user: cfg.User, database: cfg.Database, cfg: cfg}
 	connected := false
 	user, domain := splitUser(cfg.User)
+	var windows *xmla.WindowsLogin
+	if cfg.Authentication == authenticationWindows {
+		var err error
+		if windows, err = windowsLogin(cfg); err != nil {
+			return nil, err
+		}
+		c.user = account()
+		user, domain = "", ""
+	}
 	dial := dialOf(ctx)
 	conn, err := xmla.Open(ctx, xmla.Config{
 		Host: cfg.Host, Port: cfg.Port, Instance: cfg.Instance, Database: cfg.Database,
-		User: user, Domain: domain, Password: cfg.Password, Trace: traceHook(cfg.Trace),
+		User: user, Domain: domain, Password: cfg.Password, Windows: windows, Trace: traceHook(cfg.Trace),
 		Dial: func(ctx context.Context, network, addr string) (net.Conn, error) {
 			// The lookup of an instance dials first; the last address
 			// dialled is the connection's.
@@ -92,6 +105,9 @@ func Open(ctx context.Context, cfg Config) (*Connection, error) {
 		},
 	})
 	if err != nil {
+		if windows != nil {
+			return nil, windowsOpenFailure(windows, c.addr, connected, err)
+		}
 		return nil, openFailure(cfg, c.addr, connected, err)
 	}
 	c.conn = conn

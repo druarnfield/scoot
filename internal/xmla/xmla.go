@@ -43,6 +43,11 @@ type Config struct {
 	// user@domain goes in User, with Domain empty.
 	User, Domain, Password string
 
+	// Windows, when set, logs in as the Windows account the process runs as,
+	// through Windows' own security interface, and User, Domain and Password
+	// are not read. Only the Windows binary can.
+	Windows *WindowsLogin
+
 	// Dial, when set, opens the socket in place of the net package. It is
 	// for injecting faults.
 	Dial func(ctx context.Context, network, addr string) (net.Conn, error)
@@ -52,6 +57,35 @@ type Config struct {
 	// slows the statement and counts against its time limit. A panic in it is
 	// not caught.
 	Trace func(TraceEvent)
+}
+
+// WindowsLogin is how a login as the running account is asked for.
+type WindowsLogin struct {
+	// Target is the target name Windows is asked for a ticket to, such as
+	// MSOLAPSvc.3/host. Empty asks for none.
+	Target string
+	// Chunk is the plaintext per sealed frame. Zero takes it from the
+	// security context.
+	Chunk int
+	// AppendPadding sends padding after the data where a frame would
+	// otherwise be refused. A switch of the trace.
+	AppendPadding bool
+	// Tamper is "flip" or "swap": the first frame received is spoiled
+	// before it is unsealed. A switch of the trace.
+	Tamper string
+	// Log, when set, is given a line for every call of the handshake and the
+	// first of the seal. No line holds a token's bytes.
+	Log func(line string)
+}
+
+// LoginInfo is what a login as the running account ended in.
+type LoginInfo struct {
+	// Package is the security package Windows chose: Kerberos or NTLM.
+	Package string
+	// Account is the account, as the security context names it.
+	Account string
+	// Target is the target name that was asked for.
+	Target string
 }
 
 // openLimit bounds the lookup, the connect and the login together (spec #123,
@@ -74,6 +108,10 @@ type Conn struct {
 	// sealed.
 	seal   sealer
 	frames frameReader
+	// release frees what the mechanism holds outside Go, if anything.
+	release func()
+	// windows is what a login as the running account ended in.
+	windows LoginInfo
 
 	trace    func(TraceEvent) // nil when nothing is traced
 	activity Activity
@@ -197,6 +235,24 @@ func (c *Conn) handshake(cfg Config) error {
 		user = cfg.Domain + `\` + cfg.User
 	}
 	var m mechanism = &ntlmMechanism{user: user, password: cfg.Password}
+	if cfg.Windows != nil {
+		var err error
+		if m, err = newWindowsMechanism(cfg.Windows); err != nil {
+			return &Error{Kind: Connection, text: "login", err: err}
+		}
+	}
+	if r, ok := m.(interface{ release() }); ok {
+		c.release = r.release
+	}
+	err := c.sealedSession(m)
+	if err != nil && c.release != nil {
+		c.release()
+		c.release = nil
+	}
+	return err
+}
+
+func (c *Conn) sealedSession(m mechanism) error {
 	if err := c.login(m); err != nil {
 		return err
 	}
@@ -204,9 +260,16 @@ func (c *Conn) handshake(cfg Config) error {
 	if err != nil {
 		return &Error{Kind: Response, text: "login", err: err}
 	}
+	if w, ok := m.(interface{ loginInfo() LoginInfo }); ok {
+		c.windows = w.loginInfo()
+	}
 	c.seal, c.frames.s = seal, seal
 	return c.beginSession()
 }
+
+// WindowsLogin is what a login as the running account ended in; the zero
+// value for a login with a password.
+func (c *Conn) WindowsLogin() LoginInfo { return c.windows }
 
 // Close ends the session and closes the socket. It sends EndSession, as
 // [MS-SSAS] 3.1.3.1 requires of a client, waits up to 5 seconds for the
@@ -228,6 +291,10 @@ func (c *Conn) Close() error {
 		c.endSession()
 	}
 	_ = c.nc.Close()
+	if c.release != nil {
+		c.release()
+		c.release = nil
+	}
 	return nil
 }
 

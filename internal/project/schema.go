@@ -157,8 +157,14 @@ type SSASSource struct {
 	Instance Value[string] `yaml:"instance"`
 	Database Value[string] `yaml:"database" scoot:"required"`
 	// User is written as Windows writes it: DOMAIN\user or user@domain.
-	User     Value[string] `yaml:"user" scoot:"required"`
-	Password Value[string] `yaml:"password" scoot:"required,ref"`
+	// They are required unless Authentication is windows, which refuses
+	// them (authentication.go).
+	User     Value[string] `yaml:"user"`
+	Password Value[string] `yaml:"password" scoot:"ref"`
+	// Authentication is one of AuthenticationValues and defaults to
+	// password: a Windows account with its password, over NTLM. Prototype
+	// for #563.
+	Authentication Value[string] `yaml:"authentication" default:"\"password\""`
 	// ChunkConnections is the limit on chunks read at once. It defaults to 4.
 	ChunkConnections int `yaml:"chunk_connections" default:"4" minimum:"1"`
 	// TimeLimitMinutes is the time limit for one statement. It defaults to

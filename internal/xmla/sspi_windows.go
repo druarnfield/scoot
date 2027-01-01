@@ -2,10 +2,13 @@
 
 package xmla
 
-// A spike for #558, on a throwaway branch: a mechanism and a sealer over
-// Windows' own security interface (SSPI), with the running account's
-// credential. It is written to be traced, not shipped: every call says what
-// it was given and what came back.
+// Windows authentication: a mechanism and a sealer over Windows' own security
+// interface (SSPI), package Negotiate, with the credential of the account the
+// process runs as. No password is held, and Windows chooses Kerberos or NTLM.
+//
+// A prototype for #563, on a throwaway branch, never merged. It is written to
+// be traced: with WindowsLogin.Log set, every call says what it was given and
+// what came back.
 
 import (
 	"bytes"
@@ -13,21 +16,93 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"syscall"
+	"time"
 	"unsafe"
 )
 
+// The eight declarations on secur32.dll, scoot's own (#552). The library is
+// loaded by its full path in the system directory, so that no secur32.dll
+// beside scoot.exe or on the search path is taken for it.
 var (
-	secur32                       = syscall.NewLazyDLL("secur32.dll")
-	procAcquireCredentialsHandle  = secur32.NewProc("AcquireCredentialsHandleW")
-	procInitializeSecurityContext = secur32.NewProc("InitializeSecurityContextW")
-	procQueryContextAttributes    = secur32.NewProc("QueryContextAttributesW")
-	procEncryptMessage            = secur32.NewProc("EncryptMessage")
-	procDecryptMessage            = secur32.NewProc("DecryptMessage")
-	procDeleteSecurityContext     = secur32.NewProc("DeleteSecurityContext")
-	procFreeCredentialsHandle     = secur32.NewProc("FreeCredentialsHandle")
-	procFreeContextBuffer         = secur32.NewProc("FreeContextBuffer")
+	sspiOnce sync.Once
+	sspiErr  error
+
+	procAcquireCredentialsHandle  *syscall.Proc
+	procInitializeSecurityContext *syscall.Proc
+	procQueryContextAttributes    *syscall.Proc
+	procEncryptMessage            *syscall.Proc
+	procDecryptMessage            *syscall.Proc
+	procDeleteSecurityContext     *syscall.Proc
+	procFreeCredentialsHandle     *syscall.Proc
+	procFreeContextBuffer         *syscall.Proc
 )
+
+// systemDirectory asks kernel32, which every process has loaded already.
+func systemDirectory() (string, error) {
+	get := syscall.NewLazyDLL("kernel32.dll").NewProc("GetSystemDirectoryW")
+	buf := make([]uint16, 512)
+	n, _, err := get.Call(uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)))
+	if n == 0 || int(n) >= len(buf) {
+		return "", fmt.Errorf("GetSystemDirectory: %v", err)
+	}
+	return syscall.UTF16ToString(buf[:n]), nil
+}
+
+func loadSSPI() error {
+	sspiOnce.Do(func() {
+		dir, err := systemDirectory()
+		if err != nil {
+			sspiErr = err
+			return
+		}
+		dll, err := syscall.LoadDLL(dir + `\secur32.dll`)
+		if err != nil {
+			sspiErr = err
+			return
+		}
+		for name, proc := range map[string]**syscall.Proc{
+			"AcquireCredentialsHandleW":  &procAcquireCredentialsHandle,
+			"InitializeSecurityContextW": &procInitializeSecurityContext,
+			"QueryContextAttributesW":    &procQueryContextAttributes,
+			"EncryptMessage":             &procEncryptMessage,
+			"DecryptMessage":             &procDecryptMessage,
+			"DeleteSecurityContext":      &procDeleteSecurityContext,
+			"FreeCredentialsHandle":      &procFreeCredentialsHandle,
+			"FreeContextBuffer":          &procFreeContextBuffer,
+		} {
+			if *proc, err = dll.FindProc(name); err != nil {
+				sspiErr = err
+				return
+			}
+		}
+	})
+	return sspiErr
+}
+
+// sspiRequirements is what every context asks for. Mutual authentication is
+// asked so that the server proves itself under Kerberos; delegation is never
+// asked.
+const sspiRequirements = iscReqMutualAuth | iscReqConfidentiality | iscReqIntegrity | iscReqReplayDetect | iscReqSequenceDetect | iscReqConnection
+
+var sspiConnections atomic.Int64
+
+// newWindowsMechanism is the mechanism of a login as the running account.
+func newWindowsMechanism(w *WindowsLogin) (mechanism, error) {
+	if err := loadSSPI(); err != nil {
+		return nil, fmt.Errorf("Windows' security interface could not be loaded: %w", err)
+	}
+	m := &sspiMechanism{pkg: "Negotiate", target: w.Target, req: sspiRequirements, chunk: w.Chunk, appendPadding: w.AppendPadding, tamper: w.Tamper}
+	id := sspiConnections.Add(1)
+	m.log = func(format string, args ...any) {
+		if w.Log != nil {
+			w.Log(fmt.Sprintf("[login %d] ", id) + fmt.Sprintf(format, args...))
+		}
+	}
+	return m, nil
+}
 
 const (
 	secpkgCredOutbound = 2
@@ -52,6 +127,7 @@ const (
 
 	secpkgAttrSizes           = 0
 	secpkgAttrNames           = 1
+	secpkgAttrKeyInfo         = 5
 	secpkgAttrPackageInfo     = 10
 	secpkgAttrNegotiationInfo = 12
 	secpkgAttrFlags           = 14
@@ -126,15 +202,17 @@ func utf16String(p *uint16) string {
 // sspiMechanism is the client side of a login through SSPI as the account
 // the process runs as.
 type sspiMechanism struct {
-	pkg    string // "Negotiate" or "NTLM"
+	pkg    string // "Negotiate"
 	target string // the target name, or empty for none (a NULL pointer)
 	req    uint32 // the context requirements asked for
-	// padOffer is the size of the padding buffer given to EncryptMessage; a
-	// negative value gives cbBlockSize.
-	padOffer int
-	chunk    int // the plaintext per frame; 0 is ntlmMaxChunk
+	chunk  int    // the plaintext per frame; 0 takes the context's cbMaxToken
+	// appendPadding sends padding that EncryptMessage returns after the data,
+	// as part of the frame's data, where the frame is otherwise refused. It
+	// is a switch of the trace.
+	appendPadding bool
 	// tamper, on the first frame received: "flip" changes one bit of the
-	// data, "swap" gives the halves the wrong way round.
+	// data, "swap" gives the halves the wrong way round. A switch of the
+	// trace: the frame must then be refused.
 	tamper string
 	log    func(format string, args ...any)
 
@@ -143,7 +221,17 @@ type sspiMechanism struct {
 	done              bool
 	attrs             uint32
 	calls             int
+	info              LoginInfo
+	seal              *sspiSealer
 }
+
+// lateToken is given a token the server sent after this side was complete.
+// It is dropped: the context is finished and takes no more.
+func (m *sspiMechanism) lateToken(token []byte) {
+	m.log("RESULT the server sent a token AFTER the client completed; it is dropped, not fed back: %s", describeToken(token))
+}
+
+func (m *sspiMechanism) loginInfo() LoginInfo { return m.info }
 
 func (m *sspiMechanism) Next(in []byte) ([]byte, bool, error) {
 	if m.done {
@@ -217,13 +305,17 @@ func (m *sspiMechanism) Next(in []byte) ([]byte, bool, error) {
 	switch st {
 	case secEOK, secIContinueNeeded:
 	default:
-		return nil, false, fmt.Errorf("InitializeSecurityContext: 0x%08x %s", st, name)
+		return nil, false, fmt.Errorf("InitializeSecurityContext for target %s: 0x%08x %s%s", targetText, st, name, sspiMeaning(st))
 	}
 	m.haveCtx = true
 	m.attrs = attrs
 	m.done = st == secEOK
 	out = out[:outBuf.cb]
 	m.log("  output %s", describeToken(out))
+	if m.done {
+		ft := syscall.Filetime{LowDateTime: uint32(expiry), HighDateTime: uint32(expiry >> 32)}
+		m.log("  the context's expiry, as Windows gave it: %s", time.Unix(0, ft.Nanoseconds()).UTC().Format(time.RFC3339))
+	}
 	return out, m.done, nil
 }
 
@@ -234,7 +326,7 @@ func (m *sspiMechanism) describe() (secSizes, error) {
 	if status(r) != secEOK {
 		return sizes, fmt.Errorf("QueryContextAttributes(SIZES): 0x%08x", status(r))
 	}
-	m.log("context SIZES: cbMaxToken %d, cbMaxSignature %d, cbBlockSize %d, cbSecurityTrailer %d",
+	m.log("RESULT context SIZES: cbMaxToken %d, cbMaxSignature %d, cbBlockSize %d, cbSecurityTrailer %d",
 		sizes.maxToken, sizes.maxSignature, sizes.blockSize, sizes.securityTrailer)
 
 	var nego struct {
@@ -243,8 +335,9 @@ func (m *sspiMechanism) describe() (secSizes, error) {
 	}
 	r, _, _ = procQueryContextAttributes.Call(uintptr(unsafe.Pointer(&m.ctx)), secpkgAttrNegotiationInfo, uintptr(unsafe.Pointer(&nego)))
 	if status(r) == secEOK && nego.info != nil {
-		m.log("context NEGOTIATION_INFO: package %q, negotiation state %d (0 is complete), package cbMaxToken %d",
-			utf16String(nego.info.name), nego.state, nego.info.maxToken)
+		m.info.Package = utf16String(nego.info.name)
+		m.log("RESULT context NEGOTIATION_INFO: package %q, negotiation state %d (0 is complete), package cbMaxToken %d",
+			m.info.Package, nego.state, nego.info.maxToken)
 		procFreeContextBuffer.Call(uintptr(unsafe.Pointer(nego.info)))
 	} else {
 		m.log("context NEGOTIATION_INFO: 0x%08x", status(r))
@@ -257,6 +350,18 @@ func (m *sspiMechanism) describe() (secSizes, error) {
 	} else {
 		m.log("context PACKAGE_INFO: 0x%08x", status(r))
 	}
+	var key struct {
+		signatureName, encryptName  *uint16
+		keySize, signature, encrypt uint32
+	}
+	r, _, _ = procQueryContextAttributes.Call(uintptr(unsafe.Pointer(&m.ctx)), secpkgAttrKeyInfo, uintptr(unsafe.Pointer(&key)))
+	if status(r) == secEOK {
+		m.log("RESULT context KEY_INFO: encryption %q, signature %q, key of %d bits", utf16String(key.encryptName), utf16String(key.signatureName), key.keySize)
+		procFreeContextBuffer.Call(uintptr(unsafe.Pointer(key.encryptName)))
+		procFreeContextBuffer.Call(uintptr(unsafe.Pointer(key.signatureName)))
+	} else {
+		m.log("context KEY_INFO: 0x%08x", status(r))
+	}
 	var flags uint32
 	r, _, _ = procQueryContextAttributes.Call(uintptr(unsafe.Pointer(&m.ctx)), secpkgAttrFlags, uintptr(unsafe.Pointer(&flags)))
 	if status(r) == secEOK {
@@ -267,7 +372,8 @@ func (m *sspiMechanism) describe() (secSizes, error) {
 	var names struct{ user *uint16 }
 	r, _, _ = procQueryContextAttributes.Call(uintptr(unsafe.Pointer(&m.ctx)), secpkgAttrNames, uintptr(unsafe.Pointer(&names)))
 	if status(r) == secEOK && names.user != nil {
-		m.log("context NAMES: %q", utf16String(names.user))
+		m.info.Account = utf16String(names.user)
+		m.log("context NAMES: %q", m.info.Account)
 		procFreeContextBuffer.Call(uintptr(unsafe.Pointer(names.user)))
 	} else {
 		m.log("context NAMES: 0x%08x", status(r))
@@ -283,17 +389,35 @@ func (m *sspiMechanism) Sealer() (sealer, error) {
 	if err != nil {
 		return nil, err
 	}
+	m.info.Target = m.target
+	m.log("RESULT the handshake took %d calls of InitializeSecurityContext; target asked %q", m.calls, m.target)
 	if m.attrs&iscReqConfidentiality == 0 {
-		return nil, errors.New("the context has no confidentiality; refusing to send anything unsealed")
+		return nil, errors.New("the security context Windows made has no confidentiality; nothing is sent unsealed")
 	}
+	if m.attrs&iscReqDelegate != 0 {
+		m.log("RESULT the context came back with DELEGATE, which was not asked")
+	}
+	// The frame's plaintext: the most the context says a token holds, as the
+	// NTLM constant is NTLM's, within the frame's 16-bit field.
 	chunk := m.chunk
 	if chunk == 0 {
-		chunk = ntlmMaxChunk
+		chunk = int(min(sizes.maxToken, frameFieldMax))
 	}
-	return &sspiSealer{m: m, sizes: sizes, chunk: chunk}, nil
+	if chunk <= 0 || sizes.securityTrailer == 0 || sizes.securityTrailer > frameFieldMax {
+		return nil, fmt.Errorf("the security context's sizes do not fit a sealed frame: cbMaxToken %d, cbSecurityTrailer %d", sizes.maxToken, sizes.securityTrailer)
+	}
+	m.log("RESULT plaintext per sealed frame: %d bytes", chunk)
+	m.seal = &sspiSealer{m: m, sizes: sizes, chunk: chunk}
+	return m.seal, nil
 }
 
-func (m *sspiMechanism) close() {
+// release frees the context and the credential handle. Nothing can be sealed
+// afterwards.
+func (m *sspiMechanism) release() {
+	if s := m.seal; s != nil {
+		m.log("RESULT at close: %d frames sealed, %d unsealed, %d EncryptMessage calls came back with padding, largest data received in one frame %d bytes; %v",
+			s.sealed, s.unsealed, s.padded, s.largest, s.shapes)
+	}
 	if m.haveCtx {
 		procDeleteSecurityContext.Call(uintptr(unsafe.Pointer(&m.ctx)))
 		m.haveCtx = false
@@ -304,24 +428,63 @@ func (m *sspiMechanism) close() {
 	}
 }
 
+// sspiMeaning puts the statuses a login meets into words.
+func sspiMeaning(st uint32) string {
+	switch st {
+	case 0x80090322:
+		return " (SEC_E_WRONG_PRINCIPAL: the target name is not the server's)"
+	case 0x80090303:
+		return " (SEC_E_TARGET_UNKNOWN: no account has the target name)"
+	case 0x8009030c:
+		return " (SEC_E_LOGON_DENIED)"
+	case 0x80090311:
+		return " (SEC_E_NO_AUTHENTICATING_AUTHORITY: no domain controller could be reached)"
+	case 0x8009030e:
+		return " (SEC_E_NO_CREDENTIALS)"
+	case 0x80090308:
+		return " (SEC_E_INVALID_TOKEN)"
+	case 0x8009030f:
+		return " (SEC_E_MESSAGE_ALTERED)"
+	case 0x80090310:
+		return " (SEC_E_OUT_OF_SEQUENCE)"
+	}
+	return ""
+}
+
 // sspiSealer seals with EncryptMessage and unseals with DecryptMessage. It
-// holds no key and no sequence number.
+// holds no key and no sequence number: SSPI counts for itself.
 type sspiSealer struct {
 	m     *sspiMechanism
 	sizes secSizes
 	chunk int
 
 	sealed, unsealed int
-	padded           int            // calls that came back with padding
-	shapes           map[string]int // "sent data/token" and "received data/token" sizes
+	padded           int            // EncryptMessage calls that came back with padding
+	largest          int            // the largest data received in one frame
+	shapes           map[string]int // token sizes, sent and received
 }
 
-func (s *sspiSealer) shape(kind string, data, token int) {
+func (s *sspiSealer) shape(kind string, token int) {
 	if s.shapes == nil {
 		s.shapes = map[string]int{}
 	}
 	s.shapes[fmt.Sprintf("%s token %d bytes", kind, token)]++
-	_ = data
+}
+
+// tokenHead describes a per-message token by its clear fields only, never
+// its bytes: under Kerberos the RFC 4121 header, which holds the sequence
+// number; under NTLM the sequence number at the end of the signature.
+func tokenHead(token []byte) string {
+	switch {
+	case len(token) >= 16 && token[0] == 0x05 && token[1] == 0x04:
+		return fmt.Sprintf("%d bytes, an RFC 4121 wrap token: flags 0x%02x, EC %d, RRC %d, sequence number %d",
+			len(token), token[2], binary.BigEndian.Uint16(token[4:]), binary.BigEndian.Uint16(token[6:]), binary.BigEndian.Uint64(token[8:]))
+	case len(token) == 16 && binary.LittleEndian.Uint32(token) == 1:
+		return fmt.Sprintf("16 bytes, an NTLM signature: sequence number %d", binary.LittleEndian.Uint32(token[12:]))
+	case len(token) >= 2:
+		return fmt.Sprintf("%d bytes, first two 0x%02x%02x", len(token), token[0], token[1])
+	}
+	return fmt.Sprintf("%d bytes", len(token))
 }
 
 func (s *sspiSealer) Seal(plain []byte) (data, token []byte, err error) {
@@ -329,11 +492,8 @@ func (s *sspiSealer) Seal(plain []byte) (data, token []byte, err error) {
 		return nil, nil, errors.New("nothing to seal")
 	}
 	data = append([]byte(nil), plain...)
-	token = make([]byte, max(int(s.sizes.securityTrailer), 1))
-	offer := s.m.padOffer
-	if offer < 0 {
-		offer = int(s.sizes.blockSize)
-	}
+	token = make([]byte, s.sizes.securityTrailer)
+	offer := int(s.sizes.blockSize)
 	pad := bytes.Repeat([]byte{0xAA}, max(offer, 1))
 	bufs := [3]secBuffer{
 		{cb: s.sizes.securityTrailer, typ: secbufferToken, buf: &token[0]},
@@ -343,31 +503,47 @@ func (s *sspiSealer) Seal(plain []byte) (data, token []byte, err error) {
 	desc := secBufferDesc{count: 3, buffers: &bufs[0]}
 	r, _, _ := procEncryptMessage.Call(uintptr(unsafe.Pointer(&s.m.ctx)), 0, uintptr(unsafe.Pointer(&desc)), 0)
 	s.sealed++
-	untouched := bytes.Equal(pad, bytes.Repeat([]byte{0xAA}, len(pad)))
-	if s.sealed <= 4 || status(r) != secEOK {
-		s.m.log("EncryptMessage %d (QOP 0, sequence 0): buffers given TOKEN %d, DATA %d, PADDING %d; = 0x%08x; came back TOKEN %d, DATA %d, PADDING %d (padding bytes untouched: %v); token %x; data changed: %v",
-			s.sealed, s.sizes.securityTrailer, len(plain), offer, status(r), bufs[0].cb, bufs[1].cb, bufs[2].cb, untouched,
-			token[:min(int(bufs[0].cb), len(token))], !bytes.Equal(data, plain))
+	padding := int(bufs[2].cb)
+	if s.sealed <= 4 || status(r) != secEOK || padding != 0 && s.padded < 4 {
+		s.m.log("EncryptMessage %d (QOP 0, sequence 0): buffers given TOKEN %d, DATA %d, PADDING %d; = 0x%08x; came back TOKEN %d, DATA %d, PADDING %d; token %s",
+			s.sealed, s.sizes.securityTrailer, len(plain), offer, status(r), bufs[0].cb, bufs[1].cb, padding, tokenHead(token[:min(int(bufs[0].cb), len(token))]))
 	}
 	if status(r) != secEOK {
-		return nil, nil, fmt.Errorf("EncryptMessage: 0x%08x", status(r))
+		return nil, nil, fmt.Errorf("EncryptMessage: 0x%08x%s", status(r), sspiMeaning(status(r)))
 	}
-	if bufs[2].cb != 0 || !untouched {
+	data, token = data[:bufs[1].cb], token[:bufs[0].cb]
+	if padding != 0 {
 		s.padded++
+		// A sealed frame has a place for the data and for the token, and
+		// none for padding.
+		if !s.m.appendPadding {
+			return nil, nil, fmt.Errorf("Windows sealed a message of %d bytes with %d bytes of padding (package %s), and a sealed frame cannot carry padding", len(plain), padding, s.m.info.Package)
+		}
+		data = append(data, pad[:padding]...)
 	}
-	s.shape("sent", int(bufs[1].cb), int(bufs[0].cb))
-	// The frame has no place for padding: the data and the token are sent,
-	// and the server's answer says whether that was the whole message.
-	return data[:bufs[1].cb], token[:bufs[0].cb], nil
+	s.shape("sent", len(token))
+	return data, token, nil
 }
+
+// padsData reports whether the data of a frame may be longer than its
+// plaintext: only under the trace's switch.
+func (s *sspiSealer) padsData() bool { return s.m.appendPadding }
 
 func (s *sspiSealer) Unseal(data, token []byte) ([]byte, error) {
 	if len(data) == 0 || len(token) == 0 {
 		return nil, fmt.Errorf("a frame with %d bytes of data and %d of token", len(data), len(token))
 	}
 	s.unsealed++
+	s.largest = max(s.largest, len(data))
+	head := tokenHead(token)
 	if s.unsealed == 1 && s.m.tamper != "" {
-		return nil, s.tampered(data, token)
+		switch s.m.tamper {
+		case "flip":
+			data[len(data)/2] ^= 1
+		case "swap":
+			data, token = token, data
+		}
+		s.m.log("RESULT the first received frame is tampered with (%s) before DecryptMessage; it must be refused", s.m.tamper)
 	}
 	bufs := [2]secBuffer{
 		{cb: uint32(len(data)), typ: secbufferData, buf: &data[0]},
@@ -375,44 +551,27 @@ func (s *sspiSealer) Unseal(data, token []byte) ([]byte, error) {
 	}
 	desc := secBufferDesc{count: 2, buffers: &bufs[0]}
 	var qop uint32
-	tokenHex := fmt.Sprintf("%x", token)
 	r, _, _ := procDecryptMessage.Call(uintptr(unsafe.Pointer(&s.m.ctx)), uintptr(unsafe.Pointer(&desc)), 0, uintptr(unsafe.Pointer(&qop)))
-	if s.unsealed <= 4 || status(r) != secEOK {
-		s.m.log("DecryptMessage %d (sequence 0): buffers given DATA %d, TOKEN %d, as the frame held them; = 0x%08x; came back DATA %d, TOKEN %d, QOP 0x%x; token %s",
-			s.unsealed, len(data), len(token), status(r), bufs[0].cb, bufs[1].cb, qop, tokenHex)
+	moved := bufs[0].buf != &data[0]
+	if s.unsealed <= 4 || status(r) != secEOK || moved || int(bufs[0].cb) != len(data) {
+		s.m.log("DecryptMessage %d (sequence 0): buffers given DATA %d, TOKEN %d, as the frame held them; = 0x%08x; came back DATA %d (moved within the buffer: %v), TOKEN %d, QOP 0x%x; token %s",
+			s.unsealed, len(data), len(token), status(r), bufs[0].cb, moved, bufs[1].cb, qop, head)
 	}
 	if status(r) != secEOK {
-		return nil, fmt.Errorf("DecryptMessage: 0x%08x", status(r))
+		return nil, fmt.Errorf("DecryptMessage: 0x%08x%s", status(r), sspiMeaning(status(r)))
 	}
-	s.shape("received", len(data), len(token))
-	return data[:bufs[0].cb], nil
-}
-
-// tampered gives DecryptMessage a frame that is not what the server sent,
-// and reports what it said. The connection is of no use afterwards.
-func (s *sspiSealer) tampered(data, token []byte) error {
-	d, k := data, token
-	switch s.m.tamper {
-	case "flip":
-		d[len(d)/2] ^= 1
-	case "swap":
-		d, k = token, data
+	s.shape("received", len(token))
+	if bufs[0].buf == nil || int(bufs[0].cb) > len(data) {
+		return nil, fmt.Errorf("DecryptMessage gave back %d bytes for a frame of %d", bufs[0].cb, len(data))
 	}
-	bufs := [2]secBuffer{
-		{cb: uint32(len(d)), typ: secbufferData, buf: &d[0]},
-		{cb: uint32(len(k)), typ: secbufferToken, buf: &k[0]},
-	}
-	desc := secBufferDesc{count: 2, buffers: &bufs[0]}
-	var qop uint32
-	r, _, _ := procDecryptMessage.Call(uintptr(unsafe.Pointer(&s.m.ctx)), uintptr(unsafe.Pointer(&desc)), 0, uintptr(unsafe.Pointer(&qop)))
-	s.m.log("DecryptMessage of a tampered frame (%s; DATA %d, TOKEN %d) = 0x%08x", s.m.tamper, len(d), len(k), status(r))
-	return fmt.Errorf("tampered frame (%s): DecryptMessage said 0x%08x", s.m.tamper, status(r))
+	return unsafe.Slice(bufs[0].buf, bufs[0].cb), nil
 }
 
 func (s *sspiSealer) MaxChunk() int { return s.chunk }
 
-// --- Tokens, described by their structure. The log is public: the bytes of
-// a token, which hold the NTLM response, are never printed.
+// --- Tokens, described by their structure. The log is brought back from the
+// machine: the bytes of a token, which hold the NTLM response or a Kerberos
+// ticket, are never printed.
 
 var ntlmFlagNames = []struct {
 	bit  uint32

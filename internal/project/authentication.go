@@ -30,6 +30,10 @@ func (s *SQLServerSource) login() sqlServerLogin {
 	return sqlServerLogin{s.Authentication, s.User, s.Password}
 }
 
+func (s *SSASSource) login() sqlServerLogin {
+	return sqlServerLogin{s.Authentication, s.User, s.Password}
+}
+
 // login checks the login keys. fields is the mapping they are in and what
 // starts a problem about the mapping as a whole, as the decoder's do. A user
 // and a password are required unless the file says windows itself: a
@@ -111,6 +115,14 @@ func (e *Environment) NeededEnvVars(lookup Lookup) []string {
 // see Environment.NeededEnvVars.
 func (s *Source) NeededEnvVars(lookup Lookup) []string {
 	all := s.EnvVars()
+	if s.Type == SourceSSAS {
+		return needed(all, s.SSAS.login(), func(r *refs) {
+			ref(r, s.SSAS.Host)
+			ref(r, s.SSAS.Port)
+			ref(r, s.SSAS.Instance)
+			ref(r, s.SSAS.Database)
+		}, lookup)
+	}
 	if s.Type != SourceSQLServer {
 		return all
 	}

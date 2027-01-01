@@ -72,6 +72,7 @@ func (g *schemaGen) source(kind string) (map[string]any, error) {
 		out := g.object(reflect.TypeFor[SSASSource](), "An SSAS source")
 		// An instance's port is looked up, so a source never gives both.
 		out["not"] = map[string]any{"required": []any{"port", "instance"}}
+		out["oneOf"] = loginRule()
 		return out, nil
 	case SourceLocal:
 		return g.object(reflect.TypeFor[LocalSource](), "A local file source"), nil
@@ -107,6 +108,7 @@ var enums = map[string][]string{
 
 	"Environment.Authentication":     AuthenticationValues,
 	"SQLServerSource.Authentication": AuthenticationValues,
+	"SSASSource.Authentication":      AuthenticationValues,
 
 	"Environment.Encrypt":     EncryptValues,
 	"Environment.TLSMin":      TLSVersions,

@@ -236,8 +236,7 @@ func (s *Source) EnvVars() []string {
 		ref(&r, s.SSAS.Port)
 		ref(&r, s.SSAS.Instance)
 		ref(&r, s.SSAS.Database)
-		ref(&r, s.SSAS.User)
-		ref(&r, s.SSAS.Password)
+		s.SSAS.login().refs(&r)
 	case SourceLocal:
 		ref(&r, s.Local.Root)
 	case SourceSFTP:
@@ -381,9 +380,11 @@ type ResolvedSSASSource struct {
 	Port     int
 	Instance string
 	Database string
-	// User is as written: DOMAIN\user or user@domain.
+	// User is as written: DOMAIN\user or user@domain. Under windows it and
+	// Password are empty.
 	User             string
 	Password         string
+	Authentication   string
 	ChunkConnections int
 	TimeLimitMinutes int
 }
@@ -396,11 +397,10 @@ func (s *SSASSource) ResolveAt(path string, lookup Lookup) (ResolvedSSASSource, 
 		Host:             resolve(r, "host", s.Host, ""),
 		Instance:         resolve(r, "instance", s.Instance, ""),
 		Database:         resolve(r, "database", s.Database, ""),
-		User:             resolve(r, "user", s.User, ""),
-		Password:         resolve(r, "password", s.Password, ""),
 		ChunkConnections: DefaultChunkConnections,
 		TimeLimitMinutes: DefaultTimeLimitMinutes,
 	}
+	out.Authentication, out.User, out.Password = r.login(s.login())
 	if !s.Instance.IsSet() {
 		out.Port = resolve(r, "port", s.Port, DefaultSSASPort)
 	}

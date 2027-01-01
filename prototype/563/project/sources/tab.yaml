@@ -1,0 +1,7 @@
+# Tabular, the default instance, by the default port.
+type: ssas
+host: {env: SSAS_HOST}
+database: {env: SSAS_TAB_DATABASE}
+authentication: {env: SSAS_AUTHENTICATION}
+user: {env: SSAS_USER}
+password: {env: SSAS_PASSWORD}

@@ -56,7 +56,8 @@ func appendSealed(out []byte, s sealer, plain []byte) ([]byte, error) {
 		if len(data) > frameFieldMax || len(token) > frameFieldMax {
 			return nil, errOversizeFrame
 		}
-		if len(data) != n {
+		pads, _ := s.(interface{ padsData() bool })
+		if len(data) != n && (pads == nil || !pads.padsData()) {
 			return nil, errors.New("xmla: the sealer changed the length of the data, which a sealed frame cannot carry")
 		}
 		out = binary.LittleEndian.AppendUint16(out, uint16(len(data)))

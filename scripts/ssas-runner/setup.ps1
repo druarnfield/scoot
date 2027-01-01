@@ -34,7 +34,16 @@ $reader = "$env:COMPUTERNAME\scootreader"
 # The administrator is named itself, not through BUILTIN\Administrators: a
 # process started with its credential has a token without that membership.
 $watch = [Diagnostics.Stopwatch]::StartNew()
-choco install sql-server-2022 -y --no-progress --params "'/FEATURES=AS /ASSERVERMODE=$($Mode.ToUpper()) /INSTANCENAME=$instance /ASSYSADMINACCOUNTS=$admin'"
+# The rehearsal of #563 wants a SQL Server engine beside SSAS, to load.
+$features, $engine = 'AS', ''
+if ($env:SCOOT_563_SQLENGINE) {
+    $sa = [guid]::NewGuid().ToString('N') + 'Aa1'
+    Write-Host "::add-mask::$sa"
+    $me = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+    $features, $engine = 'AS,SQLENGINE', " /TCPENABLED=1 /SECURITYMODE=SQL /SAPWD=$sa /SQLSYSADMINACCOUNTS=$me"
+    "SCOOT_563_SA=$sa" >> $env:GITHUB_ENV
+}
+choco install sql-server-2022 -y --no-progress --params "'/FEATURES=$features /ASSERVERMODE=$($Mode.ToUpper()) /INSTANCENAME=$instance /ASSYSADMINACCOUNTS=$admin$engine'"
 $code = $LASTEXITCODE
 "install took $([int]$watch.Elapsed.TotalSeconds)s, exit code $code"
 if ($code -notin 0, 3010) {
