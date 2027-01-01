@@ -46,6 +46,10 @@ _Avoid_: Target (a target is a table), profile, connection
 Logging in to a SQL Server or an SSAS server as the Windows account that scoot is running as, with no user or password given. An environment, a SQL Server source or an SSAS source asks for it by name; scoot never falls back to it.
 _Avoid_: Integrated authentication (that would take in Kerberos from Linux, which scoot does not do), trusted connection, single sign-on
 
+**Target name**:
+The name scoot gives Windows for the SSAS service it is logging in to under **Windows authentication**, which Windows uses to ask for Kerberos.
+_Avoid_: SPN for what scoot asks (an SPN is what an administrator registers on the server's account; when no SPN matches the target name, Windows logs in by NTLM)
+
 **Windows account login**:
 Logging in to a SQL Server as a Windows account that the file names, with its password: a `user` written `DOMAIN\name`. Not **Windows authentication**, which is the account scoot runs as and takes no password.
 
