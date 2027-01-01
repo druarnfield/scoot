@@ -58,6 +58,9 @@ No password goes on a command line or in a file on the client.
 
 ## The cases
 
+The `load` phase is the runs alone: it checks that the target takes the login
+first, and asks for the password again until it does.
+
 | Phase | Case | What it is |
 |---|---|---|
 | registered | witness | `Invoke-ASCmd` with integrated security, both instances, then `klist` |
@@ -72,5 +75,9 @@ No password goes on a command line or in a file on the client.
 | | 11 | `doctor` with frames of 2888 bytes |
 | removed | witness, 21, 22, 23 | the witness, `doctor`, `run`, `doctor` by the full name, with no SPN |
 | restored | witness, 31 | the witness and `doctor`, with the SPNs back |
+| load | 41, 42 | `run`, all three pipelines, twice |
+| | 43 | `run` of one pipeline with frames of 2888 bytes |
+| | 44, 45 | `run` with no target name, and of one pipeline by the server's address |
+| | 46 | `doctor` |
 
 The tickets are purged before every case, and listed after it.
