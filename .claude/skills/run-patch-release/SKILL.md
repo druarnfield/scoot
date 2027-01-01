@@ -35,9 +35,9 @@ As `run-spec` section 5, with these differences.
 
 ## 4. When no ticket is open
 
-In this order. Each step is done when its line in `landed.md` says what was run and how it ended.
+In this order. Each step is done when its line in `landed.md` says what was run and how it ended. A call you take in these steps that the procedure does not settle (what one of its words means here, what is left out) is put to the observer like any other and gets its line in `calls.md`.
 
-1. `scripts/agents/integration.sh --wait` passes.
+1. `scripts/agents/integration.sh --wait` passes. It fails when `origin/main` has moved on since the branch was cut: merge `origin/main` into the integration branch, land that, and run it again, so that the steps below run on what the merge will make.
 2. **The review.** The `code-review` skill on the integration branch's diff from `main`. There are no audits. You and the observer settle, finding by finding, which are fixed now and which are filed as issues.
 3. **The fix pass,** as `run-spec` section 7, step 4, from the review and `fix-list.md`.
 4. **The version.** Run the script that `releasing.md`, "The version", names, with the milestone's version, and land the change.
@@ -50,7 +50,7 @@ In this order. Each step is done when its line in `landed.md` says what was run 
 
 ## 5. The pull request
 
-Open it to `main`, ready and not a draft, when section 4 is done and nothing is in `waiting.md` but tickets the owner has put out of the release. Its body has, in this order:
+Open it to `main`, ready and not a draft, when section 4 is done, `integration.sh --wait` passes once more, and nothing is in `waiting.md` but tickets the owner has put out of the release. Its body has, in this order:
 
 - **Decided without the owner:** every line of `calls.md`, each with the question, both answers and what was done. This is what the owner reads before merging, so none is left out or shortened to a count.
 - **Put out of the release:** each ticket, and why.
