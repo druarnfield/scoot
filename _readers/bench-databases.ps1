@@ -42,7 +42,13 @@ $fact = New-Table 'bench_fact' $Rows @(
 $fact.measures = @(
     @{ name = 'Total Amount'; expression = 'SUM(bench_fact[amount])' },
     @{ name = 'Total Quantity'; expression = 'SUM(bench_fact[quantity])' },
-    @{ name = 'Orders'; expression = 'COUNTROWS(bench_fact)' }
+    @{ name = 'Orders'; expression = 'COUNTROWS(bench_fact)' },
+    # Blank for three customers in four: a customer has one channel. Columns
+    # of one table exist together or not at all in MDX, so a mostly empty
+    # result over this table is made of measures that are blank.
+    @{ name = 'Web Amount'; expression = 'CALCULATE(SUM(bench_fact[amount]), bench_fact[channel] = "web")' },
+    @{ name = 'Web Quantity'; expression = 'CALCULATE(SUM(bench_fact[quantity]), bench_fact[channel] = "web")' },
+    @{ name = 'Web Orders'; expression = 'CALCULATE(COUNTROWS(bench_fact), bench_fact[channel] = "web")' }
 )
 
 # The wide table: 30 columns, two rows for each five of the fact.

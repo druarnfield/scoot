@@ -1,0 +1,3 @@
+SELECT {[Measures].[Web Amount], [Measures].[Web Quantity], [Measures].[Web Orders]} ON COLUMNS,
+  [bench_fact].[customer].[customer].MEMBERS * [bench_fact].[day].[day].MEMBERS ON ROWS
+FROM [Model]

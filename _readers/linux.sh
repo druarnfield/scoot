@@ -34,15 +34,30 @@ case "$mode" in
 esac
 
 # The release's reader from its tag, and this branch's with the decode stage.
+# With CLIENT they are built as the release's image is, in the base stage of
+# the Dockerfile (Enterprise Linux 9, its GCC, the pinned Go), so that they
+# run on an older Linux than this one.
+build() { # build DIRECTORY COMMIT OUT [FLAG...]
+    local directory=$1 commit=$2 out=$3
+    shift 3
+    if [ -z "${CLIENT:-}" ]; then
+        (cd "$directory" && go build -trimpath -buildvcs=false -ldflags="-X main.commit=$commit" "$@" -o "$work/$out" ./_readers/scootread)
+        return
+    fi
+    docker image inspect scoot-550-base >/dev/null 2>&1 || docker build -q --target base -t scoot-550-base "$root" >/dev/null
+    docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -e GOPATH=/tmp/go -e GOCACHE=/tmp/cache -e GOFLAGS=-modcacherw \
+        -v "$directory:/src" -v "$work:/out" -v scoot-550-go:/tmp/go -v scoot-550-cache:/tmp/cache -w /src scoot-550-base \
+        go build -trimpath -buildvcs=false -ldflags="-X main.commit=$commit" "$@" -o "/out/$out" ./_readers/scootread
+}
 if [ ! -x "$work/scootread-0.3.2" ]; then
     rm -rf "$work/v032"
-    git -C "$root" worktree add --detach "$work/v032" v0.3.2 >/dev/null
+    git -C "$root" worktree add --detach "$work/v032" v0.3.2 >/dev/null 2>&1
     mkdir -p "$work/v032/_readers"
     cp -r "$here/scootread" "$work/v032/_readers/"
-    (cd "$work/v032" && go build -trimpath -buildvcs=false -ldflags="-X main.commit=$(git -C "$root" rev-parse 'v0.3.2^{commit}')" -o "$work/scootread-0.3.2" ./_readers/scootread)
+    build "$work/v032" "$(git -C "$root" rev-parse 'v0.3.2^{commit}')" scootread-0.3.2
     git -C "$root" worktree remove --force "$work/v032"
 fi
-(cd "$root" && go build -tags decode -trimpath -buildvcs=false -ldflags="-X main.commit=$(git rev-parse HEAD)" -o "$work/scootread-decode" ./_readers/scootread)
+build "$root" "$(git -C "$root" rev-parse HEAD)" scootread-decode -tags decode
 
 client=${CLIENT:-}
 server=${SERVER:-$SCOOT_TEST_SSAS_HOST}
