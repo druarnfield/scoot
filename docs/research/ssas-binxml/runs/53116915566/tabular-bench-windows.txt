@@ -1,0 +1,66 @@
+goos: windows
+goarch: amd64
+pkg: github.com/druarnfield/scoot/internal/xmla
+cpu: AMD EPYC 9V74 80-Core Processor                
+BenchmarkOffline/tabular-dax-bench-wide/text-4         	       2	 774808850 ns/op	 261.59 MB/s	      7748 ns/row	    129064 rows/s	43208072 B/op	 2917911 allocs/op
+BenchmarkOffline/tabular-dax-bench-wide/text-4         	       2	 774415850 ns/op	 261.72 MB/s	      7744 ns/row	    129130 rows/s	43208040 B/op	 2917910 allocs/op
+BenchmarkOffline/tabular-dax-bench-wide/text-4         	       2	 770079050 ns/op	 263.20 MB/s	      7701 ns/row	    129857 rows/s	43208056 B/op	 2917910 allocs/op
+BenchmarkOffline/tabular-dax-bench-wide/text-4         	       2	 769461100 ns/op	 263.41 MB/s	      7695 ns/row	    129961 rows/s	43208112 B/op	 2917910 allocs/op
+BenchmarkOffline/tabular-dax-bench-wide/text-4         	       2	 776955000 ns/op	 260.87 MB/s	      7770 ns/row	    128708 rows/s	43208064 B/op	 2917910 allocs/op
+BenchmarkOffline/tabular-dax-bench-wide/text-4         	       2	 775900350 ns/op	 261.22 MB/s	      7759 ns/row	    128883 rows/s	43208080 B/op	 2917910 allocs/op
+BenchmarkOffline/tabular-dax-bench-wide/binary-4       	       6	 195068850 ns/op	 291.17 MB/s	      1951 ns/row	    512640 rows/s	20540896 B/op	 1120114 allocs/op
+BenchmarkOffline/tabular-dax-bench-wide/binary-4       	       6	 194528033 ns/op	 291.98 MB/s	      1945 ns/row	    514065 rows/s	20540925 B/op	 1120114 allocs/op
+BenchmarkOffline/tabular-dax-bench-wide/binary-4       	       6	 193759650 ns/op	 293.14 MB/s	      1938 ns/row	    516103 rows/s	20540872 B/op	 1120113 allocs/op
+BenchmarkOffline/tabular-dax-bench-wide/binary-4       	       6	 193301017 ns/op	 293.83 MB/s	      1933 ns/row	    517328 rows/s	20540853 B/op	 1120113 allocs/op
+BenchmarkOffline/tabular-dax-bench-wide/binary-4       	       6	 194433400 ns/op	 292.12 MB/s	      1944 ns/row	    514315 rows/s	20540808 B/op	 1120113 allocs/op
+BenchmarkOffline/tabular-dax-bench-wide/binary-4       	       6	 196748100 ns/op	 288.68 MB/s	      1967 ns/row	    508264 rows/s	20540866 B/op	 1120113 allocs/op
+BenchmarkOffline/tabular-dax-fact/text-4               	       1	1092387600 ns/op	 275.01 MB/s	      2731 ns/row	    366170 rows/s	64926744 B/op	 4126611 allocs/op
+BenchmarkOffline/tabular-dax-fact/text-4               	       1	1068950800 ns/op	 281.04 MB/s	      2672 ns/row	    374199 rows/s	64926792 B/op	 4126611 allocs/op
+BenchmarkOffline/tabular-dax-fact/text-4               	       1	1076670900 ns/op	 279.02 MB/s	      2692 ns/row	    371516 rows/s	64926744 B/op	 4126611 allocs/op
+BenchmarkOffline/tabular-dax-fact/text-4               	       1	1065988800 ns/op	 281.82 MB/s	      2665 ns/row	    375238 rows/s	64926824 B/op	 4126611 allocs/op
+BenchmarkOffline/tabular-dax-fact/text-4               	       1	1080323600 ns/op	 278.08 MB/s	      2701 ns/row	    370259 rows/s	64926808 B/op	 4126611 allocs/op
+BenchmarkOffline/tabular-dax-fact/text-4               	       1	1074442300 ns/op	 279.60 MB/s	      2686 ns/row	    372286 rows/s	64926760 B/op	 4126611 allocs/op
+BenchmarkOffline/tabular-dax-fact/binary-4             	       4	 267294575 ns/op	 263.03 MB/s	       668.2 ns/row	   1496476 rows/s	20934482 B/op	 1560170 allocs/op
+BenchmarkOffline/tabular-dax-fact/binary-4             	       4	 261793750 ns/op	 268.55 MB/s	       654.5 ns/row	   1527920 rows/s	20934442 B/op	 1560169 allocs/op
+BenchmarkOffline/tabular-dax-fact/binary-4             	       4	 263879350 ns/op	 266.43 MB/s	       659.7 ns/row	   1515844 rows/s	20935744 B/op	 1560171 allocs/op
+BenchmarkOffline/tabular-dax-fact/binary-4             	       4	 263665250 ns/op	 266.65 MB/s	       659.2 ns/row	   1517075 rows/s	20934478 B/op	 1560170 allocs/op
+BenchmarkOffline/tabular-dax-fact/binary-4             	       4	 267221550 ns/op	 263.10 MB/s	       668.1 ns/row	   1496885 rows/s	20934514 B/op	 1560170 allocs/op
+BenchmarkOffline/tabular-dax-fact/binary-4             	       4	 267033425 ns/op	 263.28 MB/s	       667.6 ns/row	   1497940 rows/s	20934474 B/op	 1560170 allocs/op
+BenchmarkOffline/tabular-dax-wide/text-4               	       3	 393335233 ns/op	 190.60 MB/s	      2622 ns/row	    381354 rows/s	16432637 B/op	 1483916 allocs/op
+BenchmarkOffline/tabular-dax-wide/text-4               	       3	 389437500 ns/op	 192.51 MB/s	      2596 ns/row	    385171 rows/s	16432637 B/op	 1483916 allocs/op
+BenchmarkOffline/tabular-dax-wide/text-4               	       3	 391589600 ns/op	 191.45 MB/s	      2611 ns/row	    383054 rows/s	16432642 B/op	 1483916 allocs/op
+BenchmarkOffline/tabular-dax-wide/text-4               	       3	 390387933 ns/op	 192.04 MB/s	      2603 ns/row	    384233 rows/s	16432621 B/op	 1483916 allocs/op
+BenchmarkOffline/tabular-dax-wide/text-4               	       3	 391822333 ns/op	 191.34 MB/s	      2612 ns/row	    382827 rows/s	16432648 B/op	 1483916 allocs/op
+BenchmarkOffline/tabular-dax-wide/text-4               	       3	 391421033 ns/op	 191.54 MB/s	      2609 ns/row	    383219 rows/s	16432621 B/op	 1483916 allocs/op
+BenchmarkOffline/tabular-dax-wide/binary-4             	      12	  99436875 ns/op	 212.45 MB/s	       662.9 ns/row	   1508495 rows/s	 5774575 B/op	  585166 allocs/op
+BenchmarkOffline/tabular-dax-wide/binary-4             	      12	  99291167 ns/op	 212.76 MB/s	       661.9 ns/row	   1510708 rows/s	 5774500 B/op	  585166 allocs/op
+BenchmarkOffline/tabular-dax-wide/binary-4             	      12	  99367050 ns/op	 212.60 MB/s	       662.4 ns/row	   1509555 rows/s	 5774497 B/op	  585166 allocs/op
+BenchmarkOffline/tabular-dax-wide/binary-4             	      12	 103544100 ns/op	 204.02 MB/s	       690.3 ns/row	   1448658 rows/s	 5774537 B/op	  585166 allocs/op
+BenchmarkOffline/tabular-dax-wide/binary-4             	      12	  99209417 ns/op	 212.94 MB/s	       661.4 ns/row	   1511953 rows/s	 5774468 B/op	  585166 allocs/op
+BenchmarkOffline/tabular-dax-wide/binary-4             	      12	  98517758 ns/op	 214.43 MB/s	       656.8 ns/row	   1522568 rows/s	 5774524 B/op	  585166 allocs/op
+BenchmarkOffline/tabular-mdx-grid/text-4               	       1	2459049900 ns/op	 325.52 MB/s	      2459 ns/row	    406661 rows/s	399993368 B/op	 8445878 allocs/op
+BenchmarkOffline/tabular-mdx-grid/text-4               	       1	2452283000 ns/op	 326.42 MB/s	      2452 ns/row	    407783 rows/s	399993400 B/op	 8445878 allocs/op
+BenchmarkOffline/tabular-mdx-grid/text-4               	       1	2465917300 ns/op	 324.61 MB/s	      2466 ns/row	    405529 rows/s	399993304 B/op	 8445878 allocs/op
+BenchmarkOffline/tabular-mdx-grid/text-4               	       1	2466167400 ns/op	 324.58 MB/s	      2466 ns/row	    405487 rows/s	399993416 B/op	 8445878 allocs/op
+BenchmarkOffline/tabular-mdx-grid/text-4               	       1	2462546300 ns/op	 325.06 MB/s	      2463 ns/row	    406084 rows/s	399993336 B/op	 8445878 allocs/op
+BenchmarkOffline/tabular-mdx-grid/text-4               	       1	2446473700 ns/op	 327.19 MB/s	      2446 ns/row	    408752 rows/s	399993448 B/op	 8445878 allocs/op
+BenchmarkOffline/tabular-mdx-grid/binary-4             	       3	 335140100 ns/op	 183.36 MB/s	       335.1 ns/row	   2983827 rows/s	15940592 B/op	 2975135 allocs/op
+BenchmarkOffline/tabular-mdx-grid/binary-4             	       4	 328933550 ns/op	 186.82 MB/s	       328.9 ns/row	   3040128 rows/s	15940562 B/op	 2975135 allocs/op
+BenchmarkOffline/tabular-mdx-grid/binary-4             	       3	 338093000 ns/op	 181.76 MB/s	       338.1 ns/row	   2957766 rows/s	15940656 B/op	 2975135 allocs/op
+BenchmarkOffline/tabular-mdx-grid/binary-4             	       4	 329654525 ns/op	 186.42 MB/s	       329.7 ns/row	   3033479 rows/s	15940430 B/op	 2975133 allocs/op
+BenchmarkOffline/tabular-mdx-grid/binary-4             	       4	 329851350 ns/op	 186.30 MB/s	       329.9 ns/row	   3031669 rows/s	15940510 B/op	 2975134 allocs/op
+BenchmarkOffline/tabular-mdx-grid/binary-4             	       4	 332004175 ns/op	 185.10 MB/s	       332.0 ns/row	   3012010 rows/s	15940506 B/op	 2975134 allocs/op
+BenchmarkOffline/tabular-mdx-sparse/text-4             	       1	1195446900 ns/op	 422.88 MB/s	      1195 ns/row	    836507 rows/s	265374608 B/op	 5092947 allocs/op
+BenchmarkOffline/tabular-mdx-sparse/text-4             	       1	1194137000 ns/op	 423.35 MB/s	      1194 ns/row	    837425 rows/s	265374560 B/op	 5092947 allocs/op
+BenchmarkOffline/tabular-mdx-sparse/text-4             	       1	1192043400 ns/op	 424.09 MB/s	      1192 ns/row	    838896 rows/s	265374624 B/op	 5092947 allocs/op
+BenchmarkOffline/tabular-mdx-sparse/text-4             	       1	1191663400 ns/op	 424.23 MB/s	      1192 ns/row	    839163 rows/s	265374624 B/op	 5092947 allocs/op
+BenchmarkOffline/tabular-mdx-sparse/text-4             	       1	1188752600 ns/op	 425.27 MB/s	      1189 ns/row	    841218 rows/s	265374624 B/op	 5092947 allocs/op
+BenchmarkOffline/tabular-mdx-sparse/text-4             	       1	1194364400 ns/op	 423.27 MB/s	      1194 ns/row	    837265 rows/s	265374544 B/op	 5092947 allocs/op
+BenchmarkOffline/tabular-mdx-sparse/binary-4           	       6	 202220933 ns/op	 170.37 MB/s	       202.2 ns/row	   4945086 rows/s	 9358816 B/op	 2225142 allocs/op
+BenchmarkOffline/tabular-mdx-sparse/binary-4           	       6	 198871233 ns/op	 173.24 MB/s	       198.9 ns/row	   5028379 rows/s	 9358808 B/op	 2225141 allocs/op
+BenchmarkOffline/tabular-mdx-sparse/binary-4           	       6	 202909717 ns/op	 169.79 MB/s	       202.9 ns/row	   4928300 rows/s	 9358784 B/op	 2225141 allocs/op
+BenchmarkOffline/tabular-mdx-sparse/binary-4           	       6	 197401817 ns/op	 174.53 MB/s	       197.4 ns/row	   5065810 rows/s	 9358784 B/op	 2225141 allocs/op
+BenchmarkOffline/tabular-mdx-sparse/binary-4           	       6	 199299467 ns/op	 172.87 MB/s	       199.3 ns/row	   5017575 rows/s	 9358778 B/op	 2225141 allocs/op
+BenchmarkOffline/tabular-mdx-sparse/binary-4           	       6	 200339183 ns/op	 171.97 MB/s	       200.3 ns/row	   4991535 rows/s	 9358784 B/op	 2225141 allocs/op
+PASS
+ok  	github.com/druarnfield/scoot/internal/xmla	90.721s

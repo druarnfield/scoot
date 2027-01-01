@@ -1,0 +1,1 @@
+Processor: AMD EPYC 7763 64-Core Processor                , 4 logical

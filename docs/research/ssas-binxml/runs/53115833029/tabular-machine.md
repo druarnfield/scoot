@@ -1,0 +1,1 @@
+Processor: INTEL(R) XEON(R) PLATINUM 8573C, 4 logical

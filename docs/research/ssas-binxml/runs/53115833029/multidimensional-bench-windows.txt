@@ -1,0 +1,30 @@
+goos: windows
+goarch: amd64
+pkg: github.com/druarnfield/scoot/internal/xmla
+cpu: AMD EPYC 9V74 80-Core Processor                
+BenchmarkOffline/multidimensional-mdx-sparse/text-4         	       2	 666253650 ns/op	 488.27 MB/s	       974.2 ns/row	   1026498 rows/s	184152456 B/op	 2959647 allocs/op
+BenchmarkOffline/multidimensional-mdx-sparse/text-4         	       2	 664937250 ns/op	 489.24 MB/s	       972.3 ns/row	   1028530 rows/s	184152424 B/op	 2959646 allocs/op
+BenchmarkOffline/multidimensional-mdx-sparse/text-4         	       2	 658209500 ns/op	 494.24 MB/s	       962.4 ns/row	   1039043 rows/s	184152448 B/op	 2959646 allocs/op
+BenchmarkOffline/multidimensional-mdx-sparse/text-4         	       2	 661044300 ns/op	 492.12 MB/s	       966.6 ns/row	   1034587 rows/s	184152464 B/op	 2959646 allocs/op
+BenchmarkOffline/multidimensional-mdx-sparse/text-4         	       2	 663393500 ns/op	 490.38 MB/s	       970.0 ns/row	   1030924 rows/s	184152432 B/op	 2959646 allocs/op
+BenchmarkOffline/multidimensional-mdx-sparse/text-4         	       2	 673760950 ns/op	 482.83 MB/s	       985.2 ns/row	   1015060 rows/s	184152456 B/op	 2959646 allocs/op
+BenchmarkOffline/multidimensional-mdx-sparse/binary-4       	       8	 141454925 ns/op	 296.56 MB/s	       206.8 ns/row	   4834812 rows/s	20217640 B/op	 1457430 allocs/op
+BenchmarkOffline/multidimensional-mdx-sparse/binary-4       	       8	 142308988 ns/op	 294.78 MB/s	       208.1 ns/row	   4805796 rows/s	20217636 B/op	 1457430 allocs/op
+BenchmarkOffline/multidimensional-mdx-sparse/binary-4       	       8	 135430812 ns/op	 309.75 MB/s	       198.0 ns/row	   5049870 rows/s	20217622 B/op	 1457430 allocs/op
+BenchmarkOffline/multidimensional-mdx-sparse/binary-4       	       8	 136849812 ns/op	 306.54 MB/s	       200.1 ns/row	   4997508 rows/s	20217644 B/op	 1457430 allocs/op
+BenchmarkOffline/multidimensional-mdx-sparse/binary-4       	       8	 144849400 ns/op	 289.61 MB/s	       211.8 ns/row	   4721511 rows/s	20218295 B/op	 1457431 allocs/op
+BenchmarkOffline/multidimensional-mdx-sparse/binary-4       	       7	 146978357 ns/op	 285.42 MB/s	       214.9 ns/row	   4653120 rows/s	20217617 B/op	 1457430 allocs/op
+BenchmarkOffline/multidimensional-mdx-wide/text-4           	      12	  93066525 ns/op	 378.05 MB/s	      2080 ns/row	    480667 rows/s	18916061 B/op	  313462 allocs/op
+BenchmarkOffline/multidimensional-mdx-wide/text-4           	      12	  93763508 ns/op	 375.24 MB/s	      2096 ns/row	    477094 rows/s	18916048 B/op	  313462 allocs/op
+BenchmarkOffline/multidimensional-mdx-wide/text-4           	      12	  93506333 ns/op	 376.27 MB/s	      2090 ns/row	    478406 rows/s	18916046 B/op	  313462 allocs/op
+BenchmarkOffline/multidimensional-mdx-wide/text-4           	      12	  92727617 ns/op	 379.43 MB/s	      2073 ns/row	    482424 rows/s	18916050 B/op	  313462 allocs/op
+BenchmarkOffline/multidimensional-mdx-wide/text-4           	      12	  93963975 ns/op	 374.44 MB/s	      2101 ns/row	    476076 rows/s	18916073 B/op	  313462 allocs/op
+BenchmarkOffline/multidimensional-mdx-wide/text-4           	      12	  93321000 ns/op	 377.02 MB/s	      2086 ns/row	    479356 rows/s	18916050 B/op	  313462 allocs/op
+BenchmarkOffline/multidimensional-mdx-wide/binary-4         	      85	  15023974 ns/op	 247.71 MB/s	       335.9 ns/row	   2977508 rows/s	 1735760 B/op	  134341 allocs/op
+BenchmarkOffline/multidimensional-mdx-wide/binary-4         	      75	  14942625 ns/op	 249.06 MB/s	       334.0 ns/row	   2993718 rows/s	 1735756 B/op	  134341 allocs/op
+BenchmarkOffline/multidimensional-mdx-wide/binary-4         	      87	  14704225 ns/op	 253.10 MB/s	       328.7 ns/row	   3042255 rows/s	 1735765 B/op	  134341 allocs/op
+BenchmarkOffline/multidimensional-mdx-wide/binary-4         	      70	  15450977 ns/op	 240.86 MB/s	       345.4 ns/row	   2895221 rows/s	 1735738 B/op	  134341 allocs/op
+BenchmarkOffline/multidimensional-mdx-wide/binary-4         	      85	  14753936 ns/op	 252.24 MB/s	       329.8 ns/row	   3032004 rows/s	 1735751 B/op	  134341 allocs/op
+BenchmarkOffline/multidimensional-mdx-wide/binary-4         	      85	  14774806 ns/op	 251.89 MB/s	       330.3 ns/row	   3027722 rows/s	 1735782 B/op	  134342 allocs/op
+PASS
+ok  	github.com/druarnfield/scoot/internal/xmla	30.346s
