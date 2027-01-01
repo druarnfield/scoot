@@ -39,10 +39,7 @@ func (r Read) DraftBook(ctx context.Context, most int) (suggest.Book, error) {
 			out.Sheets = append(out.Sheets, sheet)
 			continue
 		}
-		layout, err := book.Rows(at, func(row *workbook.Row) error {
-			if row.N&1023 == 0 && ctx.Err() != nil {
-				return context.Cause(ctx)
-			}
+		layout, err := book.Rows(ctx, at, func(row *workbook.Row) error {
 			switch {
 			case len(row.Cells) == 0:
 			case len(sheet.Rows) >= most:

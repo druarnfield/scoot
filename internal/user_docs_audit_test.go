@@ -82,16 +82,6 @@ func TestTheWindowsLoginPageHasAClosedDatabaseUnderTheMessageItGives(t *testing.
 	}
 }
 
-// Scoot does log in as a Windows account named with its password, and
-// nothing tests it (the owner's ruling, issue #519).
-func TestAWindowsAccountNamedWithItsPasswordIsSaidToBeUntested(t *testing.T) {
-	pageLacks(t, windowsLoginPage, "named with its password, isn't offered")
-	pageLacks(t, projectFilePage, "a Windows account named with its password, and Kerberos from Linux are not offered")
-	for _, page := range []string{windowsLoginPage, projectFilePage} {
-		pageHas(t, page, "", "https://github.com/druarnfield/scoot/issues/519")
-	}
-}
-
 // doctor reports an unset authentication variable and goes on, leaves out
 // the two variables that are not needed, and warns of a short password all
 // the same.

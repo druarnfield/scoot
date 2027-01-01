@@ -2,9 +2,9 @@
 # gives it a certificate that a private CA of its own signed, and points the
 # tests at it through SCOOT_TEST_MSSQL_*. Run by the Windows job of
 # .github/workflows/pull-request.yml, before the tests of scoot.exe
-# (cmd/scoot/exe_windows_test.go). It installs a server, opens a login and
-# makes the job's own account an administrator of the server: for a throwaway
-# machine only.
+# (cmd/scoot/exe_windows_test.go). It installs a server, opens a login, makes
+# the job's own account an administrator of the server and adds two Windows
+# accounts: for a throwaway machine only.
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
@@ -122,6 +122,30 @@ try {
     $connection.Close()
 }
 
+# --- Two local accounts, for the tests of a Windows account given as a user
+# and a password (issue #519): scoot.exe is given the name, as MACHINE\name,
+# and the password. The first has a login with the rights of sa, which the
+# tests' own login has; the second has none, and the server refuses it.
+$windowsPassword = [guid]::NewGuid().ToString('N') + 'Aa1'
+Write-Host "::add-mask::$windowsPassword"
+$secure = ConvertTo-SecureString $windowsPassword -AsPlainText -Force
+foreach ($name in 'scootloader', 'scootstranger') {
+    New-LocalUser -Name $name -Password $secure -PasswordNeverExpires | Out-Null
+    Add-LocalGroupMember -Group Users -Member $name
+}
+$loader = "$env:COMPUTERNAME\scootloader"
+$stranger = "$env:COMPUTERNAME\scootstranger"
+$connection = [Data.SqlClient.SqlConnection]::new("Server=localhost,$port;User ID=sa;Password=$password;Encrypt=True;TrustServerCertificate=True")
+$connection.Open()
+try {
+    $command = $connection.CreateCommand()
+    $command.CommandText = "CREATE LOGIN [$loader] FROM WINDOWS; ALTER SERVER ROLE sysadmin ADD MEMBER [$loader];"
+    $command.ExecuteNonQuery() | Out-Null
+} finally {
+    $connection.Close()
+}
+"the account $loader was given a login, and $stranger none"
+
 # --- Where the tests find it. The host is the certificate's name.
 $variables = @{
     SCOOT_TEST_MSSQL_HOST     = 'localhost'
@@ -129,5 +153,9 @@ $variables = @{
     SCOOT_TEST_MSSQL_USER     = 'sa'
     SCOOT_TEST_MSSQL_PASSWORD = $password
     SCOOT_TEST_MSSQL_CA       = $caFile
+
+    SCOOT_TEST_MSSQL_WINDOWS_USER     = $loader
+    SCOOT_TEST_MSSQL_WINDOWS_STRANGER = $stranger
+    SCOOT_TEST_MSSQL_WINDOWS_PASSWORD = $windowsPassword
 }
 $variables.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" >> $env:GITHUB_ENV }

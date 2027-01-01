@@ -657,10 +657,7 @@ func (r Read) StoredSheets(ctx context.Context, most int) (SheetsPreview, error)
 			continue
 		}
 		within := sheetTable{bounds: place.cells, shown: newShownAs(r.Block), date1904: book.Date1904}
-		layout, err := book.Rows(place.sheet, func(row *workbook.Row) error {
-			if row.N&1023 == 0 && ctx.Err() != nil {
-				return context.Cause(ctx)
-			}
+		layout, err := book.Rows(ctx, place.sheet, func(row *workbook.Row) error {
 			cells := within.within(row.Cells)
 			if int(row.N) < place.cells.Row1 || int(row.N) > place.cells.Row2 || len(cells) == 0 {
 				return nil

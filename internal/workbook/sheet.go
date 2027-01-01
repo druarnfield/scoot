@@ -7,18 +7,20 @@ package workbook
 // several.
 
 import (
+	"context"
 	"errors"
 	"fmt"
 )
 
 // Rows passes over a sheet once and calls fn for each row that holds a
 // cell, in order. It gives what the sheet's part says beside its cells. A
-// failure of fn stops the pass and is returned as it is.
+// failure of fn stops the pass and is returned as it is, and so is the cause
+// of ctx, which is asked at every row of the part, one that holds no cell too.
 //
 // Where Layout was called for the sheet first, Rows fails if it finds other
 // merged cells or hidden columns than Layout did.
-func (b *Book) Rows(sheet int, fn func(*Row) error) (*Layout, error) {
-	lay, err := b.pass(sheet, fn, false)
+func (b *Book) Rows(ctx context.Context, sheet int, fn func(*Row) error) (*Layout, error) {
+	lay, err := b.pass(ctx, sheet, fn, false)
 	if err != nil {
 		return nil, err
 	}
@@ -30,9 +32,10 @@ func (b *Book) Rows(sheet int, fn func(*Row) error) (*Layout, error) {
 
 // Layout passes over a sheet for what its part says beside its cells,
 // stepping over the cells: the merged cells stand after the rows, and a
-// read that needs them to find its header needs them first.
-func (b *Book) Layout(sheet int) (*Layout, error) {
-	lay, err := b.pass(sheet, func(*Row) error { return nil }, true)
+// read that needs them to find its header needs them first. ctx stops it as
+// it does Rows.
+func (b *Book) Layout(ctx context.Context, sheet int) (*Layout, error) {
+	lay, err := b.pass(ctx, sheet, func(*Row) error { return nil }, true)
 	if err != nil {
 		return nil, err
 	}
@@ -40,7 +43,7 @@ func (b *Book) Layout(sheet int) (*Layout, error) {
 	return lay, nil
 }
 
-func (b *Book) pass(sheet int, fn func(*Row) error, skipCells bool) (*Layout, error) {
+func (b *Book) pass(ctx context.Context, sheet int, fn func(*Row) error, skipCells bool) (*Layout, error) {
 	s := &b.Sheets[sheet]
 	if s.Kind != SheetOfCells {
 		return nil, b.errIn(sheet, s.part, "", fmt.Errorf("it is a %s, which holds no cells to read", s.Kind))
@@ -49,7 +52,7 @@ func (b *Book) pass(sheet int, fn func(*Row) error, skipCells bool) (*Layout, er
 	if err != nil {
 		return nil, b.errIn(sheet, s.part, "", err)
 	}
-	rules := &sheetRules{b: b, fn: fn, skipCells: skipCells}
+	rules := &sheetRules{ctx: ctx, b: b, fn: fn, skipCells: skipCells}
 	if err := b.how.sheet(r, rules); err != nil {
 		var re rowErr
 		if errors.As(err, &re) {
@@ -77,11 +80,12 @@ func sameLayout(a, b *Layout) bool {
 	return true
 }
 
-// rowErr marks a failure of the function the rows are handed to, which is
-// not the reader's.
+// rowErr marks a failure of the function the rows are handed to, or the
+// cause of a cancel, which are not the reader's.
 type rowErr struct{ error }
 
 type sheetRules struct {
+	ctx context.Context
 	b   *Book
 	fn  func(*Row) error
 	lay Layout
@@ -208,6 +212,9 @@ func (s *sheetRules) rowAttr(name, val []byte) error {
 }
 
 func (s *sheetRules) rowBegin(self bool) error {
+	if s.ctx.Err() != nil {
+		return rowErr{context.Cause(s.ctx)}
+	}
 	n := s.row.N
 	if n <= s.prevRow {
 		return fmt.Errorf("the row stands after row %d", s.prevRow)

@@ -101,9 +101,13 @@ Run it again as you would a failed run. Under the same run key `customers` is sk
 - Nothing is judged by elapsed time, and you never clear anything by hand.
 - SIGTERM and SIGINT stop scoot within about 5 seconds when the target's server answers: it rolls back, records `interrupted`, starts nothing else, and exits 143 or 130.
 - It has 1.5 seconds of that to record `interrupted`. When the server doesn't answer in that time, scoot warns with `state_unwritable` for each row it couldn't record, and exits. You have nothing to mend: the rows stay `running` in the state schema until a later run of the project and environment marks them.
+- That run says so in a warning near its start: `marked 1 earlier run and 1 pipeline run as interrupted: their process ended without recording an outcome`.
 - `scoot status` shows those rows as `interrupted` meanwhile, once SQL Server has dropped the stopped run's connection. Until then it shows them as `running`.
-- When the server answers nothing at all, the stop takes longer, because scoot waits up to 10 seconds for the rollback first: 11 to 14 seconds were seen.
-- A run started straight after a stop can fail with `target_lock_held`, because SQL Server may still be rolling the stopped run back. Run it again: it succeeds once that is done.
+- A stop has 7 seconds as a whole for what scoot still does on the target's server; the 15 seconds further down are for a stop that something else holds up, a source or scoot itself. When the server answers nothing at all, scoot waits those 7 seconds for the rollback and then closes its connection. SQL Server rolls back by itself when it learns that the connection has gone.
+- At those 7 seconds it gives up what's left, the drop of the load table and its own records, with a warning for each, and exits. A stop that comes during the apply ends sooner, in about 5 seconds, and its warnings end `context deadline exceeded`. A later run drops the table and marks the rows.
+- A run started after a stop can fail with `target_lock_held`, because SQL Server is still rolling the stopped run back, or has not yet found that its connection has gone. Run it again: it succeeds once that is done.
+- After a stop on a server that answered, that is seconds. After a stop while the network was down it was half a minute when measured, and once 16 minutes when the stop came during the apply. Until then readers of the target's table can wait too, and `scoot status` may already show the run as `interrupted`.
+- The wait ends by itself. A database administrator can end it sooner by ending the stopped run's session on the server, which rolls it back.
 - If it has not stopped 15 seconds after the signal it logs a warning and exits with the signal's code anyway; a second signal ends it at once. A run ended that way may be left `running` in the state schema, and a later run records it as `interrupted`.
 - On Windows Ctrl+C stops a run in the same way, and it exits 130.
 - Exit code 143 is Linux only: Windows has no SIGTERM to send.
@@ -113,7 +117,7 @@ Run it again as you would a failed run. Under the same run key `customers` is sk
 
 - A run whose process ended leaves the target as it was, because the target changes only in one transaction that SQL Server rolls back: an interrupted pipeline run left its target untouched ([why](../explanation/how-a-run-works.md#what-happens-when-a-run-doesnt-finish)).
 - The one exception is a run whose process ended after the commit: that pipeline run is `succeeded` and only the run itself is `running`.
-- There are no stale locks: SQL Server frees them when the connection goes.
+- There are no stale locks to clear in scoot's records: SQL Server frees them when it drops the stopped run's connection, which after a network failure can be minutes after scoot has exited.
 - A `full` or `--full-refresh` run that fails leaves the old rows in place for readers.
 - A leftover `scoot_load_<table>` table is dropped by the next pipeline run of its target that loads. A run whose process ended right after the commit of a `full` or `--full-refresh` load can leave one too.
 - `doctor` lists the leftover tables that no pipeline owns, with the `DROP TABLE` statement, and never drops one.

@@ -63,7 +63,7 @@ The file comes from Microsoft's Adventure Works sample database: the first 500 o
 Scoot runs from its image, and the `docker run` command that does it is long. Make `scoot` a short name for it, so the commands that follow stay readable:
 
 ```sh
-scoot() { docker run --rm --network container:scoot-tutorial-sql -e TUTORIAL_SQL_PASSWORD='Scoot-tutorial-1' -v "$PWD":/project:ro ghcr.io/druarnfield/scoot:0.3.1 "$@"; }
+scoot() { docker run --rm --network container:scoot-tutorial-sql -e TUTORIAL_SQL_PASSWORD='Scoot-tutorial-1' -v "$PWD":/project:ro ghcr.io/druarnfield/scoot:0.3.2 "$@"; }
 ```
 
 The short name joins the SQL Server's network, so scoot reaches the server at `localhost`. It also passes the password in a variable and shows scoot your folder as `/project`. Try it, and read the first line it prints:
@@ -73,7 +73,7 @@ scoot --version
 ```
 
 ```text
-scoot 0.3.1
+scoot 0.3.2
 ```
 
 ## 5. Write the project
@@ -85,7 +85,7 @@ The project file names the project and one **environment**, `dev`: the SQL Serve
 ```yaml
 # scoot_project.yaml
 name: first_csv_file
-engine: 0.3.1
+engine: 0.3.2
 default_environment: dev
 environments:
   dev:

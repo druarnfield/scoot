@@ -472,11 +472,7 @@ func TestARefusedSQLServerTypeBlocksInPlanAndFailsInRun(t *testing.T) {
 func TestExtractColumnsThatDifferOnlyByCaseAreInvalidColumnNames(t *testing.T) {
 	t.Parallel()
 	f := testdb.New(t)
-	database := testdb.Database() + "_" + f.Schema + "_cs"
-	f.Exec("CREATE DATABASE " + sqltext.Bracket(database) + " COLLATE Latin1_General_CS_AS")
-	t.Cleanup(func() {
-		f.Exec(fmt.Sprintf("ALTER DATABASE %[1]s SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE %[1]s", sqltext.Bracket(database)))
-	})
+	database := f.CollatedDatabase("Latin1_General_CS_AS")
 	f.Exec("CREATE TABLE " + sqltext.Bracket(database) + ".dbo.totals (id int NOT NULL, Total int NULL, total int NULL)")
 	f.Exec("INSERT INTO " + sqltext.Bracket(database) + ".dbo.totals VALUES (1, 2, 3)")
 	dir := projectOf(t, f, map[string]string{

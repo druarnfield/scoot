@@ -17,7 +17,7 @@ For the operator: what `scoot files list`, `forget` and `accept` show and change
 - A pattern given here also takes a name that starts with `.` or `~$`.
 - **`forget` and `accept` need `--file`,** and never ask for confirmation. `--dry-run` prints what they would change and writes nothing; `accept --dry-run` still reads the files to hash them.
 - **A value that picks no file refuses the whole command** (`files_refused`, exit 2) with nothing changed. For `forget` it must pick a file of the list. For `accept` it must pick a matching file as the source is now, by the pipeline's `files` and `except`. `list` shows nothing for it and exits 0.
-- **Neither touches the target.** `forget` leaves the rows a file gave where they are, and `accept` loads none.
+- **Neither touches the target.** `forget` leaves the rows a file gave where they are, and `accept` loads none. A file forgotten with its rows left in the target is new at every later arrival under `append`, also when it first comes back with no rows and then with rows: it then loads beside the old rows.
 - **They take the target's lock,** as a pipeline run does, and do not wait for it: while a run is loading the target they stop with `target_lock_held` and exit 2, and a run that starts while they write fails with the same code.
 - `list` and `--dry-run` take no lock.
 - **They migrate nothing.** In an environment with no state schema `accept` stops with `state_schema_older`, and with an older one so do `list` and `forget`: the next run creates or migrates it.

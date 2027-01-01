@@ -4,9 +4,9 @@ package ftpsource_test
 // (flake6). vsftpd says 226 once the last byte has left it, and what is then
 // in the buffers between it and scoot can still be lost: over plain FTP the
 // data connection ends as a whole one does, and under TLS it does too when
-// the cut comes between two records. The driver then has no error to give.
-// A run counts the bytes against the listing (internal/extract), and that is
-// held here through a run's own fetch, under each value of encrypt.
+// the cut comes between two records. The size the server gave before the fetch
+// then tells of the cut (#456), and the file is fetched again. That is held
+// here through a run's own fetch, under each value of encrypt.
 
 import (
 	"context"
@@ -25,7 +25,7 @@ func value[T string | int](v T) project.Value[T] {
 	return project.Value[T]{Literal: v, Pos: project.Pos{Line: 1}}
 }
 
-func TestADataFileCutOnTheWayIsNeverReadShortWhateverTheServerSaysOfIt(t *testing.T) {
+func TestADataFileCutOnTheWayIsFetchedAgainWhateverTheServerSaysOfIt(t *testing.T) {
 	// Small enough that the server has sent all of it before the relay cuts.
 	const rows = 28000
 	var content strings.Builder
@@ -68,15 +68,8 @@ func TestADataFileCutOnTheWayIsNeverReadShortWhateverTheServerSaysOfIt(t *testin
 		if _, cuts := r.Counts(); cuts != 1 {
 			t.Fatalf("the relay cut %d connections, want one", cuts)
 		}
-		const changed = "the data file orders.csv changed while it was fetched or its transfer was cut short: its listing gave it 156,897 bytes and "
-		switch {
-		case err == nil && got == rows && retried.Load() == 1:
-			t.Log("the cut was told of, and a second attempt brought the whole file")
-		case err != nil && got == 0 && retried.Load() == 0 && strings.Contains(err.Error(), changed) && strings.Contains(err.Error(), "nothing of it is loaded"):
-			t.Logf("the server called the cut transfer whole, and the count of the bytes found it: %v", err)
-		default:
-			t.Errorf("got %d rows, %v and %d attempts tried again; want all %d rows after one more attempt, or a failure by the count of the bytes and no row",
-				got, err, retried.Load(), rows)
+		if err != nil || got != rows || retried.Load() != 1 {
+			t.Errorf("got %d rows, %v and %d attempts tried again; want all %d rows after one more attempt", got, err, retried.Load(), rows)
 		}
 	})
 }

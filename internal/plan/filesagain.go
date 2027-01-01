@@ -282,8 +282,8 @@ func (in Input) columnsLacked(d Decision) []engine.Warning {
 		list(added, "is", "are"), in.Target.Name, numtext.Count(n, "loaded file"), in.loadAgain())}}
 }
 
-// renamedFile is a matching file that is not in the list and has the bytes of
-// a loaded file, and that file's name.
+// renamedFile is a matching file that is not in the list, or is new again
+// (newAgain), and has the bytes of a loaded file, and that file's name.
 type renamedFile struct {
 	name, loaded string
 }
@@ -307,7 +307,7 @@ func (in Input) renamed() []renamedFile {
 	var out []renamedFile
 	for _, file := range files.Matching {
 		loaded, same := name[file.SHA256]
-		if _, known := files.List[file.Name]; same && !known && file.SHA256 != "" {
+		if _, known := files.List[file.Name]; same && (!known || in.newAgain(file)) && file.SHA256 != "" {
 			out = append(out, renamedFile{file.Name, loaded})
 		}
 	}

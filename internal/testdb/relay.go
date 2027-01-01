@@ -29,6 +29,8 @@ type Relay struct {
 	// passed is how many bytes the servers have sent, and holdAt the count
 	// at which the relay holds by itself; negative never does.
 	passed, holdAt int64
+	// sent is how many bytes scoot has sent.
+	sent int64
 	// cutAfter is how many bytes one connection's server may send before
 	// that connection is cut; negative cuts none.
 	cutAfter int64
@@ -127,6 +129,7 @@ func (r *Relay) fromScoot(l *link) {
 		n, err := l.scoot.Read(buf)
 		r.mu.Lock()
 		held, lag := r.isHeld, r.lag
+		r.sent += int64(n)
 		l.gone = l.gone || err != nil
 		r.mu.Unlock()
 		if !held && n > 0 {
@@ -244,6 +247,14 @@ func (r *Relay) Passed() int64 {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.passed
+}
+
+// Sent is how many bytes scoot has sent the servers, those a held relay passed
+// no further among them.
+func (r *Relay) Sent() int64 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.sent
 }
 
 // CutAfter closes the first connection on which the server sends more than
