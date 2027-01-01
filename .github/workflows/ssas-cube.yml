@@ -35,8 +35,10 @@ jobs:
           Get-Service | Where-Object Name -like 'MSSQL*' | Format-Table Name, Status
       - name: The fact table
         run: |
-          $readers = 'NT Service\MSOLAP$SCOOTMD,' + $env:SCOOT_TEST_SSAS_ADMIN_USER
-          sqlcmd -S 'localhost\SQLEXPRESS' -E -b -i _readers/cube/source.sql -v Rows=$env:ROWS Readers="$readers"
+          # sqlcmd takes a variable of its script from the environment.
+          $env:Rows = $env:ROWS
+          $env:Readers = 'NT Service\MSOLAP$SCOOTMD,' + $env:SCOOT_TEST_SSAS_ADMIN_USER
+          sqlcmd -S 'localhost\SQLEXPRESS' -E -b -i _readers/cube/source.sql
           if ($LASTEXITCODE -ne 0) { throw 'the fact table was not made' }
       - name: The cube
         run: |

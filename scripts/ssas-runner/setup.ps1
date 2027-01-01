@@ -91,11 +91,12 @@ if ($Mode -eq 'tabular') {
     $variables.SCOOT_TEST_SSAS_TABULAR_PORT = '2383'
     $variables.SCOOT_TEST_SSAS_TABULAR_DATABASE = 'scoot'
     $variables.SCOOT_TEST_SSAS_TABULAR_NOROLE_DATABASE = 'scoot_norole'
-    $variables.SCOOT_TEST_SSAS_ADMIN_USER = $admin
-    $variables.SCOOT_TEST_SSAS_ADMIN_PASSWORD = $adminPassword
 } else {
     $variables.SCOOT_TEST_SSAS_MULTIDIMENSIONAL_INSTANCE = $instance
     $variables.SCOOT_TEST_SSAS_MULTIDIMENSIONAL_DATABASE = 'awmd'
     $variables.SCOOT_TEST_SSAS_MULTIDIMENSIONAL_NOROLE_DATABASE = 'awmd_norole'
 }
+# On this branch in both modes: the larger cube of #550 is made as the administrator.
+$variables.SCOOT_TEST_SSAS_ADMIN_USER = $admin
+$variables.SCOOT_TEST_SSAS_ADMIN_PASSWORD = $adminPassword
 $variables.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" >> $env:GITHUB_ENV }
