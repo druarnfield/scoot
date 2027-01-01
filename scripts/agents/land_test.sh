@@ -72,6 +72,9 @@ Things.
 ## Calls made
 - chose A over B
 
+## Rule amendments
+- recorded: the ninth ADR, in the owner's words
+
 ## For the merge
 - touches g
 
@@ -94,6 +97,9 @@ grep -q 'run watch' "$FAKE_LOG"; [ $? -ne 0 ]; check "no run waited for when tre
 grep -q 'issue close 7' "$FAKE_LOG"; check "ticket closed" $?
 grep -q 'chose A over B' "$FAKE_LOG"; check "comment has Calls made" $?
 grep -q 'a hidden sheet counts' "$AGENT_STATE/calls.md"; check "calls.md has what an author meets" $?
+grep -q 'the ninth ADR' "$FAKE_LOG"; check "comment has Rule amendments" $?
+grep -q 'the ninth ADR' <<<"$(grep -A1 '^### Rule amendments' "$AGENT_STATE/calls.md")"; check "calls.md has the rule amendments under their own heading" $?
+[ "$(grep -c '^## #7$' "$AGENT_STATE/calls.md")" = 1 ]; check "calls.md names the ticket once" $?
 grep -q 'touches g' "$FAKE_LOG"; check "comment has For the merge" $?
 grep -q 'Verification' "$FAKE_LOG"; [ $? -ne 0 ]; check "comment omits other sections" $?
 
@@ -222,5 +228,23 @@ check "a name for a ticket: lands" $rc
 [ "$(pushed feat/int)" = "$(git -C "$T/integ" rev-parse HEAD)" ]; check "a name for a ticket: integration branch pushed" $?
 grep -q 'issue close' "$FAKE_LOG"; [ $? -ne 0 ]; check "a name for a ticket: no ticket closed" $?
 grep -q 'LANDED #fix' <<<"$out"; check "a name for a ticket: says it landed" $?
+
+# 12. Before the pull request the branch the release merges into must not
+# have moved on: what was run and followed by hand is then what is merged.
+setup
+git -C "$T/main" push -q origin feat/int:main
+commit_on "$T/integ" f; git -C "$T/integ" push -q origin feat/int
+out=$("$here/integration.sh" --wait 2>&1); rc=$?
+check "main is an ancestor: passes" $rc
+git -C "$T/spare" checkout -q -b elsewhere origin/main
+commit_on "$T/spare" z; git -C "$T/spare" push -q origin elsewhere:main
+out=$("$here/integration.sh" --wait 2>&1); rc=$?
+[ $rc -ne 0 ]; check "main moved on: fails" $?
+grep -q 'origin/main has 1 commit(s) that feat/int lacks' <<<"$out"; check "main moved on: says by how much" $?
+"$here/integration.sh" >/dev/null 2>&1; check "main moved on: a landing is not stopped by it" $?
+git -C "$T/integ" fetch -q origin main; git -C "$T/integ" merge -q --no-edit origin/main; git -C "$T/integ" push -q origin feat/int
+"$here/integration.sh" --wait >/dev/null 2>&1; check "main merged in: passes" $?
+out=$(BASE_BRANCH=nowhere "$here/integration.sh" --wait 2>&1); rc=$?
+[ $rc -ne 0 ]; check "a base that is not there is not a base that has not moved" $?
 
 echo; if [ "$fails" -eq 0 ]; then echo "all passed"; else echo "$fails failed"; exit 1; fi
