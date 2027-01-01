@@ -131,7 +131,7 @@ func fail(err error) {
 	}
 }
 
-func literal[T string | int](v T) project.Value[T] { return project.Value[T]{Literal: v} }
+func literal[T string | int](v T) project.Value[T] { return project.Value[T]{Literal: v, Pos: project.Pos{Line: 1}} }
 
 // extractStage is what a run's extract stage does with an SSAS statement.
 func extractStage(dial ssas.Dial, t target, statement, language, tmp string) (res result, err error) {

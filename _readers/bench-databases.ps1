@@ -38,8 +38,8 @@ $fact = New-Table 'bench_fact' $Rows @(
     "`"note`", IF(MOD($v, 10) = 0, BLANK(), `"order `" & $v & `" of customer `" & MOD($v, 2000))"
 )
 $fact.measures = @(
-    @{ name = 'Amount'; expression = 'SUM(bench_fact[amount])' },
-    @{ name = 'Quantity'; expression = 'SUM(bench_fact[quantity])' },
+    @{ name = 'Total Amount'; expression = 'SUM(bench_fact[amount])' },
+    @{ name = 'Total Quantity'; expression = 'SUM(bench_fact[quantity])' },
     @{ name = 'Orders'; expression = 'COUNTROWS(bench_fact)' }
 )
 
