@@ -62,7 +62,7 @@ jobs:
         if: matrix.mode == 'tabular'
         run: |
           $pad = Get-Content C:\scoot-563\project\queries\tab_sales.dax | Where-Object { $_ -match 'padding|^/\*|^\*/' }
-          ($pad + 'EVALUATE SELECTCOLUMNS(FILTER(t, MOD(t[id], 3) = <<chunk>>), "Order Number", t[name], "Line", t[id], "Amount", t[amount])') |
+          ($pad + 'EVALUATE SELECTCOLUMNS(FILTER(t, MOD(t[id], 3) = <<chunk>>), "Order Number", "n" & t[id], "Line", t[id], "Amount", t[amount])') |
             Set-Content C:\scoot-563\project\queries\tab_sales.dax
           $connection = [Data.SqlClient.SqlConnection]::new("Server=localhost;User ID=sa;Password=$env:SCOOT_563_SA;Encrypt=True;TrustServerCertificate=True")
           $connection.Open()
