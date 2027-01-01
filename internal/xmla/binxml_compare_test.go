@@ -205,6 +205,9 @@ func sameAtom(a *binAtom, text string) (bool, string) {
 		if math.Float64bits(f) == math.Float64bits(a.F) {
 			return true, ""
 		}
+		if g, err := strconv.ParseFloat(trimmed, 32); a.Type == bxReal && err == nil && float64(float32(g)) == a.F {
+			return false, fmt.Sprintf("the same 4-byte real, but the text read as a double is bits %016x", math.Float64bits(f))
+		}
 		return false, fmt.Sprintf("the text reads as bits %016x", math.Float64bits(f))
 	case bxMoney, bxSmallMoney:
 		r, ok := ratOf(trimmed)
@@ -220,8 +223,7 @@ func sameAtom(a *binAtom, text string) (bool, string) {
 		if t.Equal(a.Time) {
 			return true, ""
 		}
-		d := a.Time.Sub(t)
-		return false, fmt.Sprintf("binary is %v after text", d)
+		return false, fmt.Sprintf("binary is %v after text", a.Time.Sub(t))
 	case bxBoolean, bxBit:
 		switch trimmed {
 		case "true", "1":
@@ -618,12 +620,12 @@ type RowsCompare struct {
 	Columns, Rows, Cells, Differ int
 	Examples                     []string
 	Types                        string // the atoms the binary rows held
-	Valueless                    int
+	Valueless, Rendered          int
 	TextErr, BinaryErr           error
 }
 
 func (c RowsCompare) String() string {
-	s := fmt.Sprintf("  the two readers: %d columns, %d rows, %d cells, %d differ; binary cells were %s; %d cells with no atom", c.Columns, c.Rows, c.Cells, c.Differ, c.Types, c.Valueless)
+	s := fmt.Sprintf("  the two readers: %d columns, %d rows, %d cells, %d differ; binary cells were %s; %d cells with no atom, %d typed atoms printed for a string column", c.Columns, c.Rows, c.Cells, c.Differ, c.Types, c.Valueless, c.Rendered)
 	if len(c.Examples) > 0 {
 		s += "\n    " + strings.Join(c.Examples, "\n    ")
 	}
@@ -688,7 +690,7 @@ func CompareRows(text, sx []byte) RowsCompare {
 			types = append(types, fmt.Sprintf("%s x%d", bxTokenName(byte(b)), n))
 		}
 	}
-	out.Types, out.Valueless = strings.Join(types, ", "), br.Valueless
+	out.Types, out.Valueless, out.Rendered = strings.Join(types, ", "), br.Valueless, br.Rendered
 	return out
 }
 

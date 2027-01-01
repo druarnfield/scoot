@@ -573,7 +573,9 @@ func (r *binReader) atom(typ byte) error {
 		days := int64(int32(binary.LittleEndian.Uint32(p)))
 		ticks := int64(binary.LittleEndian.Uint32(p[4:]))
 		a.I, a.U = days, uint64(ticks)
-		a.Time = day1900.AddDate(0, 0, int(days)).Add(time.Duration(ticks * 10_000_000 / 3))
+		// Held to the microsecond, rounded, which is how the text reply
+		// prints a tick: one tick is 00:00:00.003333.
+		a.Time = day1900.AddDate(0, 0, int(days)).Add(time.Duration((ticks*10_000+1)/3) * time.Microsecond)
 	case bxSmallDateTime:
 		p, err := fixed(4)
 		if err != nil {

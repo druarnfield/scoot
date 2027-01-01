@@ -20,6 +20,9 @@ type binRows struct {
 
 	// Types counts the atoms read for cells, by token byte.
 	Types [256]int
+	// Rendered counts typed atoms printed as text for a column that
+	// declares a string.
+	Rendered int
 	// Valueless counts cells that held no atomic value.
 	Valueless int
 
@@ -398,6 +401,12 @@ func (b *binRows) value(kind Kind, a *binAtom) (Value, bool) {
 	case bxDateTime:
 		if kind == Time || kind == None {
 			return Value{Kind: Time, Time: a.Time}, true
+		}
+		if kind == String {
+			// A member property of a date in a column that declares
+			// xsd:string: the text reply prints it, and so must this.
+			b.Rendered++
+			return Value{Kind: String, Str: a.Time.Format("2006-01-02T15:04:05.999999")}, true
 		}
 	case bxBoolean:
 		if kind == Bool || kind == None {
