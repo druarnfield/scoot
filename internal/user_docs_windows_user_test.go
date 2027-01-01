@@ -22,7 +22,7 @@ func TestThePagesSayWhatAUserWithABackslashIs(t *testing.T) {
 	pageHas(t, projectFilePage, "## How scoot logs in", "**A `user` with a backslash, `DOMAIN\\name`, is a Windows account,**", "NTLM", "`name@domain` is a SQL login")
 	pageHas(t, environmentConnectionsPage, "", "A `user` with a backslash, `DOMAIN\\name`, is a Windows account", "NTLM switched off")
 	pageHas(t, "docs/reference/sqlserver-source.md", "## The connection", "`DOMAIN\\name`", "NTLM", "](project-file.md#how-scoot-logs-in)")
-	pageHas(t, windowsLoginPage, "## Use a Windows account from Linux", "`DOMAIN\\name`", "NTLM", "WAREHOUSE_USER='CORP\\svc_scoot'", "](../reference/what-is-tested.md#windows-authentication)")
+	pageHas(t, windowsLoginPage, "## Use a Windows account from Linux", "`DOMAIN\\name`", "NTLM", "WAREHOUSE_USER='CORP\\svc_scoot'")
 	for _, page := range []string{projectFilePage, environmentConnectionsPage, "docs/reference/sqlserver-source.md", windowsLoginPage, whatIsTestedPage} {
 		pageLacks(t, page, "is not offered, and", "https://github.com/druarnfield/scoot/issues/519",
 			"named with its password, isn't offered", "a Windows account named with its password, and Kerberos from Linux are not offered")
@@ -53,4 +53,31 @@ func TestThePagesGiveEachReasonForALoginTheServerCouldNotCheck(t *testing.T) {
 	pageHas(t, windowsLoginPage, "## Use a Windows account from Linux", reasons...)
 	pageHas(t, windowsLoginPage, "## When the login fails", "| `refused the login of the Windows account`, with `untrusted domain` |")
 	pageHas(t, "docs/reference/operating-a-sqlserver-source.md", "", "error 18456 or 18452", "](environment-connections.md)")
+}
+
+// No one has made the login from a Linux machine, so the pages where a reader
+// meets it say so there, and not on the page of what is tested alone. The
+// how-to says it before its steps.
+func TestThePagesSayThatNobodyHasLoggedInSoFromLinux(t *testing.T) {
+	const tested = "what-is-tested.md#a-windows-account-given-with-its-password)"
+	const linux = "## Use a Windows account from Linux"
+	pageHas(t, windowsLoginPage, linux, "Nobody has tried it from a Linux machine yet, nor with a real domain account", "](../reference/"+tested)
+	before, _, steps := strings.Cut(docSection(t, windowsLoginPage, linux), "\n1. ")
+	if !steps || !strings.Contains(before, "Nobody has tried it from a Linux machine yet") {
+		t.Errorf("%s, %q, does not say before its steps that nobody has tried it from a Linux machine", windowsLoginPage, linux)
+	}
+	pageHas(t, projectFilePage, "## How scoot logs in", "nobody has made it from a Linux machine yet, nor with a real domain account", "]("+tested)
+	pageLacks(t, projectFilePage, "The Linux binary, the image and `scoot.exe` all log in so")
+	pageLacks(t, windowsLoginPage, "can still log in to one")
+	for _, line := range strings.Split(readDoc(t, "docs/README.md"), "\n") {
+		if strings.Contains(line, "#use-a-windows-account-from-linux") && !strings.Contains(line, "not tried from a Linux machine yet") {
+			t.Errorf("docs/README.md offers the login from Linux and does not say that it is untried: %s", line)
+		}
+	}
+}
+
+// Without a name of its own a host's sessions say localhost, which a reader of
+// the records would take for the server.
+func TestThePageOfTheConnectionsSaysWhatAHostWithNoNameIsCalled(t *testing.T) {
+	pageHas(t, environmentConnectionsPage, "", "`localhost`", "`HOST_NAME()`", "`invoked_by`", "not the server")
 }

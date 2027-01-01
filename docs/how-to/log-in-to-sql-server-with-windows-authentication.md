@@ -147,7 +147,7 @@ Set `WAREHOUSE_AUTHENTICATION` to `windows` on the server and to `password` else
 
 ## Use a Windows account from Linux
 
-Some servers take Windows accounts alone. The Linux binary and the image can still log in to one: give them the account and its password, as you would a SQL login.
+Some servers take Windows accounts alone. For one of those, give the Linux binary or the image the account and its password, as you would a SQL login, and it logs in as that account. Nobody has tried it from a Linux machine yet, nor with a real domain account, so try it with `scoot doctor` before you plan on it: [What is tested](../reference/what-is-tested.md#a-windows-account-given-with-its-password) says what was tried.
 
 1. Have the server's administrator [give the account a login](#give-the-account-a-login).
 2. Keep `user` and `password` in the file, as [the project](#the-project) above has them, and leave `authentication` out.
@@ -167,7 +167,7 @@ Some servers take Windows accounts alone. The Linux binary and the image can sti
 
 A SQL Server source takes a Windows account the same way. Its line in `doctor` says `connected and answered a query`, and names no account.
 
-This login is NTLM. A domain with NTLM switched off refuses it, and scoot has no other way to log in as a Windows account from Linux, so ask the domain's administrator before you plan on it. Nobody has tried it from a Linux machine yet, nor with a real domain account: [What is tested](../reference/what-is-tested.md#windows-authentication) says what was.
+This login is NTLM. A domain with NTLM switched off refuses it, and scoot has no other way to log in as a Windows account from Linux, so ask the domain's administrator whether yours has.
 
 If the login fails, find the server's words:
 

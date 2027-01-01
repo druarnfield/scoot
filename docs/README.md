@@ -24,7 +24,7 @@ New here? [Load your first CSV file](tutorials/load-your-first-csv-file.md) take
 | Connect to a SQL Server that refuses the certificate | [Connect to a SQL Server whose certificate is refused](how-to/connect-to-a-sql-server-whose-certificate-is-refused.md) |
 | Connect to Oracle with TLS | [Connect to Oracle over TCPS](how-to/connect-to-oracle-over-tcps.md) |
 | Log in to SQL Server with no password, on Windows | [Log in to SQL Server with Windows authentication](how-to/log-in-to-sql-server-with-windows-authentication.md) |
-| Log in to SQL Server with a Windows account, from Linux | [Use a Windows account from Linux](how-to/log-in-to-sql-server-with-windows-authentication.md#use-a-windows-account-from-linux) |
+| Log in to SQL Server with a Windows account, from Linux | [Use a Windows account from Linux](how-to/log-in-to-sql-server-with-windows-authentication.md#use-a-windows-account-from-linux), which is not tried from a Linux machine yet |
 
 ### Load something
 

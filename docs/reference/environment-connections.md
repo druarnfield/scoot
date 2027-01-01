@@ -9,6 +9,7 @@ What scoot sets, none of it a setting of yours but the encryption:
 - The login is the environment's `user` and `password`. Under `authentication: windows` it is the Windows account scoot is running as, on every connection, and scoot gives the driver no user and no password: [How scoot logs in](project-file.md#how-scoot-logs-in). Windows chooses between Kerberos and NTLM, and scoot names the server to it as `MSSQLSvc/<host>:<port>`. A `user` with a backslash, `DOMAIN\name`, is a Windows account, logged in with its `password`: over NTLM from Linux, and on Windows by whichever of the two Windows chooses. A domain with NTLM switched off refuses it from Linux, and scoot has no other way to log in as a Windows account there.
 - The whole session is encrypted and the certificate is checked, unless [the encryption keys](sqlserver-encryption.md) say otherwise.
 - Packets are 16 K.
+- The client's name is the name of the host scoot runs on. Where the host's name is empty it is `localhost`, so `HOST_NAME()` and a run's `invoked_by` then say `localhost`, which is not the server.
 - No connection timeout is set.
 - One pool of connections for the environment.
 - A statement runs on one connection and is sent once: nothing is sent again on another.
