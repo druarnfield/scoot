@@ -1,0 +1,19 @@
+=== tcp-alone
+bash: connect: Connection refused
+bash: line 1: /dev/tcp/127.0.0.1/23999: Connection refused
+exit code 1
+=== scoot-linux
+scootread: xmla: open 127.0.0.1:23999: dial tcp 127.0.0.1:23999: connect: connection refused
+exit code 1
+=== adomd-own-account
+scenario reader as runnervm4wwbs\root on .NET 8.0.34, Microsoft.AnalysisServices.AdomdClient 19.120.4.0 (file 17.0.106.18)
+0.249 failed: System.NotSupportedException: This feature is supported for a .NET Core client only on Windows systems.
+exit code 1
+=== adomd-credentials
+scenario reader as runnervm4wwbs\root on .NET 8.0.34, Microsoft.AnalysisServices.AdomdClient 19.120.4.0 (file 17.0.106.18)
+0.226 failed: System.NotSupportedException: This feature is supported for a .NET Core client only on Windows systems.
+exit code 1
+=== adomd-credentials-connect
+scenario reader as runnervm4wwbs\root on .NET 8.0.34, Microsoft.AnalysisServices.AdomdClient 19.120.4.0 (file 17.0.106.18)
+0.244 failed: System.NotSupportedException: This feature is supported for a .NET Core client only on Windows systems.
+exit code 1

@@ -1,0 +1,1 @@
+A trial: one counted round. The Multidimensional statement names do not say their database here: the first two are the larger cube's (benchmd), and `2-sparse.mdx` holds two statements' reads under one name (the larger cube's and the sample cube's), so its row is not to be read. Later runs name the database.
