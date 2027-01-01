@@ -134,8 +134,10 @@ function Invoke-Read([string]$Arm, [string]$Statement, [string]$Kind, [int]$Roun
         $process = Start-Process @start
         $null = $process.Handle
         $process.WaitForExit()
-        $code = $process.ExitCode
-        if ($null -eq $code) { $code = [int](-not (Test-Path $json)) }
+        # The read is judged by its result, which the reference writes once
+        # the last row has landed; how the process then ended is kept beside it.
+        $ended = $process.ExitCode
+        $code = [int](-not (Test-Path $json))
         if ($code -ne 0) { Get-Content "$Work\read-$script:n.err" | Select-Object -First 5 | Write-Host }
     } else {
         $language = if ($Statement -like '*.mdx') { 'mdx' } else { 'dax' }
@@ -157,7 +159,7 @@ function Invoke-Read([string]$Arm, [string]$Statement, [string]$Kind, [int]$Roun
     }
     $read = Get-Content $json -Raw | ConvertFrom-Json
     $read | Add-Member -Force -NotePropertyMembers @{
-        arm = $Arm; kind = $Kind; mode = $Mode; statement = $name; round = $Round; turn = $Turn; started = $at
+        arm = $Arm; kind = $Kind; mode = $Mode; exit_code = $(if ($Arm -eq 'reference') { $ended } else { 0 }); statement = $name; round = $Round; turn = $Turn; started = $at
         around_s = $watch.Elapsed.TotalSeconds
         server_cpu_s = $after.cpu - $before.cpu; server_ws_before = $before.ws; server_ws_after = $after.ws
         adapter_received = $netAfter.received - $net.received; adapter_sent = $netAfter.sent - $net.sent

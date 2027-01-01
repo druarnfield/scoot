@@ -59,24 +59,28 @@ func main() {
 	jsonOut := flag.String("json", "", "the file the result is written to")
 	flag.Parse()
 
-	res, err := read(*server, *database, *statementFile, *out, *format, *extra)
-	if err != nil {
+	// The result is written when the last row has landed and before the
+	// recordset and the connection are let go: on the client of #550 the
+	// provider sometimes ends the process as they are.
+	written := func(res result) {
+		res.Reader, res.Variant, res.Procs = "reference", *variant, runtime.GOMAXPROCS(0)
+		res.procStat = readProcStat()
+		b, _ := json.Marshal(res)
+		if *jsonOut != "" {
+			if err := os.WriteFile(*jsonOut, b, 0o644); err != nil {
+				fmt.Fprintln(os.Stderr, "reference:", err)
+				os.Exit(1)
+			}
+		}
+		fmt.Println(string(b))
+	}
+	if _, err := read(*server, *database, *statementFile, *out, *format, *extra, written); err != nil {
 		fmt.Fprintln(os.Stderr, "reference:", err)
 		os.Exit(1)
 	}
-	res.Reader, res.Variant, res.Procs = "reference", *variant, runtime.GOMAXPROCS(0)
-	res.procStat = readProcStat()
-	b, _ := json.Marshal(res)
-	if *jsonOut != "" {
-		if err := os.WriteFile(*jsonOut, b, 0o644); err != nil {
-			fmt.Fprintln(os.Stderr, "reference:", err)
-			os.Exit(1)
-		}
-	}
-	fmt.Println(string(b))
 }
 
-func read(server, database, statementFile, out, format, extra string) (res result, err error) {
+func read(server, database, statementFile, out, format, extra string, written func(result)) (res result, err error) {
 	statement, err := os.ReadFile(statementFile)
 	if err != nil {
 		return res, err
@@ -182,6 +186,7 @@ func read(server, database, statementFile, out, format, extra string) (res resul
 		write += time.Since(at)
 	}
 	res.Fetch, res.Write, res.Total = fetch.Seconds(), write.Seconds(), time.Since(started).Seconds()
+	written(res)
 	return res, nil
 }
 
