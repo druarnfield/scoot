@@ -14,6 +14,8 @@ SQL Server takes `host`, `port` (default 1433), `database`, `user`, `password` a
 
 `authentication` is `password`, the default, or `windows`, under which scoot logs in as the Windows account it is running as and the file gives no `user` and no `password`. Its values and rules are the environment's: [How scoot logs in](project-file.md#how-scoot-logs-in).
 
+A `user` with a backslash, `DOMAIN\name`, is a Windows account and `password` is its password, on Linux and on Windows. From Linux the login is NTLM, which a domain with NTLM switched off refuses.
+
 ```yaml
 # sources/erp.yaml
 type: sqlserver

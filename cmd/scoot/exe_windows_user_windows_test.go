@@ -194,18 +194,24 @@ func TestExeSaysWhyAWindowsAccountWithItsPasswordDidNotLogIn(t *testing.T) {
 // Off Windows the driver makes the login itself, with NTLM code of its own
 // that it carries on Windows too. That code is asked for here by name, as
 // nothing in scoot can, so that a real server has taken the login the Linux
-// binary sends. The program is not run: it is the driver alone.
+// binary sends. The program is not run: it is the driver alone, given the
+// host's name as scoot gives it. With none the server refuses the login, its
+// token being invalid (Actions run 53058565503).
 func TestExeServerTakesTheNTLMLoginTheDriverMakesOffWindows(t *testing.T) {
 	account, password := windowsUser(t, envWindowsUser)
 	testdb.New(t)
 	cfg, _ := testdb.MSSQL("master")
+	host, err := os.Hostname()
+	if err != nil {
+		t.Fatal(err)
+	}
 	login := func(password string) (as, scheme string, err error) {
 		tls, err := msdsn.SetupTLS("", "", true, cfg.Host, "")
 		if err != nil {
 			t.Fatal(err)
 		}
 		db := sql.OpenDB(mssqldb.NewConnectorConfig(msdsn.Config{
-			Host: cfg.Host, Port: uint64(cfg.Port), Database: cfg.Database, User: account, Password: password,
+			Host: cfg.Host, Port: uint64(cfg.Port), Database: cfg.Database, User: account, Password: password, Workstation: host,
 			Encryption: msdsn.EncryptionRequired, TLSConfig: tls, TrustServerCertificate: true, Protocols: []string{"tcp"},
 			Parameters:  map[string]string{"authenticator": "ntlm"},
 			DialTimeout: 15 * time.Second, Encoding: msdsn.EncodeParameters{Timezone: time.UTC},

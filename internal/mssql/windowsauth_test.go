@@ -3,6 +3,7 @@ package mssql
 import (
 	"context"
 	"errors"
+	"os"
 	"runtime"
 	"testing"
 
@@ -107,5 +108,35 @@ func TestOnlyTheWindowsBinaryLogsInUnderWindowsAuthentication(t *testing.T) {
 	}
 	if _, err := OpenSession(context.Background(), nil, cfg); err == nil || err.Error() != want || LoginRefused(err) {
 		t.Errorf("OpenSession: %v\nwant %s", err, want)
+	}
+}
+
+// The driver's own NTLM login, which a user with a backslash gets off
+// Windows, is refused by Windows when it names no workstation (issue #519:
+// Actions run 53058565503), so the driver is always given one: the host's
+// name, or a made-up one where the host gives none.
+func TestTheDriverIsAlwaysGivenAWorkstation(t *testing.T) {
+	was := hostName
+	t.Cleanup(func() { hostName = was })
+	own, err := os.Hostname()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for what, c := range map[string]struct {
+		host func() (string, error)
+		want string
+	}{
+		"the host's name":          {was, own},
+		"a host with no name":      {func() (string, error) { return "", nil }, "localhost"},
+		"a name that is not given": {func() (string, error) { return "", errors.New("no such file") }, "localhost"},
+	} {
+		hostName = c.host
+		got, err := settings(Config{Host: "sql01", Port: 1433, User: `CORP\svc_scoot`, Password: "a-password"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.User != `CORP\svc_scoot` || got.Workstation != c.want {
+			t.Errorf("%s: the driver is given the user %q and the workstation %q, want %q", what, got.User, got.Workstation, c.want)
+		}
 	}
 }

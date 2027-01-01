@@ -18,7 +18,7 @@ What to expect:
 - Scoot adds no statement, password or cell value.
 - The words the extension put in front (`MSSQL connection validation failed:`, `Authentication failed for user`, `Invalid Error:`) are gone from a source's errors: match on the error code, never on the text.
 - SQL Server's message is passed on as sent, and two of its messages quote part of a cell value: error 245 (a failed conversion) and error 2628 (a value too long for its column). Two more quote a key's values, where somebody has put a unique constraint (2627) or a unique index (2601) on a target. An error text, a log line or the run's row in the state schema can therefore hold part of a value.
-- **A refused login** is SQL Server's error 18456. It is remembered for the run: scoot does not try that source's login again for another pipeline, so a wrong password is one bad login.
+- **A refused login** is SQL Server's error 18456 or 18452. The second is its answer to a Windows account it could not check, for any of the reasons in [The environment's connections](environment-connections.md). Either is remembered for the run: scoot does not try that source's login again for another pipeline, so a wrong password is one bad login.
 - Every other failure to connect says "could not connect", a database that cannot be opened and a locked or expired login (18486, 18487, 18488, not tested) included, and is tried again for each pipeline.
 - Nothing is retried within a pipeline run.
 - **A column scoot cannot read** (a `sql_variant`, a CLR type such as `geography`, or a `char`, `varchar` or `text` column of a query in a collation that is not `_UTF8`) is refused by `plan` and `run` by its name before a row is read, as before.
