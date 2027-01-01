@@ -16,7 +16,7 @@ jobs:
   readers:
     name: Readers (${{ matrix.mode }})
     runs-on: windows-2022
-    timeout-minutes: 120
+    timeout-minutes: 350
     strategy:
       fail-fast: false
       matrix:
@@ -25,9 +25,9 @@ jobs:
       run:
         shell: pwsh
     env:
-      # A trial at a small size: the harness of #550 on localhost.
-      ROWS: "200000"
-      ROUNDS: "2"
+      # The full size on localhost, where the floor will be held.
+      ROWS: "5000000"
+      ROUNDS: "5"
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -58,7 +58,7 @@ jobs:
       - name: Install SSAS, its databases and its accounts
         run: ./scripts/ssas-runner/setup.ps1 -Mode ${{ matrix.mode }}
       - name: Read each statement with both
-        run: ./_readers/measure.ps1 -Mode ${{ matrix.mode }} -Rows $env:ROWS -Rounds $env:ROUNDS -BesideRounds 1 -ReferenceRounds 1 -Rates 100 -Programs "$env:RUNNER_TEMP\readers"
+        run: ./_readers/measure.ps1 -Mode ${{ matrix.mode }} -Rows $env:ROWS -Rounds $env:ROUNDS -BesideRounds 3 -ReferenceRounds 3 -Programs "$env:RUNNER_TEMP\readers"
       - name: Summary
         if: always()
         run: |

@@ -17,7 +17,7 @@ func write(t *testing.T, text string) string {
 
 func TestCompareReadsNumbersTimesAndBooleansAsValues(t *testing.T) {
 	v, err := compare(
-		write(t, "1\t0.1\t1/2/2020\tTrue\tweb\t\n2\t1E-05\t1/3/2020 4:05:06 PM\tFalse\tstore\tx\n"),
+		write(t, "1\t0.1\t1/2/2020\t-1\tweb\t\n2\t1E-05\t1/3/2020 4:05:06 PM\tFalse\tstore\tx\n"),
 		write(t, "1\t0.1000000000000000055\t2020-01-02 00:00:00\ttrue\tweb\t\n2\t1e-05\t2020-01-03 16:05:06\tfalse\tstore\tx\n"))
 	if err != nil {
 		t.Fatal(err)

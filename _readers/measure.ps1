@@ -213,14 +213,18 @@ foreach ($statement in Get-ChildItem "$PSScriptRoot\statements\$Mode" | Sort-Obj
     }
     # The reference, after scoot's rounds: as the older tool read, its file written.
     if ($reference) {
-        foreach ($round in 1..$ReferenceRounds) {
+        # A DAX table takes the reference minutes a read: one, and no more.
+        $mdx = $short -like '*.mdx'
+        foreach ($round in 1..$(if ($mdx) { $ReferenceRounds } else { 1 })) {
             Invoke-Read reference $file 'counted' $round 1 @() "$Work\reference.tsv" | Out-Null
             Remove-Item "$Work\reference.tsv" -ErrorAction SilentlyContinue
         }
         # Where its time goes: the same bytes without compression, and text XML.
-        Invoke-Read reference $file 'binary, not compressed' 1 0 @('-extra', '"Transport Compression=None"') | Out-Null
-        Invoke-Read reference $file 'XML, compressed' 1 0 @('-format', 'XML') | Out-Null
-        Invoke-Read reference $file 'XML, not compressed' 1 0 @('-format', 'XML', '-extra', '"Transport Compression=None"') | Out-Null
+        if ($mdx) {
+            Invoke-Read reference $file 'binary, not compressed' 1 0 @('-extra', '"Transport Compression=None"') | Out-Null
+            Invoke-Read reference $file 'XML, compressed' 1 0 @('-format', 'XML') | Out-Null
+            Invoke-Read reference $file 'XML, not compressed' 1 0 @('-format', 'XML', '-extra', '"Transport Compression=None"') | Out-Null
+        }
     }
     # Outside the ratio: the client alone, and where the CPU goes.
     foreach ($arm in '0.3.2', 'xpress', 'xpress-copies') {

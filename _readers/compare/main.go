@@ -64,6 +64,17 @@ func asBool(s string) (bool, bool) {
 	return false, false
 }
 
+// adoBool reads the -1 and 0 that GetString writes for a boolean.
+func adoBool(s string) (bool, bool) {
+	switch s {
+	case "-1":
+		return true, true
+	case "0":
+		return false, true
+	}
+	return asBool(s)
+}
+
 // normal is the cell in the one form both sides are brought to.
 func normal(s string) string {
 	if f, err := strconv.ParseFloat(s, 64); err == nil {
@@ -73,7 +84,11 @@ func normal(s string) string {
 		return t.Format("2006-01-02 15:04:05")
 	}
 	if b, ok := asBool(s); ok {
-		return strconv.FormatBool(b)
+		// As the number GetString writes, so that both sides' digests meet.
+		if b {
+			return normal("-1")
+		}
+		return normal("0")
 	}
 	return s
 }
@@ -96,7 +111,7 @@ func agree(a, b string, v *verdict) bool {
 			return true
 		}
 	}
-	if x, ok := asBool(a); ok {
+	if x, ok := adoBool(a); ok {
 		if y, ok := asBool(b); ok && x == y {
 			v.AsBool++
 			return true
