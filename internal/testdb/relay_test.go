@@ -147,3 +147,25 @@ func TestARelayCanChangeWhatTheServerSaysAndStandInFrontOfAnotherAddress(t *test
 		t.Errorf("%d connections left open, want the first alone: both addresses are one relay", left)
 	}
 }
+
+// A held relay is asked whether scoot has sent the server anything: the bytes
+// it takes and passes no further are counted with those it passed on.
+func TestARelaySaysHowMuchScootSentHeldOrNot(t *testing.T) {
+	t.Parallel()
+	r := testdb.NewRelay(t, saying(t, nil))
+	conn := through(t, r)
+	sends := func(text string, want int64) {
+		t.Helper()
+		if _, err := conn.Write([]byte(text)); err != nil {
+			t.Fatal(err)
+		}
+		for deadline := time.Now().Add(10 * time.Second); r.Sent() != want; time.Sleep(time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("the relay says scoot sent %d bytes, want %d", r.Sent(), want)
+			}
+		}
+	}
+	sends("hello", 5)
+	r.Hold()
+	sends("is anybody there", 21)
+}

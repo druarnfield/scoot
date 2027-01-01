@@ -139,8 +139,7 @@ var faults = []fault{
 	}},
 	{silentAtTheOpen, func(a *attempt) {
 		conn := a.connect()
-		a.relay.Hold()
-		a.cancelled("Open", a.relay.Held(), func(ctx context.Context) error {
+		a.cancelled("Open", a.holdAndAsked(), func(ctx context.Context) error {
 			_, err := conn.Open(ctx, a.server.rows, extract.Options{})
 			return err
 		})
@@ -152,8 +151,7 @@ var faults = []fault{
 		if err != nil {
 			a.t.Fatal(err)
 		}
-		a.relay.Hold()
-		a.cancelled("Extract", a.relay.Held(), func(ctx context.Context) error {
+		a.cancelled("Extract", a.holdAndAsked(), func(ctx context.Context) error {
 			_, err := query.Extract(ctx, "stage")
 			return err
 		})
@@ -303,23 +301,42 @@ func (a *attempt) connectCancelled() {
 // A relay told to hold before anything is sent holds with no connect made
 // yet, and a busy machine may be long in making one.
 func (a *attempt) heldAndReached() <-chan struct{} {
-	reached := make(chan struct{})
+	return a.once(func() bool {
+		select {
+		case <-a.relay.Held():
+			made, _ := a.relay.Counts()
+			return made > 0
+		default:
+			return false
+		}
+	})
+}
+
+// holdAndAsked makes the server silent, and is closed once it is asked
+// something after that: until then the call to be cancelled waits for no
+// server, and a busy machine may be long in making it.
+func (a *attempt) holdAndAsked() <-chan struct{} {
+	before := a.relay.Sent()
+	a.relay.Hold()
+	return a.once(func() bool { return a.relay.Sent() > before })
+}
+
+// once is closed when something has come to be so, which is asked every few
+// milliseconds for as long as the test runs.
+func (a *attempt) once(so func() bool) <-chan struct{} {
+	is := make(chan struct{})
 	ended := a.t.Context().Done()
 	go func() {
-		for made := 0; made == 0; made, _ = a.relay.Counts() {
+		for !so() {
 			select {
 			case <-ended:
 				return
 			case <-time.After(5 * time.Millisecond):
 			}
 		}
-		select {
-		case <-ended:
-		case <-a.relay.Held():
-			close(reached)
-		}
+		close(is)
 	}()
-	return reached
+	return is
 }
 
 // cancelled makes a call, cancels it a moment after the fault has begun, and
