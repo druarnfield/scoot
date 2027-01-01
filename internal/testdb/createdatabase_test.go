@@ -40,7 +40,7 @@ func (a *answering) ExecContext(_ context.Context, query string, _ ...any) (sql.
 func TestADatabaseIsAskedForAgainWhileOthersAreBeingMade(t *testing.T) {
 	t.Parallel()
 	server := &answering{answers: []error{waitedTooLong(), waitedTooLong(), nil}}
-	if err := createDatabase(context.Background(), server, "one]more"); err != nil {
+	if err := createDatabase(context.Background(), server, "one]more", ""); err != nil {
 		t.Fatalf("the database was not made: %v", err)
 	}
 	if len(server.asked) != 3 {
@@ -53,12 +53,26 @@ func TestADatabaseIsAskedForAgainWhileOthersAreBeingMade(t *testing.T) {
 	}
 }
 
+// One of another collation waits for the others as any does, and is asked for
+// again in the same words.
+func TestADatabaseOfAnotherCollationIsAskedForAgainToo(t *testing.T) {
+	t.Parallel()
+	server := &answering{answers: []error{waitedTooLong(), nil}}
+	if err := createDatabase(context.Background(), server, "x", "Japanese_CI_AS"); err != nil {
+		t.Fatalf("the database was not made: %v", err)
+	}
+	const tsql = "CREATE DATABASE [x] COLLATE Japanese_CI_AS"
+	if want := []string{tsql, tsql}; !reflect.DeepEqual(server.asked, want) {
+		t.Errorf("asked %q, want %q", server.asked, want)
+	}
+}
+
 // A lock on model that nobody lets go of is not waited for without end, and
 // the test is told what the server said.
 func TestADatabaseIsNotAskedForWithoutEnd(t *testing.T) {
 	t.Parallel()
 	server := &answering{answers: []error{waitedTooLong()}}
-	err := createDatabase(context.Background(), server, "x")
+	err := createDatabase(context.Background(), server, "x", "")
 	if err == nil || !strings.Contains(err.Error(), "(1807)") {
 		t.Errorf("the error is %v, want the server's 1807", err)
 	}
@@ -79,7 +93,7 @@ func TestADatabaseThatCannotBeMadeIsAskedForOnce(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			server := &answering{answers: []error{answer}}
-			if err := createDatabase(context.Background(), server, "x"); !reflect.DeepEqual(err, answer) {
+			if err := createDatabase(context.Background(), server, "x", ""); !reflect.DeepEqual(err, answer) {
 				t.Errorf("the error is %v, want the server's own: %v", err, answer)
 			}
 			if len(server.asked) != 1 {

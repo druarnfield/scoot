@@ -1658,8 +1658,8 @@ func (r *run) filesRead() *state.FilesRead {
 // after this one. A source that refused the login of a new connection, made
 // for a fetch whose first was lost, is not asked again in the run.
 func (r *run) extractFailed(err error) {
-	if errors.Is(err, extract.ErrLoginRefused) {
-		r.Refused.remember(r.Source.Name, err.Error())
+	if said, refused := extract.LoginRefusal(err); refused {
+		r.Refused.remember(r.Source.Name, said)
 	}
 }
 

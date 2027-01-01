@@ -20,16 +20,17 @@ import (
 )
 
 // RefusedLogins are the sources that refused the login during one run, each
-// with the error it gave. A run of several pipelines shares one, so a wrong
-// password is one bad login and not one for each pipeline, which could lock
-// the account (SSAS spec #123, section 7). A source that could not be reached
-// is not remembered: it may have come back. The pipelines of a run are run
-// one after another, so it is not for several goroutines.
+// with what it said (extract.LoginRefusal). A run of several pipelines shares
+// one, so a wrong password is one bad login and not one for each pipeline,
+// which could lock the account (SSAS spec #123, section 7). A source that
+// could not be reached is not remembered: it may have come back. The
+// pipelines of a run are run one after another, so it is not for several
+// goroutines.
 type RefusedLogins struct {
 	errors map[string]string
 }
 
-// of is the error the source refused the login with, if it has.
+// of is what the source said when it refused the login, if it has.
 func (l *RefusedLogins) of(source string) (string, bool) {
 	if l == nil {
 		return "", false
@@ -332,9 +333,7 @@ func (f *Facts) readSource(ctx context.Context, s Subject) {
 		return
 	case err != nil:
 		f.Input.Source.MetadataError = err.Error()
-		if errors.Is(err, extract.ErrLoginRefused) {
-			f.LoginRefused = err.Error()
-		}
+		f.LoginRefused, _ = extract.LoginRefusal(err)
 		return
 	}
 	f.query, f.Input.Source.Columns = query, query.Columns()

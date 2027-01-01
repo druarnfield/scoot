@@ -153,7 +153,7 @@ func TestATargetInADatabaseOfAnotherCollationIsMatchedByItsText(t *testing.T) {
 			t.Parallel()
 			f := testdb.New(t)
 			sales(f, "(1, N'north', 10)")
-			database := collated(t, f, "Latin1_General_CS_AS")
+			database := f.CollatedDatabase("Latin1_General_CS_AS")
 			dir := projectOf(t, f, map[string]string{"dst": fmt.Sprintf(
 				"source: src\ntable: %s\ntarget: %s.dbo.dst\n%s", f.Table("src"), database, c.declared)})
 			for range 2 {
@@ -314,7 +314,7 @@ func TestTheHowToPagesQueryPutsEveryChangedCollationRight(t *testing.T) {
 	}
 
 	f := testdb.New(t)
-	database := collated(t, f, "Latin1_General_CI_AS")
+	database := f.CollatedDatabase("Latin1_General_CI_AS")
 	f.Exec("CREATE TABLE " + f.Table("src") + " (a nvarchar(8) NULL, b nchar(3) NULL, c nvarchar(max) NULL, d nvarchar(4000) NULL, " +
 		"e nvarchar(8) NULL, f nvarchar(8) NULL, g varchar(8) COLLATE Greek_CI_AS NULL, h int NULL)")
 	f.Exec("INSERT INTO " + f.Table("src") + " VALUES (N'a', N'b', N'c', N'd', N'e', N'f', 'g', 1)")
