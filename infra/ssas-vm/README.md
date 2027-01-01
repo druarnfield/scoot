@@ -22,6 +22,11 @@ terraform plan -var-file="$HOME/ssas/terraform.tfvars"
 
 `terraform apply` and `terraform destroy` are run by the owner only.
 
+While the test domain of `infra/ssas-domain` exists, its two machines sit in
+this network, and Azure will not destroy the network under them: destroy that
+configuration first. If the VM here is rebuilt while it is a member of that
+domain, it is removed from the domain and joined again, as that README says.
+
 ## Installing SSAS
 
 Once, after the VM is first built, and again after any change to `install.ps1`.

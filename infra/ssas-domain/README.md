@@ -20,15 +20,6 @@ with every password, is `~/ssas/domain.tfstate` on the dev machine. The two
 values Terraform is given, the subscription id and the administrator's name,
 are the ones `~/ssas/terraform.tfvars` already holds for `infra/ssas-vm`.
 
-**What has been run, on 1 January 2027:** every step of `domain.sh`, each as
-written, but `spns remove`, `spns add-browser` and `ssas-roles remove`. The
-SSAS VM joined, was taken out with the domain controller deallocated, and
-joined again; it is a member now. The live suite gave the same verdicts, test
-for test, before the join, joined with the domain controller running, joined
-with it deallocated, and out of the domain (#562 has the figures). Not run
-here: a login from the client, which is the run the domain is for (#563), and
-the link to the dev servers, which is planned only.
-
 ## How it is put together
 
 - **A configuration of its own.** `infra/ssas-vm` is not changed and its state
@@ -44,7 +35,11 @@ the link to the dev servers, which is planned only.
   resolves every other name as before; only the domain's names fail.
   The domain controller asks itself, and passes other names to Azure.
 - **Accounts.** The domain administrator is the domain controller's Windows
-  administrator. `scootjoin` is an ordinary user that joins machines.
+  administrator. Joining puts Domain Admins among a member's administrators,
+  and the SSAS VM's administrators are SSAS server administrators: that
+  account's password unlocks SSAS too. `scootjoin` is an ordinary user that
+  joins machines. It owns the computer account of each machine it joined, so
+  it can change that account's SPNs and delegation settings.
   `scootreader` is the ordinary user scoot runs as: a role gives it read
   access to `awtab` and `awmd`, and it is an administrator of nothing.
 - **SPNs.** SSAS never registers its own. `spn.ps1` puts four on the SSAS
@@ -145,6 +140,11 @@ With the SSAS VM running. The domain controller need not exist.
 
 If that fails, the SSAS VM is rebuilt from `infra/ssas-vm`, as after any loss.
 
+A member's name in the domain's DNS is a record made by hand at its join, for
+a private address Azure chose. A member that is rebuilt is removed from the
+domain (`forget-ssas`, for the SSAS VM) and joined again, which makes the
+record anew.
+
 ## Reaching the dev servers
 
 A run that loads the target SQL Server from the client needs a way to it. With
@@ -156,10 +156,34 @@ terraform apply -var-file="$HOME/ssas/terraform.tfvars" -var peer_dev_servers=tr
 
 joins the two networks, and the client reaches `target` on its private
 address, port 1433 (`terraform output -json private_ips` in
-`infra/dev-servers`). The dev servers' firewall is not changed, but Azure's
-default rule then admits all three machines here to all three dev servers, on
-every port. Apply again without the `-var` to part them, and do so before the
-dev servers are destroyed.
+`infra/dev-servers`).
+
+**While the networks are joined, every machine on each side reaches every
+port on the other, both ways:** the three machines here reach all of the dev
+servers, and the dev servers reach all three here. Neither firewall is
+changed; Azure's default rule admits a joined network. From outside, both
+still admit the dev machine alone.
+
+Part them when the run is over, with the same apply without the `-var`. **Part
+them before the dev servers are destroyed**, or before this configuration is:
+a network that is destroyed while joined leaves the other side's half behind.
+
+## Running scoot on the client
+
+A run as `scootreader` is the owner at a remote desktop on the client: nothing
+here starts a program as that user, because that would put its password on a
+command line.
+
+- **The binary and its project reach the client** through the remote desktop
+  session: copy and paste the files, or share a folder of the laptop as a
+  drive. Or download them on the client, which reaches the internet. They go
+  in `C:\scoot\run`, which `scootreader` may write to.
+- **A password scoot needs**, such as the target SQL Server's, is typed into
+  that session's environment by the owner. It is not written to a file there.
+- **The log comes back** the same way: scoot writes it under `C:\scoot\run`,
+  and the owner copies it out through the session. Read it before it goes
+  anywhere that is kept: it names the servers.
+- `./domain.sh rdp` prints how to open the session.
 
 ## Starting and stopping
 
@@ -206,3 +230,7 @@ this subscription there, so both are `Standard_D2s_v4`.
   at 0.408: about 0.84 an hour.
 - Deallocated: two 30 GB disks and one public address, about 10 a month.
 - Destroyed: nothing.
+
+The subscription's credit ends on 18 January 2027. If the domain is kept past
+that date, the 10 a month deallocated, and every hour a VM runs, are charged
+to the owner's card, beside what the SSAS VM already costs.

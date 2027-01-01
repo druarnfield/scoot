@@ -63,7 +63,8 @@ resource "azurerm_dev_test_global_vm_shutdown_schedule" "this" {
 # shell and `az vm run-command` unchanged.
 resource "random_password" "domain" {
   # dsrm: the domain controller's recovery password, asked for at promotion.
-  # join: the account that joins a machine to the domain, and can do no more.
+  # join: the ordinary user that joins a machine to the domain. It owns the
+  # computer account of each machine it joined.
   # reader: the ordinary user that scoot runs as on the client.
   for_each = toset(["dsrm", "join", "reader"])
 

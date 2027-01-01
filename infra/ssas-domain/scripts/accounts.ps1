@@ -46,8 +46,9 @@ function Set-Account([string]$Name, [string]$Password, [string]$Description) {
 # The user scoot runs as on the client. Its read access to the SSAS databases
 # is given on the SSAS VM, by ssas-reader-role.ps1.
 Set-Account $ReaderUser $ReaderPassword 'scoot: an ordinary user, reads the SSAS databases'
-# Any domain user may join up to ten machines, which is all this one is for:
-# the domain administrator's password never leaves the Terraform state.
+# Any domain user may join up to ten machines, so the domain administrator's
+# password never leaves the Terraform state. The account owns the computer
+# account of each machine it joins, and can change its SPNs.
 Set-Account $JoinUser $JoinPassword 'scoot: joins a machine to the domain'
 
 # Names outside the domain go to Azure's resolver.

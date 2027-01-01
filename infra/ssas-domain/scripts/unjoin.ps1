@@ -25,7 +25,7 @@ if (-not $computer.PartOfDomain) { "not a member of a domain: in workgroup $($co
 $result = Invoke-CimMethod -InputObject $computer -MethodName UnjoinDomainOrWorkgroup -Arguments @{ FUnjoinOptions = [uint32]0 }
 if ($result.ReturnValue -ne 0) { throw "Windows refused to leave the domain: return value $($result.ReturnValue)" }
 $result = Invoke-CimMethod -InputObject $computer -MethodName JoinDomainOrWorkgroup -Arguments @{ Name = 'WORKGROUP'; FJoinOptions = [uint32]0 }
-"workgroup WORKGROUP: return value $($result.ReturnValue)"
+if ($result.ReturnValue -ne 0) { throw "left the domain, but Windows refused the workgroup WORKGROUP: return value $($result.ReturnValue). Restart the machine by hand" }
 
 'left; restarting in 20 seconds, so that this command can answer first'
 shutdown.exe /r /t 20 /c 'scoot: left the domain'
