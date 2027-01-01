@@ -1,0 +1,2 @@
+{"statement":"1-dense.mdx","mode":"multidimensional","rows":2000000,"arms_agree":true}
+{"statement":"2-sparse.mdx","mode":"multidimensional","rows":2000000,"arms_agree":true}
