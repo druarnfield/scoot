@@ -37,7 +37,7 @@ $releaseCommit = (Invoke-RestMethod "https://api.github.com/repos/$Repository/co
 
 if (-not (Test-Path "$tools\go\bin\go.exe")) {
     $wanted = 'go' + ((Get-Content "$branch\go.mod" | Where-Object { $_ -match '^go (\d+\.\d+)' } | Select-Object -First 1) -replace '^go (\d+\.\d+).*', '$1')
-    $version = (Invoke-RestMethod 'https://go.dev/dl/?mode=json&include=all' -UseBasicParsing | Where-Object { $_.stable -and ($_.version -eq $wanted -or $_.version -like "$wanted.*") } | Select-Object -First 1).version
+    $version = (Invoke-RestMethod 'https://go.dev/dl/?mode=json&include=all' -UseBasicParsing | ForEach-Object { $_ } | Where-Object { $_.stable -and ($_.version -eq $wanted -or $_.version -like "$wanted.*") } | Select-Object -First 1).version
     if (-not $version) { throw "no stable release of $wanted is listed at go.dev" }
     Get-Archive "https://go.dev/dl/$version.windows-amd64.zip" $tools
 }
