@@ -71,9 +71,9 @@ it only in what belongs to this machine and its servers, which that test
 lists. Change the page and these together.
 
 - **The image** is `SCOOT_ADVENTURE_WORKS_IMAGE` in `~/airflow/airflow.env`,
-  `scoot:0.3.1-dev-servers` unless the file says otherwise. The project's
+  `scoot:0.3.2-dev-servers` unless the file says otherwise. The project's
   `engine:` is the page's, so build the image with that version stamped in:
-  `scripts/build-image.sh scoot:0.3.1-dev-servers 0.3.1`.
+  `scripts/build-image.sh scoot:0.3.2-dev-servers 0.3.2`.
 - **The project's path** is `SCOOT_ADVENTURE_WORKS_PROJECT_DIR`, which
   `./write-env.sh` writes. An `airflow.env` written before these two existed
   lacks them, and Airflow then cannot read the DAG file: run `./write-env.sh`

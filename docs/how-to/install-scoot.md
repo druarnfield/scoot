@@ -6,7 +6,7 @@ Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
 
 You'll need:
 
-- the version that your project's `engine` key names, which is 0.3.1 on this page;
+- the version that your project's `engine` key names, which is 0.3.2 on this page;
 - for the image, Docker on a `linux/amd64` server;
 - for the binary, Linux on x86-64 with glibc 2.34 or newer, or Windows on x86-64;
 - for a server that can't reach the registry, a second machine that can, and a way to copy a file across;
@@ -21,14 +21,14 @@ The **image** is a release as a container image, at `ghcr.io/druarnfield/scoot`.
 1. Pull the image.
 
    ```sh
-   docker pull ghcr.io/druarnfield/scoot:0.3.1
+   docker pull ghcr.io/druarnfield/scoot:0.3.2
    ```
 
 2. Run `doctor` with no project. The image's entrypoint is `scoot`, so the command line starts at the subcommand, and every check should read `ok`.
 
    ```
-   $ docker run --rm ghcr.io/druarnfield/scoot:0.3.1 doctor
-   ok       engine_version engine: engine 0.3.1, DuckDB v2.0.1
+   $ docker run --rm ghcr.io/druarnfield/scoot:0.3.2 doctor
+   ok       engine_version engine: engine 0.3.2, DuckDB v2.0.1
    ok       ca_bundle /etc/ssl/certs/ca-certificates.crt: SSL_CERT_FILE: readable; holds 150 certificates
    ok       temp_dir /tmp/scoot: writable; 927.1 GiB free
    ok       memory_limit engine: the DuckDB memory limit is 50.2 GiB (DuckDB's default, about 80% of the machine's memory, or of the limit of its container or cgroup)
@@ -44,17 +44,17 @@ A server that can't reach GHCR takes the image as a file.
 1. On a machine that can reach GHCR, pull the image and save it to a file.
 
    ```sh
-   docker pull ghcr.io/druarnfield/scoot:0.3.1
-   docker save ghcr.io/druarnfield/scoot:0.3.1 -o scoot-0.3.1.tar
+   docker pull ghcr.io/druarnfield/scoot:0.3.2
+   docker save ghcr.io/druarnfield/scoot:0.3.2 -o scoot-0.3.2.tar
    ```
 
-2. Copy `scoot-0.3.1.tar` to the server. It is about 130 MB.
+2. Copy `scoot-0.3.2.tar` to the server. It is about 130 MB.
 
 3. On the server, load it. Docker answers with the image's name.
 
    ```
-   $ docker load -i scoot-0.3.1.tar
-   Loaded image: ghcr.io/druarnfield/scoot:0.3.1
+   $ docker load -i scoot-0.3.2.tar
+   Loaded image: ghcr.io/druarnfield/scoot:0.3.2
    ```
 
 4. Run `doctor` as in [step 2 above](#the-image).
@@ -75,21 +75,21 @@ There is no installer: you check the archive, unpack it and put the program wher
 
 ### On Linux
 
-1. Download `scoot-0.3.1-linux-amd64.tar.gz` and `SHA256SUMS` from the release into one folder.
+1. Download `scoot-0.3.2-linux-amd64.tar.gz` and `SHA256SUMS` from the release into one folder.
 
 2. Check the archive against its sum.
 
    ```
    $ sha256sum --check --ignore-missing SHA256SUMS
-   scoot-0.3.1-linux-amd64.tar.gz: OK
+   scoot-0.3.2-linux-amd64.tar.gz: OK
    ```
 
 3. Unpack it, and ask the program for its version.
 
    ```
-   $ tar -xzf scoot-0.3.1-linux-amd64.tar.gz
-   $ ./scoot-0.3.1-linux-amd64/scoot --version
-   scoot 0.3.1
+   $ tar -xzf scoot-0.3.2-linux-amd64.tar.gz
+   $ ./scoot-0.3.2-linux-amd64/scoot --version
+   scoot 0.3.2
    duckdb v2.0.1
    ```
 
@@ -97,19 +97,19 @@ If the program won't start, the machine is below what the binary needs, or lacks
 
 ### On Windows
 
-1. Download `scoot-0.3.1-windows-amd64.zip` and `SHA256SUMS` from the release into one folder.
+1. Download `scoot-0.3.2-windows-amd64.zip` and `SHA256SUMS` from the release into one folder.
 
 2. In PowerShell, compare the hash with the archive's line in `SHA256SUMS` by eye.
 
    ```powershell
-   Get-FileHash scoot-0.3.1-windows-amd64.zip
+   Get-FileHash scoot-0.3.2-windows-amd64.zip
    ```
 
 3. Unpack it, and ask the program for its version.
 
    ```powershell
-   Expand-Archive scoot-0.3.1-windows-amd64.zip -DestinationPath .
-   .\scoot-0.3.1-windows-amd64\scoot.exe --version
+   Expand-Archive scoot-0.3.2-windows-amd64.zip -DestinationPath .
+   .\scoot-0.3.2-windows-amd64\scoot.exe --version
    ```
 
 Windows SmartScreen may warn about a `scoot.exe` that was downloaded, and antivirus software may hold it. Check the archive against `SHA256SUMS`, then allow the file in the way your site does: [what the binary needs](../reference/releases.md#what-the-binary-needs) says why.
@@ -132,7 +132,7 @@ If you have a project already, go on to [the next section](#check-that-the-serve
 
    ```sh
    mkdir adventure_works
-   docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/adventure_works":/project ghcr.io/druarnfield/scoot:0.3.1 init --name adventure_works
+   docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/adventure_works":/project ghcr.io/druarnfield/scoot:0.3.2 init --name adventure_works
    ```
 
 2. In `scoot_project.yaml`, set `host` and `database` to your own server and the database to load into.
@@ -148,7 +148,7 @@ A project is a folder with a file `scoot_project.yaml`, a folder `sources` and a
 ```yaml
 # scoot_project.yaml
 name: adventure_works
-engine: 0.3.1
+engine: 0.3.2
 default_environment: prod
 environments:
   prod:
@@ -161,7 +161,7 @@ environments:
 1. Run `doctor` in the project. With the image, mount the project at `/project` and give the variables in an env file, here `/etc/scoot/prod.env`, which holds `NAME=value` lines with no quotes.
 
    ```sh
-   docker run --rm --env-file /etc/scoot/prod.env -v /srv/adventure_works:/project:ro ghcr.io/druarnfield/scoot:0.3.1 doctor
+   docker run --rm --env-file /etc/scoot/prod.env -v /srv/adventure_works:/project:ro ghcr.io/druarnfield/scoot:0.3.2 doctor
    ```
 
    With the binary, set the variables in the shell. Run it in the project's directory, or name the directory.
@@ -181,8 +181,8 @@ If `environment_connects` fails and says the server `presented a certificate sco
 If `engine` and the engine differ, every command but `validate` and `doctor` stops with exit code 2, and the refusal says where that version's release is. Install that release, or follow [Upgrade scoot](upgrade-scoot.md) to move the project to this one:
 
 ```
-$ docker run --rm --env-file /etc/scoot/prod.env -v /srv/adventure_works:/project:ro ghcr.io/druarnfield/scoot:0.3.1 plan
-2026-12-29T10:19:08Z ERROR - engine_version_mismatch: the project is written for engine 0.1.0 and this is engine 0.3.1; they must be equal exactly. Release 0.1.0, as an image and as binaries, is at https://github.com/druarnfield/scoot/releases/tag/v0.1.0
+$ docker run --rm --env-file /etc/scoot/prod.env -v /srv/adventure_works:/project:ro ghcr.io/druarnfield/scoot:0.3.2 plan
+2026-12-29T10:19:08Z ERROR - engine_version_mismatch: the project is written for engine 0.1.0 and this is engine 0.3.2; they must be equal exactly. Release 0.1.0, as an image and as binaries, is at https://github.com/druarnfield/scoot/releases/tag/v0.1.0
 ```
 
 ## Keep your variables in one file on your own machine
@@ -210,7 +210,7 @@ On the machine where you write pipelines, you can put your variables in one file
 3. Give it to the image or to the binary. The flag has the same name for both.
 
    ```sh
-   docker run --rm --env-file dev.env -v "$PWD":/project:ro ghcr.io/druarnfield/scoot:0.3.1 doctor
+   docker run --rm --env-file dev.env -v "$PWD":/project:ro ghcr.io/druarnfield/scoot:0.3.2 doctor
    scoot doctor --env-file dev.env
    ```
 
@@ -231,7 +231,7 @@ To leave the flag out with the binary, name the file `scoot.env`: scoot reads a 
 The other pages write `scoot run`, as the binary takes it, where the image takes `run`: [calling the image and the binary](../reference/releases.md#calling-the-image-and-the-binary). To give the image those commands as they are written, make `scoot` a short name for the `docker run` line. The line is for bash or zsh:
 
 ```sh
-scoot() { docker run --rm --env-file /etc/scoot/prod.env -v /srv/adventure_works:/project:ro ghcr.io/druarnfield/scoot:0.3.1 "$@"; }
+scoot() { docker run --rm --env-file /etc/scoot/prod.env -v /srv/adventure_works:/project:ro ghcr.io/druarnfield/scoot:0.3.2 "$@"; }
 ```
 
 A run writes nothing into the project, so `:ro` stays for every command but `init`, which writes the project and has [a line of its own](#start-a-project).
@@ -239,7 +239,7 @@ A run writes nothing into the project, so `:ro` stays for every command but `ini
 The image sees only what you mount. A folder that a [`local` source](../reference/local-source.md) reads needs a `-v` of its own, and the source's `root` is the path inside the container: a variable that `root` refers to goes in the env file with the others. Mount it at the path it has on the server, and one path serves both:
 
 ```sh
-scoot() { docker run --rm --env-file /etc/scoot/prod.env -v /srv/adventure_works:/project:ro -v /srv/sales_share:/srv/sales_share:ro ghcr.io/druarnfield/scoot:0.3.1 "$@"; }
+scoot() { docker run --rm --env-file /etc/scoot/prod.env -v /srv/adventure_works:/project:ro -v /srv/sales_share:/srv/sales_share:ro ghcr.io/druarnfield/scoot:0.3.2 "$@"; }
 ```
 
 Whatever you mount must be readable by user 65532, the user the image runs as. A file or folder that only its owner can read gives `permission denied`: `chmod o+r` the file, and `chmod o+rx` the folder.

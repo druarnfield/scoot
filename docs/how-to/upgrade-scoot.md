@@ -8,7 +8,7 @@ You'll need:
 - a time when no run is going in the environment's database, and none is due;
 - every project whose environments use that database, since they share its state schema and upgrade together.
 
-This page moves the project `adventure_works` from 0.1.0 to 0.3.1. An upgrade never asks for a full refresh, from any release since v0.1.0: the new engine loads on from what the older one recorded.
+This page moves the project `adventure_works` from 0.1.0 to 0.3.2. An upgrade never asks for a full refresh, from any release since v0.1.0: the new engine loads on from what the older one recorded.
 
 Not run for this page: an upgrade while a run is going, the binary, a first run that a scheduler starts, and a first run on a large run record. [What is tested](../reference/what-is-tested.md#the-how-to-pages) has its row.
 
@@ -38,7 +38,7 @@ Not run for this page: an upgrade while a run is going, the binary, a first run 
 3. Ask the new engine's `doctor` what it finds. It writes nothing, and its `state_schema` line says that the next run will migrate.
 
    ```
-   $ docker run --rm --env-file /etc/scoot/prod.env -v /srv/adventure_works:/project:ro ghcr.io/druarnfield/scoot:0.3.1 doctor
+   $ docker run --rm --env-file /etc/scoot/prod.env -v /srv/adventure_works:/project:ro ghcr.io/druarnfield/scoot:0.3.2 doctor
    ...
    ok       state_schema prod: at version 1, older than this engine's version 5; the next run migrates it
    ...
@@ -60,7 +60,7 @@ Not run for this page: an upgrade while a run is going, the binary, a first run 
 6. Check it with `status`, which the new engine answers again once that run has migrated.
 
    ```
-   $ docker run --rm --env-file /etc/scoot/prod.env -v /srv/adventure_works:/project:ro ghcr.io/druarnfield/scoot:0.3.1 status
+   $ docker run --rm --env-file /etc/scoot/prod.env -v /srv/adventure_works:/project:ro ghcr.io/druarnfield/scoot:0.3.2 status
    scoot status   project adventure_works   environment prod   4 pipelines
 
    PIPELINE            OUTCOME    STARTED (UTC)        DURATION  ROWS IN  LAST SUCCESS (UTC)
@@ -77,7 +77,7 @@ Not run for this page: an upgrade while a run is going, the binary, a first run 
 ```yaml
 # scoot_project.yaml
 name: adventure_works
-engine: 0.3.1
+engine: 0.3.2
 default_environment: prod
 environments:
   prod:
@@ -92,15 +92,15 @@ environments:
 **The first run on a new engine may not be previewed.** Where the state schema is older than the engine, `plan`, `status` and every `scoot files` command refuse with exit code 2 and say that the next run will migrate it; a `scoot files` command for a pipeline that reads no data files is refused for that first, with `files_refused`. Go on to step 5:
 
 ```
-$ docker run --rm --env-file /etc/scoot/prod.env -v /srv/adventure_works:/project:ro ghcr.io/druarnfield/scoot:0.3.1 plan
-2026-12-29T10:32:28Z ERROR - state_schema_older: the state schema is at version 1 and this engine (0.3.1) needs version 5: the next run will migrate it
+$ docker run --rm --env-file /etc/scoot/prod.env -v /srv/adventure_works:/project:ro ghcr.io/druarnfield/scoot:0.3.2 plan
+2026-12-29T10:32:28Z ERROR - state_schema_older: the state schema is at version 1 and this engine (0.3.2) needs version 5: the next run will migrate it
 ```
 
 **The old engine no longer runs the project.** Once step 2 is done, every command of the older engine but `validate` and `doctor` stops with `engine_version_mismatch` and exit code 2, before it connects to anything. Whatever still starts the old engine needs step 4:
 
 ```
 $ docker run --rm --env-file /etc/scoot/prod.env -v /srv/adventure_works:/project:ro ghcr.io/druarnfield/scoot:0.1.0 run
-2026-12-29T11:50:42Z ERROR - engine_version_mismatch: the project is written for engine 0.3.1 and this is engine 0.1.0; they must be equal exactly. Release 0.3.1, as an image and as binaries, is at https://github.com/druarnfield/scoot/releases/tag/v0.3.1
+2026-12-29T11:50:42Z ERROR - engine_version_mismatch: the project is written for engine 0.3.2 and this is engine 0.1.0; they must be equal exactly. Release 0.3.2, as an image and as binaries, is at https://github.com/druarnfield/scoot/releases/tag/v0.3.2
 ```
 
 **Another project of the same database is refused too.** After the migration, a project whose `engine` is still the old version gets `state_schema_newer` from the old engine, with exit code 2. Upgrade it as well:

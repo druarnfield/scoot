@@ -21,7 +21,7 @@ The examples use this project, which reads `Sales.SalesTerritory` from Microsoft
 ```yaml
 # scoot_project.yaml
 name: adventure_works
-engine: 0.3.1
+engine: 0.3.2
 default_environment: prod
 environments:
   prod:

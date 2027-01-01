@@ -48,7 +48,7 @@ From a directory with no project:
       "check": "engine_version",
       "subject": "engine",
       "ok": true,
-      "message": "engine 0.3.1, DuckDB v2.0.1"
+      "message": "engine 0.3.2, DuckDB v2.0.1"
     },
     {"check": "temp_dir", "subject": "/tmp/scoot", "ok": true, "message": "writable; 932.1 GiB free"},
     {

@@ -20,7 +20,7 @@ Write each file in your project's folder, under the name its first line gives. F
 ```yaml
 # scoot_project.yaml
 name: adventure_works
-engine: 0.3.1
+engine: 0.3.2
 default_environment: prod
 environments:
   prod:
@@ -78,7 +78,7 @@ from airflow.providers.docker.operators.docker import DockerOperator
 from airflow.sdk import DAG
 from docker.types import Mount
 
-IMAGE = "ghcr.io/druarnfield/scoot:0.3.1"
+IMAGE = "ghcr.io/druarnfield/scoot:0.3.2"
 PROJECT_DIR = "/srv/adventure_works"
 
 # Every variable the project refers to, filled from Airflow Connections.
@@ -224,7 +224,7 @@ with DAG("adventure_works_sweep", schedule="0 5 * * 6", start_date=datetime(2026
 You can run the same image by hand, with the variables in an env file instead of Connections, or run the binary of the same version with the variables in the shell ([The binary](install-scoot.md#the-binary)):
 
 ```sh
-docker run --rm --env-file dev.env -v "$PWD":/project:ro ghcr.io/druarnfield/scoot:0.3.1 plan
+docker run --rm --env-file dev.env -v "$PWD":/project:ro ghcr.io/druarnfield/scoot:0.3.2 plan
 ```
 
 `dev.env` holds `NAME=value` lines (no quotes). Keep it readable only by you, and out of the project's repository.
