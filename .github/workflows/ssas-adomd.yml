@@ -5,7 +5,7 @@ name: SSAS ADOMD
 # A throwaway: it starts on a push to the branch ssas-readers/573 that
 # changes this file, and is never merged.
 #
-# Run 1: a trial, one round.
+# Run 1 (53124181034) was a trial of one round; this is the full size.
 on:
   push:
     branches: ["ssas-readers/573"]
@@ -17,8 +17,8 @@ permissions:
 
 env:
   ROWS: "5000000"
-  ROUNDS: "1"
-  BESIDE_ROUNDS: "1"
+  ROUNDS: "5"
+  BESIDE_ROUNDS: "3"
 
 jobs:
   readers:
@@ -93,7 +93,6 @@ jobs:
             C:\scoot-ssas\bench\machine.json
             C:\scoot-ssas\bench\failed.txt
             C:\scoot-ssas\bench\skipped.txt
-            C:\scoot-ssas\bench\*.err
       - name: The driver on the wire
         if: always()
         run: ./_adomd/wire.ps1 -Mode ${{ matrix.mode }}
@@ -155,65 +154,36 @@ jobs:
           name: linux-listener
           path: heard
 
-  # The same build under WSL on the Windows runner, where the server is
-  # localhost, through the relay.
-  linux-wsl:
-    name: The driver on Linux, under WSL beside the server
-    runs-on: windows-2022
-    timeout-minutes: 90
-    continue-on-error: true
-    defaults:
-      run:
-        shell: pwsh
+  # The wire dumps read again on Linux, from the artifacts: a report a
+  # scenario, and the values side by side.
+  read-again:
+    name: The dumps and the values, read from the artifacts
+    needs: readers
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - uses: Vampire/setup-wsl@v5
+      - uses: actions/download-artifact@v7
         with:
-          distribution: Ubuntu-22.04
-      - name: WSL as it is
+          path: artifacts
+      - name: Read
         run: |
-          wsl --list --verbose
-          wsl -- uname -a
-      - name: Build
-        shell: bash
-        run: |
-          mkdir -p "$RUNNER_TEMP/programs"
-          CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "$RUNNER_TEMP/programs/relay.exe" ./_adomd/relay
-          CGO_ENABLED=0 GOOS=linux go build -tags decode -trimpath -buildvcs=false -ldflags="-s -w" -o "$RUNNER_TEMP/programs/scootread-linux" ./_readers/scootread
-          dotnet publish _adomd/adomdread -c Release -f net8.0 -r linux-x64 --self-contained true -p:OnlyNet8=1 -o "$RUNNER_TEMP/adomd-linux"
-      - name: Install SSAS, its databases and its accounts
-        run: ./scripts/ssas-runner/setup.ps1 -Mode tabular
-      - name: Try
-        run: |
-          . ./_adomd/common.ps1
-          Copy-Item "$env:RUNNER_TEMP\programs", "$env:RUNNER_TEMP\adomd-linux" C:\scoot-ssas -Recurse
-          $wire = "$Root\wire"
-          $port = Get-ServerPort
-          'EVALUATE ROW("one", 1)' | Set-Content -NoNewline "$Root\one.dax"
-          $env:ADOMD_USER = $env:SCOOT_TEST_SSAS_USER
-          $env:ADOMD_PASSWORD = $env:SCOOT_TEST_SSAS_PASSWORD
-          $env:WSLENV = 'ADOMD_USER:ADOMD_PASSWORD:SCOOT_TEST_SSAS_USER:SCOOT_TEST_SSAS_PASSWORD'
-          $ErrorActionPreference = 'Continue'
-          function Try-It([string]$Name, [string[]]$Command) {
-            $relay = Start-Relay $port -Dir "$wire\$Name"
-            "=== $Name" | Tee-Object -FilePath "$wire\said.txt" -Append
-            wsl -- @Command 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath "$wire\said.txt" -Append
-            "exit code $LASTEXITCODE" | Tee-Object -FilePath "$wire\said.txt" -Append
-            Stop-Relay $relay
-          }
-          New-Item -ItemType Directory -Force $wire | Out-Null
-          Try-It 'tcp-alone' @('bash', '-c', "exec 3<>/dev/tcp/127.0.0.1/$RelayPort && echo 'a TCP connection opens from WSL'")
-          Try-It 'scoot-linux' @('/mnt/c/scoot-ssas/programs/scootread-linux', '-mode', 'client', '-host', '127.0.0.1', '-port', "$RelayPort", '-database', 'scoot', '-statement', '/mnt/c/scoot-ssas/one.dax')
-          $connection = "Data Source=127.0.0.1:$RelayPort;Catalog=scoot;Connect Timeout=30"
-          Try-It 'adomd-own-account' @('/mnt/c/scoot-ssas/adomd-linux/adomdread', 'wire', '-connection', $connection, '-scenario', 'reader', '-statement', '/mnt/c/scoot-ssas/one.dax')
-          Try-It 'adomd-credentials' @('/mnt/c/scoot-ssas/adomd-linux/adomdread', 'wire', '-connection', $connection, '-scenario', 'reader', '-statement', '/mnt/c/scoot-ssas/one.dax', '-credentials')
-          Try-It 'adomd-credentials-connect' @('/mnt/c/scoot-ssas/adomd-linux/adomdread', 'wire', '-connection', "$connection;Protection Level=Connect", '-scenario', 'reader', '-statement', '/mnt/c/scoot-ssas/one.dax', '-credentials')
-          '```', (Get-Content "$wire\said.txt"), '```' | Add-Content $env:GITHUB_STEP_SUMMARY
+          mkdir -p reports
+          for mode in tabular multidimensional; do
+            [ -d "artifacts/wire-$mode" ] && WIRE_DIR="$PWD/artifacts/wire-$mode" WIRE_OUT="$PWD/reports/wire-$mode" go test -count=1 -timeout 40m -run '^TestWireDumps$' ./internal/xmla
+            [ -d "artifacts/values-$mode" ] && go run ./_adomd/witness "artifacts/values-$mode" > "reports/values-$mode.md"
+            [ -f "artifacts/timings-$mode/results.jsonl" ] && go run ./_adomd/summary "artifacts/timings-$mode/results.jsonl" "artifacts/timings-$mode/machine.json" > "reports/timings-$mode.md"
+            cp "artifacts/wire-$mode/protection.md" "reports/protection-$mode.md" || true
+            cp "artifacts/wire-$mode/protection-timings.jsonl" "reports/protection-timings-$mode.jsonl" || true
+            cat "reports/timings-$mode.md" >> "$GITHUB_STEP_SUMMARY" || true
+          done
+          ls -R reports | head -50
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: linux-wsl
-          path: C:\scoot-ssas\wire
+          name: reports
+          path: reports

@@ -14,7 +14,13 @@ param(
     [int]$Rounds = 5,
     [int]$BesideRounds = 3,
     # Properties scoot sends beyond its own, each read beside scoot without: "name=<Elements/>".
-    [string[]]$Properties = @(),
+    # The default is what the wire showed the driver sending with a statement (run 53124181034).
+    [string[]]$Properties = @(
+        'Content=<Content>SchemaData</Content>',
+        'LocaleIdentifier=<LocaleIdentifier>127</LocaleIdentifier>',
+        'the three activity IDs=<DbpropMsmdActivityID>bd745787-0151-476e-a81b-8e2098cd39fc</DbpropMsmdActivityID><DbpropMsmdRequestID>91658c05-2a41-40d5-bc71-3a9652523552</DbpropMsmdRequestID><DbpropMsmdCurrentActivityID>bd745787-0151-476e-a81b-8e2098cd39fc</DbpropMsmdCurrentActivityID>',
+        'all the driver sends=<LocaleIdentifier>127</LocaleIdentifier><Content>SchemaData</Content><DbpropMsmdActivityID>bd745787-0151-476e-a81b-8e2098cd39fc</DbpropMsmdActivityID><DbpropMsmdRequestID>91658c05-2a41-40d5-bc71-3a9652523552</DbpropMsmdRequestID><DbpropMsmdCurrentActivityID>bd745787-0151-476e-a81b-8e2098cd39fc</DbpropMsmdCurrentActivityID>'
+    ),
     # Connection-string settings of the driver read beside it as it comes.
     [string[]]$DriverSettings = @('Protocol Format=XML', 'Transport Compression=None', 'Protocol Format=XML;Transport Compression=None'),
     [string]$Only = '*'
@@ -107,7 +113,8 @@ foreach ($statement in $statements) {
     $source = Get-Item "$PSScriptRoot\..\_readers\statements\$($statement.file)"
     if ($source.Name -notlike $Only) { continue }
     Copy-Item $source.FullName "$Work\$($source.Name)"
-    $statement.path, $statement.name = "$Work\$($source.Name)", $source.Name
+    # Two databases have a statement of the same file name.
+    $statement.path, $statement.name = "$Work\$($source.Name)", "$($statement.database): $($source.Name)"
     Write-Host "--- $($statement.name) of $($statement.database)"
     $mdx = $statement.name -like '*.mdx'
     $counted = if ($mdx) { $Rounds } else { $BesideRounds }

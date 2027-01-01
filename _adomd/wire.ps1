@@ -129,11 +129,25 @@ foreach ($level in $readable) {
     }
     # The driver's own settings, on .NET 8.
     $n = 0
-    foreach ($more in 'Protocol Format=XML', 'Transport Compression=None', 'Protocol Format=XML;Transport Compression=None', 'Transport Compression=Compressed;Compression Level=9', 'Protocol Format=Binary;Transport Compression=None') {
+    foreach ($more in 'Protocol Format=XML', 'Transport Compression=None', 'Protocol Format=XML;Transport Compression=None', 'Transport Compression=Compressed;Compression Level=9', 'Protocol Format=Binary;Transport Compression=None', 'Protocol Format=Binary', 'Protocol Format=Binary;Transport Compression=Compressed') {
         $n++
         Invoke-Wire "$level-net8-setting$n-mdx-types" net8 reader $small "$setting;$more" "$types\mdx-types.statement" | Out-Null
     }
-    Invoke-Wire "$level-net8-uncompressed-long" net8 reader $large "$setting;Transport Compression=None" $long | Out-Null
+    if ($level -eq 'connect' -or $readable -notcontains 'connect') {
+        Invoke-Wire "$level-net8-uncompressed-long" net8 reader $large "$setting;Transport Compression=None" $long | Out-Null
+    }
+}
+
+# --- scoot through the same relay. Its stream is sealed, so only the
+# records and frames can be counted: for their sizes beside the driver's.
+foreach ($arm in @{ name = 'scoot-text-long'; more = @() }, @{ name = 'scoot-xpress-long'; more = @('-compress', 'xpress-copies') }, @{ name = 'scoot-sx-xpress-long'; more = @('-compress', 'sx-xpress-copies') }) {
+    $dir = "$wire\$($arm.name)"
+    $relay = Start-Relay $script:port -Dir $dir
+    $arguments = @('-mode', 'client', '-host', 'localhost', '-port', $RelayPort, '-database', $large, '-statement', $long) + $arm.more
+    & "$Root\programs\scootread-decode.exe" @arguments 2>&1 | ForEach-Object { "$_" } | Set-Content "$dir\client.txt"
+    Stop-Relay $relay
+    "scoot's reader of this branch; database $large; statement $(Split-Path $long -Leaf); more $($arm.more); exit code $LASTEXITCODE" | Set-Content "$dir\about.txt"
+    Write-Host "$($arm.name): exit code $LASTEXITCODE"
 }
 
 # --- The same with protection as the driver comes, for what the relay can
