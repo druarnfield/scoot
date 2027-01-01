@@ -36,3 +36,6 @@ func FreeSpace(t *testing.T, read func(dir string) (uint64, error)) {
 	freeSpace = read
 	t.Cleanup(func() { freeSpace = was })
 }
+
+// SSASFailure is an error of the SSAS reader as an extract gives it.
+func SSASFailure(err error) error { return ssasFailure(err) }

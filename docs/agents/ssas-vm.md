@@ -6,7 +6,7 @@ A Windows VM on Azure that runs SSAS for the XMLA client's tests. It is the only
 - **Multidimensional**: named instance `SCOOTMD`, fixed port 2384, sample database `awmd`. The instance lookup answers on port 2382.
 - **Built from**: `infra/ssas-vm/` (Terraform and `install.ps1`). Its README has the owner's commands.
 
-The firewall admits the dev machine's IP only. Nothing else can connect, and a test run from anywhere else will time out.
+The firewall admits the dev machine's IP only. Nothing else outside Azure can connect, and a test run from anywhere else will time out. Inside, the machines of the test domain share the VM's network, and while the owner has joined that network to the dev servers', those servers reach it too: [the test domain](#the-test-domain).
 
 ## Credentials
 
@@ -66,9 +66,28 @@ If the owner cannot be asked, deallocate. It is the one thing done without a yes
 
 If the password is exposed, tell the owner at once. Replacing it is theirs to do.
 
+## The test domain
+
+Two more Windows VMs in the same network, for running a login to SSAS with Windows authentication from another machine: a domain controller, `scoot-ssas-domain-dc`, and a client, `scoot-ssas-domain-client`, both in the resource group `scoot-ssas-domain-rg`. They may not exist: the owner builds and destroys them.
+
+- **Built from**: `infra/ssas-domain/` (Terraform, `domain.sh` and the scripts it runs inside the VMs). Its README has the owner's commands, and the order to start things in.
+- **The domain** is `ad.scoot.test`, short name `SCOOTAD`. Its ordinary user, `SCOOTAD\scootreader`, reads the two sample databases and is an administrator of nothing.
+- **The SSAS VM is a member of the domain**, since 1 January 2027, unless the owner has taken it out. Joined or not, it is used as this page says: the NTLM account, the ports and `make test-ssas` are the same, and the old tests need neither new machine running.
+- **Domain Admins are administrators of the SSAS VM** since it joined, and so of both SSAS servers: the domain controller's administrator password unlocks SSAS.
+- **The way to the dev servers** is off unless the owner has applied it. While it is on, every machine here and every dev server reach each other on every port, both ways. It is the owner's to join and to part, and it is parted before either side is destroyed.
+- **A run on the client as `scootreader`** is the owner at a remote desktop: the binary goes in and the log comes out through that session. An agent hands the owner the files and the steps, and reads the log the owner brings back.
+- **Credentials**: every password of the domain is in `~/ssas/domain.tfstate`, the owner's. There is no connection file: nothing on the dev machine logs in to the domain. A run on the client is started by the owner.
+
+Every rule of this page holds for the two new VMs as for the SSAS VM: ask before starting or deallocating one, naming each machine; always deallocate; ask again at the end of a use. And beside the list below, never:
+
+- Run `infra/ssas-domain/domain.sh`. Every step of it is the owner's, the ones that only look included: it runs commands inside a VM.
+- Join the SSAS VM to the domain, take it out, or change its DNS, its SPNs or its roles.
+
+Cost, at list prices: 0.217 USD an hour for each new VM while it runs, and about 10 USD a month for both deallocated. After 18 January 2027 both are charged to the owner's card for as long as the domain is kept.
+
 ## Spend guards
 
-- **Auto-shutdown**: the VM is deallocated at 21:30 Brisbane time every day if it is still running. It is a backstop, not a reason to leave it on.
+- **Auto-shutdown**: the VM, and each VM of the test domain, is deallocated at 21:30 Brisbane time every day if it is still running. It is a backstop, not a reason to leave it on.
 - **Budget alert**: the owner is emailed at 50% and 80% of a 250 AUD monthly budget, and when the forecast reaches 100%.
 - **No spending limit**: the subscription left the free plan for pay-as-you-go in December 2026. The trial's credit is spent first and ends on 18 January 2027; after that, and past the credit before it, every hour is charged to the owner's card.
 

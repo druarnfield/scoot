@@ -2,7 +2,6 @@ package pipelinerun
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -107,8 +106,8 @@ func (r *run) connectSource(ctx context.Context, progress extract.Progress) (con
 	}
 	conn, err := extract.Connect(ctx, r.DB, r.Source, r.LookupEnv, extract.ConnectOptions{Retry: true, Progress: progress, Warn: r.warn})
 	if err != nil {
-		if errors.Is(err, extract.ErrLoginRefused) {
-			r.Refused.remember(r.Source.Name, err.Error())
+		if said, refused := extract.LoginRefusal(err); refused {
+			r.Refused.remember(r.Source.Name, said)
 		}
 		return nil, err.Error()
 	}

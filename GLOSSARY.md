@@ -46,6 +46,9 @@ _Avoid_: Target (a target is a table), profile, connection
 Logging in to a SQL Server as the Windows account that scoot is running as, with no user or password given. An environment or a SQL Server source asks for it by name; scoot never falls back to it.
 _Avoid_: Integrated authentication (that would take in Kerberos from Linux, which scoot does not do), trusted connection, single sign-on
 
+**Windows account login**:
+Logging in to a SQL Server as a Windows account that the file names, with its password: a `user` written `DOMAIN\name`. Not **Windows authentication**, which is the account scoot runs as and takes no password.
+
 **Env file**:
 A file of `NAME=value` lines that gives scoot environment variables the shell has not set. It is a developer's own, kept beside the project and out of its repository.
 _Avoid_: Dotenv, "secrets file" (it may hold any variable), "override" (it changes no project file, and the shell's value wins over it)
@@ -113,7 +116,7 @@ How long a data file must have gone unmodified before a pipeline run reads it, w
 _Avoid_: Least age, minimum age, quiet period, delay
 
 **Loaded file**:
-A data file that load state records as loaded into the target, by its name under the root and its content. A pipeline run leaves it out of the file set, except where the run reads every matching file, or where group replace reads it again to keep its group whole.
+A data file that load state records as loaded into the target, by its name under the root and its content. A pipeline run leaves it out of the file set, except where the run reads every matching file, or where group replace reads it again to keep its group whole. An append also reads one as new when it comes with other content and scoot's record says that a run loaded it with no rows.
 _Avoid_: Processed file, seen file
 
 **Changed file**:

@@ -96,38 +96,63 @@ func TestALinkThatBeginsAsThePatternDoesAndCannotBeLookedAtFailsTheListing(t *te
 	}
 }
 
-// losing is a driver whose first listing loses the connection, and which
-// keeps the start of each listing asked of it. Its later listings answer, as
-// no lost connection does: a second one would hide the loss.
+// losing is a driver whose listings fail with the errors given, one each in
+// order, and which keeps the start of each listing asked of it. The listings
+// after those answer, as no lost connection does: one asked on the connection
+// that was lost would hide the loss.
 type losing struct {
 	filesource.Driver
+	fails []error
 	asked []string
 }
 
 func (l *losing) List(ctx context.Context, prefix string, deep bool) ([]filesource.File, error) {
-	if l.asked = append(l.asked, prefix); len(l.asked) == 1 {
-		return nil, filesource.Lost(errors.New("the connection to fake.example was lost"))
+	if l.asked = append(l.asked, prefix); len(l.asked) <= len(l.fails) {
+		return nil, l.fails[len(l.asked)-1]
 	}
 	return l.Driver.List(ctx, prefix, deep)
 }
 
-func TestAConnectionLostInTheWiderListingFailsItAndNothingMoreIsListed(t *testing.T) {
-	server := fakesource.New()
-	server.Put("in/sales-1.csv", orders(1), listedAt)
-	driver := &losing{}
-	conn, err := extract.OverDriver(context.Background(), duckDB(t), func(ctx context.Context) (filesource.Driver, error) {
-		var err error
-		driver.Driver, err = server.Connect(ctx)
-		return driver, err
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(conn.Close)
-	if _, err := conn.Open(context.Background(), ordersOf("in/sales-*.csv"), extract.Options{}); !errors.Is(err, filesource.ErrLost) {
-		t.Errorf("got %v, want the lost connection", err)
-	}
-	if !slices.Equal(driver.asked, []string{"in/"}) {
-		t.Errorf("the listings asked for start with %q, want the one of in/", driver.asked)
+// A connection lost is no reason to list less: the same listing is asked for
+// again on a new one, and what it finds is told as of any whole listing.
+func TestAConnectionLostInTheWiderListingIsMadeAgainForTheSameListing(t *testing.T) {
+	lost, unreadable := filesource.Lost(errors.New("the connection to fake.example was lost")), errors.New("in/other cannot be read")
+	for name, c := range map[string]struct {
+		fails []error
+		asked []string
+	}{
+		"lost in the wider listing": {[]error{lost}, []string{"in/", "in/"}},
+		// Begun again from the wider one, so that what is counted is not of
+		// the part of the names the narrower one lists.
+		"lost in the narrower one after it": {[]error{unreadable, lost}, []string{"in/", "in/sales-", "in/"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			server := fakesource.New()
+			server.Put("in/sales-1.csv", orders(1), listedAt)
+			server.Put("in/Sales-2.csv", orders(1), listedAt)
+			driver := &losing{fails: c.fails}
+			conn, err := extract.OverDriver(context.Background(), duckDB(t), func(ctx context.Context) (filesource.Driver, error) {
+				var err error
+				driver.Driver, err = server.Connect(ctx)
+				return driver, err
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(conn.Close)
+			query, err := conn.Open(context.Background(), ordersOf("in/sales-*.csv"), extract.Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(driver.asked, c.asked) {
+				t.Errorf("the listings asked for start with %q, want %q", driver.asked, c.asked)
+			}
+			if got := server.Connections(); got != 2 {
+				t.Errorf("the server was connected to %d times, want 2", got)
+			}
+			if found := query.Files(); found.Matched != 1 || found.CaseOnly != 1 {
+				t.Errorf("%d files matched and %d fit but for their case, want 1 and 1", found.Matched, found.CaseOnly)
+			}
+		})
 	}
 }

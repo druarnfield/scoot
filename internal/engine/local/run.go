@@ -22,9 +22,22 @@ import (
 
 // recordLimit bounds the state writes of a run that was cancelled. With the
 // time a cancelled pipeline run takes to stop, it keeps Run's return within
-// about 5 seconds of the cancellation; whatever is not recorded by then stays
-// running for the next run to mark interrupted.
+// about 5 seconds of the cancellation when the server answers; whatever is
+// not recorded by then stays running for the next run to mark interrupted.
 const recordLimit = 1500 * time.Millisecond
+
+// stopLimit is the limit of a stop as a whole, counted from the cancel
+// (#511). Each piece of what a cancelled run still does has a limit of its
+// own, and on a server that says nothing their sum passed 10 seconds, which
+// is when Airflow and `docker stop` kill what they asked to stop. At the
+// limit the run closes the connection under a rollback that was not
+// answered, and gives up what is left: the drop of the load table and its
+// own records, which a later run sees to.
+//
+// 7 seconds: past the 5.5 that the pieces come to when the server answers
+// each at the last moment, so that no such stop loses its record to the
+// limit, and 3 seconds short of the kill, for the process to end in.
+const stopLimit = 7 * time.Second
 
 // Run runs the selected pipelines against one environment, one at a time in
 // name order. A failed pipeline run never stops the others.
@@ -53,6 +66,10 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 	if err := ctx.Err(); err != nil {
 		return engine.RunResult{}, err
 	}
+
+	// From its cancel on, the run has stopLimit for all it still does.
+	ctx, unlimited := mssql.WithStopLimit(ctx, stopLimit)
+	defer unlimited()
 
 	// The run id exists before scoot connects to anything.
 	began, now := time.Now(), e.now()
@@ -227,7 +244,8 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 	}
 
 	// Once the run is cancelled its records are written under a context of
-	// their own, which lasts only as long as a cancelled run may take.
+	// their own, which lasts only as long as a cancelled run may take, and
+	// not past the limit of the stop as a whole.
 	var (
 		recording context.Context
 		release   = func() {}
@@ -238,7 +256,7 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 			return ctx
 		}
 		if recording == nil {
-			recording, release = context.WithTimeout(context.WithoutCancel(ctx), recordLimit)
+			recording, release = mssql.AfterStop(ctx, recordLimit)
 		}
 		return recording
 	}
@@ -562,6 +580,10 @@ type stateWriter struct {
 
 // write runs one state write. The words say what could not be written.
 func (w *stateWriter) write(ctx context.Context, do func(mssql.Executor) error, format string, args ...any) error {
+	// A stopped run whose limit has come asks the server nothing more.
+	if err := mssql.StopGaveUp(ctx); err != nil {
+		return unwritable(err, format, args...)
+	}
 	first := do(w.records())
 	if first == nil {
 		return nil

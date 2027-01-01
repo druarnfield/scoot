@@ -7,6 +7,7 @@ package workbook
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"math/rand"
@@ -121,7 +122,7 @@ func TestTheLayoutReadAheadOfASheetCutAtEveryByteFailsEveryTime(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if lay, err := b.Layout(0); err == nil {
+		if lay, err := b.Layout(context.Background(), 0); err == nil {
 			t.Fatalf("the sheet cut at byte %d of %d gave a layout without failing: %+v", n, len(whole), lay)
 		}
 	}
@@ -222,7 +223,7 @@ func TestTheLayoutReadAheadIsWhatThePassOverTheRowsFinds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ahead, err := b.Layout(0)
+	ahead, err := b.Layout(context.Background(), 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -230,7 +231,7 @@ func TestTheLayoutReadAheadIsWhatThePassOverTheRowsFinds(t *testing.T) {
 	if !reflect.DeepEqual(ahead, want) {
 		t.Errorf("the layout read ahead is %+v, want %+v", ahead, want)
 	}
-	full, err := b.Rows(0, func(*Row) error { return nil })
+	full, err := b.Rows(context.Background(), 0, func(*Row) error { return nil })
 	if err != nil {
 		t.Fatalf("the pass over the rows after the layout: %v", err)
 	}
@@ -251,11 +252,11 @@ func TestThePassOverTheRowsFailsWhereItFindsOtherMergesThanTheLayoutReadAhead(t 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.Layout(0); err != nil {
+	if _, err := b.Layout(context.Background(), 0); err != nil {
 		// Refusing the sheet outright is as good as failing later.
 		return
 	}
-	_, err = b.Rows(0, func(*Row) error { return nil })
+	_, err = b.Rows(context.Background(), 0, func(*Row) error { return nil })
 	want := inSheet[:len(inSheet)-2] + ": the merged cells and hidden columns read ahead of the rows are not those found after them"
 	if err == nil || err.Error() != want {
 		t.Errorf("failed with\n  %v\nwant\n  %s", err, want)
@@ -272,14 +273,14 @@ func TestTheLayoutReadAheadIsNotStoppedByACellsText(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	lay, err := b.Layout(0)
+	lay, err := b.Layout(context.Background(), 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if want := (&Layout{HiddenColumns: []Columns{{2, 2}}, Merged: []Range{{5, 1, 6, 2}}}); !reflect.DeepEqual(lay, want) {
 		t.Errorf("the layout read ahead is %+v, want %+v", lay, want)
 	}
-	if _, err := b.Rows(0, func(*Row) error { return nil }); err != nil {
+	if _, err := b.Rows(context.Background(), 0, func(*Row) error { return nil }); err != nil {
 		t.Errorf("the pass over the rows after it: %v", err)
 	}
 }
@@ -301,7 +302,7 @@ func TestTheLayoutReadAheadStepsOverASheetLongerThanTheWindow(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		lay, err := b.Layout(0)
+		lay, err := b.Layout(context.Background(), 0)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
@@ -309,7 +310,7 @@ func TestTheLayoutReadAheadStepsOverASheetLongerThanTheWindow(t *testing.T) {
 			t.Errorf("%s: the layout read ahead is %+v, want %+v", name, lay, want)
 		}
 		rows, last := 0, ""
-		if _, err := b.Rows(0, func(r *Row) error {
+		if _, err := b.Rows(context.Background(), 0, func(r *Row) error {
 			rows++
 			last = string(r.Cells[1].Raw)
 			return nil

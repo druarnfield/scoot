@@ -28,7 +28,8 @@ type Fake struct {
 	// the folder's path; false leaves it its own.
 	Listing func(folder string) (string, bool)
 	// Answer, when set, gives the reply to a command in place of its own:
-	// whole lines without their ends. False leaves it its own.
+	// whole lines without their ends; empty hangs up. False leaves it its
+	// own.
 	Answer func(command, argument string) (string, bool)
 	// Cut, when set, says after how many bytes of a file the data connection
 	// is closed, and what is then said of it; empty hangs up on the control
@@ -178,6 +179,9 @@ func (f *Fake) session(conn net.Conn) {
 		f.mu.Unlock()
 		if f.Answer != nil {
 			if reply, given := f.Answer(command, argument); given {
+				if reply == "" {
+					return
+				}
 				say(reply)
 				continue
 			}
@@ -222,6 +226,15 @@ func (f *Fake) session(conn net.Conn) {
 			say("150 Here comes the directory listing.")
 			f.send(data, []byte(f.list(at)))
 			say("226 Directory send OK.")
+		case "SIZE":
+			f.mu.Lock()
+			file, there := f.files[path.Clean(argument)]
+			f.mu.Unlock()
+			if !there {
+				say("550 Could not get file size.")
+				continue
+			}
+			say(fmt.Sprintf("213 %d", len(file.Content)))
 		case "RETR":
 			f.mu.Lock()
 			file, there := f.files[path.Clean(argument)]

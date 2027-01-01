@@ -50,14 +50,16 @@ An acceptance doesn't survive a run that reads every matching file, such as a `-
 
 ## A changed file
 
-Under `append` a changed file stops the pipeline, because the rows of its old bytes may be in the target and an append can't take them back. `plan` shows the pipeline as `BLOCKED`, and the run fails with `changed_file` before it touches the target. The message starts `1 loaded file changed on the source sales_share`, and names the file.
+Under `append` a changed file stops the pipeline, because the rows of its old bytes may be in the target and an append can't take them back.
+
+One changed file doesn't stop it: a file that scoot loaded itself when it held no rows, such as one that came with a header and nothing under it. Those bytes gave the target nothing, so when the file comes again under its name the next run loads it as new, and there's nothing for you to do. `scoot files list` shows such a file with `0` under `ROWS` and `run` with the run's id under `BY`, where an accepted file says `accepted by`.
+
+For any other, `plan` shows the pipeline as `BLOCKED`, and the run fails with `changed_file` before it touches the target. The message starts `1 loaded file changed on the source sales_share`, and names the file.
 
 What it says next goes by the rows scoot recorded when the file was loaded:
 
 - **With rows recorded,** it says they are in the target, and gives two ways out: put back the bytes that were loaded, or run with `--full-refresh`. `scoot files` has two more, below.
-- **With none recorded,** the target may hold rows of the file or none: a broken file you accepted gave none, and one you accepted for [a target whose list is missing](#a-target-whose-list-is-missing) gave rows that scoot didn't count. The message puts `scoot files forget` first, for when the target holds no rows of the file: a run then loads it as new, once no other changed file stops the pipeline. Otherwise the two ways out above are yours too.
-
-One file with none recorded is safe to forget: one that scoot loaded itself when it held no rows, since those bytes gave the target nothing. `scoot files list` shows it with `0` under `ROWS` and `run` with the run's id under `BY`, where an accepted file says `accepted by`.
+- **With none recorded,** the file is one you accepted, and the target may hold rows of it or none: a broken file you accepted gave none, and one you accepted for [a target whose list is missing](#a-target-whose-list-is-missing) gave rows that scoot didn't count. The message puts `scoot files forget` first, for when the target holds no rows of the file: a run then loads it as new, once no other changed file stops the pipeline. Otherwise the two ways out above are yours too.
 
 When files of both kinds changed, one message names each kind apart. Forgetting the files with no rows recorded leaves the pipeline stopped by the others.
 

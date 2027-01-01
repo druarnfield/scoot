@@ -18,7 +18,7 @@ The examples use this project, which reads `Sales.SalesTerritory` from Microsoft
 ```yaml
 # scoot_project.yaml
 name: adventure_works
-engine: 0.3.1
+engine: 0.3.2
 default_environment: prod
 environments:
   prod:
@@ -80,7 +80,7 @@ The image ships only public CAs. For a server whose certificate a private CA sig
    ```sh
    docker run --rm --env-file /etc/scoot/prod.env \
      -v /etc/pki/corp-ca.pem:/certs/ca.pem:ro -e SSL_CERT_FILE=/certs/ca.pem \
-     -v /srv/adventure_works:/project:ro ghcr.io/druarnfield/scoot:0.3.1 doctor
+     -v /srv/adventure_works:/project:ro ghcr.io/druarnfield/scoot:0.3.2 doctor
    ```
 
 2. Look for the `ca_bundle` check, which says whether scoot could read the file and how many certificates it holds:

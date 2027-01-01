@@ -188,7 +188,7 @@ func (t *sheetTokenizer) openOutside(tg, name, attrs []byte, self bool) error {
 	case s.inData && s.skipCells:
 		// Only the layout is wanted: step over the cells without reading
 		// them.
-		if !t.w.skipToEnd("sheetData") {
+		if !t.w.skipToEnd(s.ctx, "sheetData") {
 			if err := t.w.fail(); err != nil {
 				return err
 			}

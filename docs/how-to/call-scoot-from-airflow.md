@@ -20,7 +20,7 @@ Write each file in your project's folder, under the name its first line gives. F
 ```yaml
 # scoot_project.yaml
 name: adventure_works
-engine: 0.3.1
+engine: 0.3.2
 default_environment: prod
 environments:
   prod:
@@ -78,7 +78,7 @@ from airflow.providers.docker.operators.docker import DockerOperator
 from airflow.sdk import DAG
 from docker.types import Mount
 
-IMAGE = "ghcr.io/druarnfield/scoot:0.3.1"
+IMAGE = "ghcr.io/druarnfield/scoot:0.3.2"
 PROJECT_DIR = "/srv/adventure_works"
 
 # Every variable the project refers to, filled from Airflow Connections.
@@ -213,8 +213,11 @@ with DAG("adventure_works_sweep", schedule="0 5 * * 6", start_date=datetime(2026
 
 ### Stop a run, and read the log
 
-- **Stopping.** Airflow stops the container with SIGTERM, then SIGKILL after 10 seconds. Scoot's stop takes about 5 seconds when the server answers, so it records `interrupted` first; the next run marks interrupted any it did not.
-- A task marked failed while it runs is stopped that way, and its log ends with scoot's own account, which names the target and says it is as it was: `sales_order_header interrupted after 43.5 s`.
+- **Stopping.** Airflow stops the container as `docker stop` does: SIGTERM, then SIGKILL after 10 seconds. Scoot's stop takes up to about 5 seconds when the server answers (under a second was seen for a pipeline that waited on a lock), so it records `interrupted` first; the next run marks interrupted any it did not.
+- When the server answers nothing, scoot gives up at most 7 seconds after the signal and exits with code 143 and a warning for what it left, so that kill finds it gone. A stop during the apply was gone in about 4 seconds; one during the extract or the load uses the 7. `scoot status` shows the pipeline as `running` until the server is back.
+- Airflow 3.1 also ends its own task process 5 seconds after it asks it to stop, whatever the container does. A stop that is not over by then can leave scoot's last lines out of the task log, which then ends `Task killed!`, and leave the container on the Docker host: `docker logs` has the lines, and the container is yours to remove.
+- That was seen in one of two stops that took about 4 seconds. A stop that took the whole 7 seconds was not made under Airflow.
+- A task marked failed while it runs is stopped that way, and when the stop is over within those 5 seconds its log ends with scoot's own account, which names the target and says it is as it was: `sales_order_header interrupted after 43.5 s`.
 - **The task log.** `--log-format json` goes after `run`, among the task's arguments, as `"--log-format", "json"`. Each log line is then itself JSON, which the Airflow UI may show as one long string.
 - The default text form is for people; parse neither text nor the UI, use the exit code.
 
@@ -223,7 +226,7 @@ with DAG("adventure_works_sweep", schedule="0 5 * * 6", start_date=datetime(2026
 You can run the same image by hand, with the variables in an env file instead of Connections, or run the binary of the same version with the variables in the shell ([The binary](install-scoot.md#the-binary)):
 
 ```sh
-docker run --rm --env-file dev.env -v "$PWD":/project:ro ghcr.io/druarnfield/scoot:0.3.1 plan
+docker run --rm --env-file dev.env -v "$PWD":/project:ro ghcr.io/druarnfield/scoot:0.3.2 plan
 ```
 
 `dev.env` holds `NAME=value` lines (no quotes). Keep it readable only by you, and out of the project's repository.

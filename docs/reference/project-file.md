@@ -18,7 +18,7 @@ Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
 ```yaml
 # scoot_project.yaml
 name: finance_dw
-engine: 0.3.1                   # must equal the engine's version exactly
+engine: 0.3.2                   # must equal the engine's version exactly
 default_environment: dev
 environments:
   dev:
@@ -37,10 +37,11 @@ environments:
 ```
 
 - An **environment** is chosen by `--environment` (`-e`), else `SCOOT_ENVIRONMENT`, else `default_environment`.
+- **An environment's name has at most 128 characters,** as SQL Server counts them: a character outside Unicode's basic plane, such as an emoji, counts as two. It is the environment's name in scoot's records. `validate` refuses a longer name, and every command that loads the project stops with `invalid_project`.
 - Any connection value may be `{env: NAME}`, and a `password` must be: a literal password is refused.
 - A variable that is set but empty counts as unset.
 - A project file names no secret file and has no `${VAR}` interpolation; an [env file](variables.md#the-env-file) can set the variables it refers to.
-- The login is a SQL login, given by `user` and `password`, unless `authentication` says `windows`: [How scoot logs in](#how-scoot-logs-in). A `user` that names a Windows account is not tested ([issue #519](https://github.com/druarnfield/scoot/issues/519)).
+- The login is a SQL login, given by `user` and `password`, or a Windows account given the same way, unless `authentication` says `windows`: [How scoot logs in](#how-scoot-logs-in).
 - SQL Server connections are encrypted by default: [Encrypting a SQL Server connection](sqlserver-encryption.md) has the keys, the same on an environment and on a SQL Server source.
 - On an `engine` mismatch every command except `validate` and `doctor` refuses to run.
 - `retention_days` is the environment's retention period: [How long runs are kept](#how-long-runs-are-kept).
@@ -51,7 +52,7 @@ environments:
 
 | Value | The login | `user` and `password` |
 |---|---|---|
-| `password`, the default | A SQL login; a Windows account given as `user` is not tested | Required |
+| `password`, the default | A SQL login or, where `user` holds a backslash, the Windows account it names | Required |
 | `windows` | The Windows account scoot is running as: **Windows authentication** | Refused |
 | `{env: NAME}` | Whichever of the two the variable holds | Required in the file; their variables are read only when the variable holds `password` |
 
@@ -63,13 +64,15 @@ authentication: windows
 ```
 
 - **Only the Windows binary logs in so.** `validate` accepts the key on every platform. The Linux binary and the image fail when they connect, with `Windows authentication needs the Windows binary, scoot.exe; this binary is for linux`.
+- **A `user` with a backslash, `DOMAIN\name`, is a Windows account,** and `password` is its password. `scoot.exe` logs in so, and Windows chooses between Kerberos and NTLM. The Linux binary and the image send the same login, always over NTLM: nobody has made it from a Linux machine yet, nor with a real domain account ([what is tested](what-is-tested.md#a-windows-account-given-with-its-password)). A domain with NTLM switched off refuses the login from Linux. It is not Windows authentication, which takes no user and no password. The backslash alone decides, and there is no key for it: `name@domain` is a SQL login. `validate` says nothing of such a user.
 - **Scoot never falls back,** to the account when a password is refused or missing, or to a password when the account is refused.
 - **The account is the one the process runs as:** a person's own, or the one a scheduled task or a service is set to run as. Under `windows` there is no key that names another.
 - `validate` refuses `user` or `password` beside the literal `windows` with `it cannot be combined with authentication: windows`, a missing `user` or `password` beside anything else with `missing required key`, and any other value with `is not one of password, windows`.
 - **A reference has no default.** Where its variable is unset, or set to nothing, every command that connects stops with `missing_env_var`, which names it, but `doctor`, which reports it as a failed `env_var_set` and goes on. Where it holds anything but `password` or `windows`, in lower case, they stop with `invalid_project`, and `doctor` reports a failed `environment_connects` or `source_connects`.
 - **No variable keeps two environments apart under `windows`.** What guards the environment is what that account may do on the server, which is managed there.
 - `doctor` names the account, as the server gives it after the login: `connected to sql01.example.internal:1433 with Windows authentication as CORP\svc_scoot, database analytics` for the environment, and `connected and answered a query; Windows authentication as CORP\svc_scoot` for a source. Under a reference that holds `windows`, `env_var_set` leaves out the variables of `user` and `password`. A password that is set all the same, and is shorter than 6 characters, is still warned of (`short_password`).
-- A login that fails names the account Windows reports for the process: `refused the login of the Windows account CORP\svc_scoot`.
+- A login that fails under `windows` names the account Windows reports for the process: `refused the login of the Windows account CORP\svc_scoot`.
+- For a Windows account given as `user`, `doctor` says what it says of a SQL login: `connected to sql01.example.internal:1433 as CORP\svc_scoot, database analytics` for the environment, and `connected and answered a query` for a source, with no account. A login that fails has the server's message, which does not always name the account: [The environment's connections](environment-connections.md).
 - A key for the server's SPN and Kerberos from Linux are not offered, and neither is tested. An SSAS source logs in its own way: [An SSAS source](ssas-source.md).
 
 [Log in to SQL Server with Windows authentication](../how-to/log-in-to-sql-server-with-windows-authentication.md) sets it up. [What is tested](what-is-tested.md#windows-authentication) says what was tested.

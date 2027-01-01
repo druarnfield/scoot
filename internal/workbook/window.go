@@ -11,6 +11,7 @@ package workbook
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -542,12 +543,17 @@ func checkEncoding(attrs []byte) error {
 // without a prefix, keeping nothing on the way. It does not read what it
 // steps over, so an end tag written inside a comment or a CDATA section
 // would stop it early: what is read this way is checked against a full pass.
-func (w *win) skipToEnd(name string) bool {
+// ctx is asked at every windowful, and its cause is then what fail gives.
+func (w *win) skipToEnd(ctx context.Context, name string) bool {
 	pat := []byte(name + ">")
 	// back is how far before the name its "</" and its prefix are looked for.
 	const back = 64
 	from := w.pos
 	for {
+		if ctx.Err() != nil {
+			w.err = rowErr{context.Cause(ctx)}
+			return false
+		}
 		for {
 			i := bytes.Index(w.buf[from:w.end], pat)
 			if i < 0 {

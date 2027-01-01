@@ -9,6 +9,7 @@ package workbook
 
 import (
 	"bufio"
+	"context"
 	"crypto/sha256"
 	"fmt"
 	"hash"
@@ -132,7 +133,7 @@ func dump(file string, how reading, out io.Writer, same hash.Hash) (cells int, e
 		if s.Kind != SheetOfCells {
 			continue
 		}
-		lay, err := b.Rows(i, func(r *Row) error {
+		lay, err := b.Rows(context.Background(), i, func(r *Row) error {
 			if r.Hidden {
 				fmt.Fprintf(w, "R\t%d\t%d\n", i, r.N)
 			}

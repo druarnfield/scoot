@@ -20,10 +20,11 @@
 #      failed run has its line in the flake ledger. A run of that state that
 #      failed before and is in the ledger has its failed jobs run again, once
 #   4. closes each ticket with a comment made from its report's "Owner
-#      decisions", "What an author or operator meets", "Calls made", "For
-#      the merge" and "Still owed" sections, with the run ids, appends the
-#      second of those to $AGENT_STATE/calls.md under the ticket's number,
-#      and removes its Herdr workspace. Work launched
+#      decisions", "What an author or operator meets", "Calls made", "Rule
+#      amendments", "For the merge" and "Still owed" sections, with the run
+#      ids, appends the second and the fourth of those to
+#      $AGENT_STATE/calls.md under the ticket's number, and removes its
+#      Herdr workspace. Work launched
 #      under a name and not a ticket number has no ticket to close
 #
 # Environment: AGENT_STATE, INTEGRATION_BRANCH and INTEG_WORKTREE (required),
@@ -106,13 +107,21 @@ fi
 
 for n in "${tickets[@]}"; do
   body=$(awk '
-    /^#/ { keep = ($0 ~ /^#+[ ]*(Owner decisions|What an author or operator meets|Calls made|For the merge|Still owed)/) }
+    /^#/ { keep = ($0 ~ /^#+[ ]*(Owner decisions|What an author or operator meets|Calls made|Rule amendments|For the merge|Still owed)/) }
     keep' "$(report_file "$n")" 2>/dev/null || true)
   met=$(awk '
     /^#/ { keep = ($0 ~ /^#+[ ]*What an author or operator meets/); next }
     keep' "$(report_file "$n")" 2>/dev/null || true)
-  if [ -n "${met//[[:space:]]/}" ]; then
+  amended=$(awk '
+    /^#/ { keep = ($0 ~ /^#+[ ]*Rule amendments/); next }
+    keep' "$(report_file "$n")" 2>/dev/null || true)
+  if [ -n "${met//[[:space:]]/}${amended//[[:space:]]/}" ]; then
     printf '\n## #%s\n%s\n' "$n" "$met" >>"$AGENT_STATE/calls.md"
+  fi
+  # The owner reads amendments where he reads calls: in the run of release
+  # 0.3.2 five recorded ones were in the reports alone.
+  if [ -n "${amended//[[:space:]]/}" ]; then
+    printf '\n### Rule amendments\n%s\n' "$amended" >>"$AGENT_STATE/calls.md"
   fi
   comment=$(printf 'Landed on %s at %s. Verified by %s.\n\n%s\n' \
     "$INTEGRATION_BRANCH" "$(git rev-parse --short HEAD)" "$runs" "$body")

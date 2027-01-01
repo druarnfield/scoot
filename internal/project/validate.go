@@ -54,9 +54,7 @@ func (l *loader) validateProjectFile() {
 	file := &l.project.File
 
 	c.notEmpty(&file.Fields, "name", file.Name)
-	if n := len(utf16.Encode([]rune(file.Name))); n > maxProjectName {
-		c.add(file.At("name"), "name: at most %d characters are allowed, found %d as SQL Server counts them", maxProjectName, n)
-	}
+	c.recordedName(file.At("name"), "name", file.Name)
 	c.notEmpty(&file.Fields, "engine", file.Engine)
 
 	given := slices.Sorted(slices.Values(file.entries["environments"]))
@@ -77,6 +75,7 @@ func (l *loader) validateProjectFile() {
 		if name == "" {
 			c.add(env.Pos(), "an environment's name must not be empty")
 		}
+		c.recordedName(env.Pos(), "an environment's name", name)
 		c.connection(connection{
 			host: env.Host, port: env.Port, user: env.User, password: env.Password,
 			named: map[string]Value[string]{"database": env.Database, "host_name_in_certificate": env.HostNameInCertificate},
@@ -95,9 +94,17 @@ func (l *loader) validateProjectFile() {
 	}
 }
 
-// maxProjectName is the longest project name the records hold, in UTF-16
-// code units: every table of the state schema keeps it in an nvarchar(128).
-const maxProjectName = engine.MaxProjectName
+// maxRecordedName is the longest name of a project or of an environment the
+// records hold, in UTF-16 code units: the state schema keeps each in an
+// nvarchar(128).
+const maxRecordedName = engine.MaxProjectName
+
+// recordedName checks the length of a name the records keep.
+func (c check) recordedName(pos Pos, what, name string) {
+	if n := len(utf16.Encode([]rune(name))); n > maxRecordedName {
+		c.add(pos, "%s: at most %d characters are allowed, found %d as SQL Server counts them", what, maxRecordedName, n)
+	}
+}
 
 // minRetentionDays is the shortest retention period. Pruning forgets run
 // keys, and a retry that comes after its key is gone loads again.

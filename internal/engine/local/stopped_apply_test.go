@@ -201,15 +201,13 @@ func TestARunStoppedInItsApplyOnAServerThatSaysNothingLeavesTheTargetAsItWas(t *
 		t.Fatalf("a cancelled run returned an error: %v", run.err)
 	}
 	// Not stopBound: a server that says nothing at all is the worst case for
-	// a stop, and nothing limits a stop as a whole (#511). After the cut the
-	// run still spends what it allows its drop and its records, neither of
-	// which can connect, and that comes to most of 5 seconds. What is held
-	// here is what the cut leaves; the half second itself is held in
-	// internal/mssql. 15 seconds is when the command line gives up on a stop,
-	// and the driver's own wait for the confirmation would pass it.
-	const bound = 15 * time.Second
-	if run.took > bound {
-		t.Errorf("Run returned %s after it was cancelled, want within %s; after the cancellation:\n%s", run.took, bound, strings.Join(run.after, "\n"))
+	// a stop. After the cut the run still spends what it allows its drop and
+	// its records, neither of which can connect, and that comes to most of 5
+	// seconds. What is held here is what the cut leaves; the half second
+	// itself is held in internal/mssql. The bound is the limit of a stop as a
+	// whole (#511).
+	if run.took > stopLimit+stopLimitSlack {
+		t.Errorf("Run returned %s after it was cancelled, want within the stop's limit of %s; after the cancellation:\n%s", run.took, stopLimit, strings.Join(run.after, "\n"))
 	}
 	if got := outcomes(run.result); got != "dst:interrupted" || run.result.Outcome != engine.OutcomeInterrupted {
 		t.Errorf("outcome %s, pipelines %s; want interrupted", run.result.Outcome, reasons(run.result))
