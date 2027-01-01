@@ -34,10 +34,31 @@ jobs:
           go-version-file: go.mod
       - name: Install SSAS, its databases and its accounts
         run: ./scripts/ssas-runner/setup.ps1 -Mode ${{ matrix.mode }}
-      # Logs in as the read-only account: setup.ps1 sets SCOOT_TEST_SSAS_*.
-      # The other mode's cases skip themselves; this mode's may not. One of
-      # them runs its statements through ADOMD.NET too, and compares.
-      - name: Live suite
+      # The trace of #558, in place of the live suite on this throwaway
+      # branch: the same test binary, once as the runner's own account and
+      # once started under the read-only account's credential.
+      - name: Build the trace
         env:
           CGO_ENABLED: "0"
-        run: go test -count=1 -v -run '^Test(Shared|Live)' ./internal/xmla
+        run: |
+          cmd /c ver
+          go test -c -o C:\scoot-ssas\xmla.test.exe ./internal/xmla
+      - name: Trace, as the runner's account
+        run: |
+          $trace = @('-test.run', '^TestSSPITrace$', '-test.v', '-sspi-mode', '${{ matrix.mode }}',
+            '-sspi-port', "$(if ($env:SCOOT_TEST_SSAS_TABULAR_PORT) { $env:SCOOT_TEST_SSAS_TABULAR_PORT } else { 0 })",
+            '-sspi-instance', "$env:SCOOT_TEST_SSAS_MULTIDIMENSIONAL_INSTANCE",
+            '-sspi-database', "$env:SCOOT_TEST_SSAS_TABULAR_DATABASE$env:SCOOT_TEST_SSAS_MULTIDIMENSIONAL_DATABASE")
+          $trace = $trace | Where-Object { $_ -ne '' }
+          if (-not $env:SCOOT_TEST_SSAS_MULTIDIMENSIONAL_INSTANCE) { $trace = $trace | Where-Object { $_ -ne '-sspi-instance' } }
+          $trace -join ' ' | Set-Content C:\scoot-ssas\trace-args.txt
+          & C:\scoot-ssas\xmla.test.exe @trace
+      - name: Trace, as the read-only account
+        if: always()
+        run: |
+          $credential = [pscredential]::new($env:SCOOT_TEST_SSAS_USER, (ConvertTo-SecureString $env:SCOOT_TEST_SSAS_PASSWORD -AsPlainText -Force))
+          $process = Start-Process C:\scoot-ssas\xmla.test.exe -Credential $credential -WorkingDirectory C:\scoot-ssas -Wait -PassThru `
+            -RedirectStandardOutput C:\scoot-ssas\reader-out.log -RedirectStandardError C:\scoot-ssas\reader-err.log `
+            -ArgumentList (Get-Content C:\scoot-ssas\trace-args.txt)
+          Get-Content C:\scoot-ssas\reader-out.log, C:\scoot-ssas\reader-err.log
+          "exit code $($process.ExitCode)"
