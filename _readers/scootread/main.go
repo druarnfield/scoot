@@ -61,6 +61,7 @@ type result struct {
 	Sent     int64   `json:"sent_bytes"`
 	PeakRate int64   `json:"peak_bytes_a_second"` // the most received in one second of the clock
 	Compress string  `json:"compress,omitempty"`
+	Build    string  `json:"build"` // "0.3.2" as released, or "decode": 0.3.2 with the decode stage
 	Digest   string  `json:"digest,omitempty"`
 	OS       string  `json:"os"`
 	RTT      float64 `json:"connect_rtt_ms,omitempty"` // -mode link: the middle
@@ -151,15 +152,7 @@ func main() {
 	digest := flag.Bool("digest", false, "sum up the rows read, after the clock has stopped")
 	connects := flag.Int("connects", 20, "link: how many connects")
 	flag.Parse()
-	switch *compress {
-	case "":
-	case "xpress":
-		xmla.AskForCompression()
-	case "xpress-copies":
-		xmla.AskForCompressionWithBlockCopies()
-	default:
-		fail(errors.New("-compress is xpress or xpress-copies"))
-	}
+	fail(askFor(*compress))
 	t.user, t.password = os.Getenv("SCOOT_TEST_SSAS_USER"), os.Getenv("SCOOT_TEST_SSAS_PASSWORD")
 
 	var statement []byte
@@ -198,7 +191,7 @@ func main() {
 	pprof.StopCPUProfile()
 	fail(err)
 	res.Reader, res.Variant, res.Wire, res.Sent, res.Procs = "scoot", *variant, received.Load(), sent.Load(), runtime.GOMAXPROCS(0)
-	res.Compress, res.OS = *compress, runtime.GOOS
+	res.Compress, res.OS, res.Build = *compress, runtime.GOOS, build
 	if res.Variant == "" {
 		res.Variant = *mode
 	}
