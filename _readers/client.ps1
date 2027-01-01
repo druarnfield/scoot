@@ -18,6 +18,7 @@ param(
     [int]$Rounds = 5,
     # Read the larger cube benchmd too, once it has been restored on the server.
     [switch]$Cube,
+    [ValidateSet('mdx', 'reference', 'dax')][string]$Part = 'mdx',
     [string]$NotAfter = '20:30'
 )
 $ErrorActionPreference = 'Stop'
@@ -27,16 +28,29 @@ $env:SCOOT_TEST_SSAS_PASSWORD = [Net.NetworkCredential]::new('', $secure).Passwo
 try {
     $root = 'C:\scoot-ssas\550'
     $common = @{ Programs = $Programs; Server = $Server; NotAfter = $NotAfter }
-    # The MDX statements first, in both modes, then rates held on the small
-    # database; the DAX tables last. If the day runs out, what is lost is
-    # what is reported beside the answer.
-    & "$PSScriptRoot\measure.ps1" @common -Mode tabular -Port $TabularPort -Database bench -Rows 5000000 -Rounds $Rounds -Only '*.mdx' -Work "$root\tabular"
-    & "$PSScriptRoot\measure.ps1" @common -Mode multidimensional -Port $MultidimensionalPort -Database $MultidimensionalDatabase -Rounds $Rounds -Only '*.mdx' -Work "$root\multidimensional"
-    if ($Cube) {
-        & "$PSScriptRoot\measure.ps1" @common -Mode multidimensional -Port $MultidimensionalPort -Database benchmd -Statements benchmd -Rows 2000000 -Rounds $Rounds -Work "$root\cube"
+    $tabular = @{ Mode = 'tabular'; Port = $TabularPort }
+    $multidimensional = @{ Mode = 'multidimensional'; Port = $MultidimensionalPort }
+    switch ($Part) {
+        # The MDX statements first, in both modes, then rates held on the
+        # small database. If the day runs out, what is lost is the rates.
+        'mdx' {
+            & "$PSScriptRoot\measure.ps1" @common @tabular -Database bench -Rows 5000000 -Rounds $Rounds -Only '*.mdx' -Work "$root\tabular"
+            & "$PSScriptRoot\measure.ps1" @common @multidimensional -Database $MultidimensionalDatabase -Rounds $Rounds -Only '*.mdx' -Work "$root\multidimensional"
+            if ($Cube) { & "$PSScriptRoot\measure.ps1" @common @multidimensional -Database benchmd -Statements benchmd -Rows 2000000 -Rounds $Rounds -Work "$root\cube" }
+            & "$PSScriptRoot\measure.ps1" @common @tabular -Database bench1m -Rows 1000000 -Rounds 3 -ReferenceRounds 1 -Only '*.mdx' -Rates 1000, 100, 25 -Work "$root\tabular-small"
+        }
+        # The reference alone on the MDX statements: its reads of the first
+        # pass were mostly not recorded.
+        'reference' {
+            & "$PSScriptRoot\measure.ps1" @common @tabular -Database bench -Rows 5000000 -Only '*.mdx' -ReferenceOnly -Work "$root\tabular-reference"
+            & "$PSScriptRoot\measure.ps1" @common @multidimensional -Database $MultidimensionalDatabase -Only '*.mdx' -ReferenceOnly -Work "$root\multidimensional-reference"
+            if ($Cube) { & "$PSScriptRoot\measure.ps1" @common @multidimensional -Database benchmd -Statements benchmd -Rows 2000000 -ReferenceOnly -Work "$root\cube-reference" }
+        }
+        # The DAX tables, reported beside the answer.
+        'dax' {
+            & "$PSScriptRoot\measure.ps1" @common @tabular -Database bench -Rows 5000000 -BesideRounds 2 -Only '*.dax' -Work "$root\tabular-dax"
+        }
     }
-    & "$PSScriptRoot\measure.ps1" @common -Mode tabular -Port $TabularPort -Database bench1m -Rows 1000000 -Rounds 3 -ReferenceRounds 1 -Only '*.mdx' -Rates 1000, 100, 25 -Work "$root\tabular-small"
-    & "$PSScriptRoot\measure.ps1" @common -Mode tabular -Port $TabularPort -Database bench -Rows 5000000 -Only '*.dax' -Work "$root\tabular-dax"
 } finally {
     $env:SCOOT_TEST_SSAS_PASSWORD = $null
 }

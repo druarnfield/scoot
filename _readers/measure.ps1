@@ -31,7 +31,9 @@ param(
     [double[]]$Rates = @(),
     [string]$Work = 'C:\scoot-ssas\bench',
     # Start no read after this time of day (the VMs are deallocated at 21:30).
-    [string]$NotAfter = ''
+    [string]$NotAfter = '',
+    # The reference's reads alone, with one read of scoot's for the values.
+    [switch]$ReferenceOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -122,14 +124,19 @@ function Invoke-Read([string]$Arm, [string]$Statement, [string]$Kind, [int]$Roun
         $arguments = @('-server', $source, '-database', $Database, '-statement', $Statement, '-json', $json, '-variant', "`"$Kind`"") + $More
         if ($Out) { $arguments += @('-out', $Out) }
         $start = @{
-            FilePath = "$Work\reference.exe"; WorkingDirectory = $Work; Wait = $true; PassThru = $true; ArgumentList = $arguments
-            RedirectStandardOutput = "$Work\read.out"; RedirectStandardError = "$Work\read.err"
+            FilePath = "$Work\reference.exe"; WorkingDirectory = $Work; PassThru = $true; ArgumentList = $arguments
+            RedirectStandardOutput = "$Work\read.out"; RedirectStandardError = "$Work\read-$script:n.err"
         }
         # On a runner, as the account scoot logs in with: the provider logs in as the process's own.
         if (-not $remote) { $start.Credential = $reader }
+        # Windows PowerShell loses the exit code of a process it waited for
+        # unless the handle was taken first; a read is then judged by its file.
         $process = Start-Process @start
+        $null = $process.Handle
+        $process.WaitForExit()
         $code = $process.ExitCode
-        if ($code -ne 0) { Get-Content "$Work\read.err" | Select-Object -First 5 | Write-Host }
+        if ($null -eq $code) { $code = [int](-not (Test-Path $json)) }
+        if ($code -ne 0) { Get-Content "$Work\read-$script:n.err" | Select-Object -First 5 | Write-Host }
     } else {
         $language = if ($Statement -like '*.mdx') { 'mdx' } else { 'dax' }
         $arguments = @('-database', $Database, '-statement', $Statement, '-language', $language, '-json', $json, '-variant', $Kind, '-tmp', "$Work\duck") + $where + $arms[$Arm].more + $More
@@ -182,6 +189,7 @@ $memory = [int]((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB
 } | ConvertTo-Json -Compress | Set-Content -Encoding utf8 "$Work\machine.json"
 
 $armNames = @($arms.Keys)
+$valueArms = if ($ReferenceOnly) { @('0.3.2') } else { $armNames }
 if (-not $Statements) { $Statements = $Mode }
 foreach ($statement in Get-ChildItem "$PSScriptRoot\statements\$Statements" | Where-Object Name -like $Only | Sort-Object Name) {
     $file = "$Work\$($statement.Name)"
@@ -193,11 +201,11 @@ foreach ($statement in Get-ChildItem "$PSScriptRoot\statements\$Statements" | Wh
     # The values, before any time is taken: each arm's rows as text, which
     # must be the same file, and the reference's rows beside them.
     $texts = @{}
-    foreach ($arm in $armNames) {
+    foreach ($arm in $valueArms) {
         $r = Invoke-Read $arm $file 'values, as text' 0 0 @('-mode', 'client', '-digest') "$Work\$arm.tsv"
         if ($r) { $texts[$arm] = $r }
     }
-    if ($texts.Count -ne $armNames.Count) { Write-Host "SKIPPED: $short was not read by every arm"; "$short" | Add-Content -Encoding utf8 "$Work\skipped.txt"; continue }
+    if ($texts.Count -ne $valueArms.Count) { Write-Host "SKIPPED: $short was not read by every arm"; "$short" | Add-Content -Encoding utf8 "$Work\skipped.txt"; continue }
     $digests = @($texts.Values | ForEach-Object { $_.digest } | Sort-Object -Unique)
     $verdict = @{ statement = $short; mode = $Mode; rows = $texts['0.3.2'].rows; arms_agree = ($digests.Count -eq 1) }
     if ($digests.Count -ne 1) { Write-Host "VALUES DIFFER between scoot's arms on $short" }
@@ -209,6 +217,7 @@ foreach ($statement in Get-ChildItem "$PSScriptRoot\statements\$Statements" | Wh
     ($verdict | ConvertTo-Json -Compress -Depth 5) | Add-Content -Encoding utf8 "$Work\values.jsonl"
     Remove-Item "$Work\*.tsv" -ErrorAction SilentlyContinue
 
+    if (-not $ReferenceOnly) {
     # The extract stage, not counted: its rows by DuckDB's own digest.
     $extracts = @($armNames | ForEach-Object { Invoke-Read $_ $file 'first' 0 0 @('-digest') })
     if (@($extracts | ForEach-Object { $_.digest } | Sort-Object -Unique).Count -ne 1) { Write-Host "EXTRACT TABLES DIFFER between scoot's arms on $short" }
@@ -220,6 +229,7 @@ foreach ($statement in Get-ChildItem "$PSScriptRoot\statements\$Statements" | Wh
             $turn++
             Invoke-Read $armNames[($i + $round - 1) % $armNames.Count] $file 'counted' $round $turn @() | Out-Null
         }
+    }
     }
     # The reference, after scoot's rounds: as the older tool read, its file written.
     if ($reference) {
@@ -236,6 +246,7 @@ foreach ($statement in Get-ChildItem "$PSScriptRoot\statements\$Statements" | Wh
             Invoke-Read reference $file 'XML, not compressed' 1 0 @('-format', 'XML', '-extra', '"Transport Compression=None"') | Out-Null
         }
     }
+    if ($ReferenceOnly) { continue }
     # Outside the ratio: the client alone, and where the CPU goes.
     foreach ($arm in '0.3.2', 'xpress', 'xpress-copies') {
         Invoke-Read $arm $file 'client, rows dropped' 1 0 @('-mode', 'client') | Out-Null
