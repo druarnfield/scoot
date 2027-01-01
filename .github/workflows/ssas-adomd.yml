@@ -1,0 +1,219 @@
+name: SSAS ADOMD
+
+# The measurement of #573: Microsoft's .NET driver (ADOMD.NET) beside scoot's
+# SSAS reader, its values as a third witness, and what it does on the wire.
+# A throwaway: it starts on a push to the branch ssas-readers/573 that
+# changes this file, and is never merged.
+#
+# Run 1: a trial, one round.
+on:
+  push:
+    branches: ["ssas-readers/573"]
+    paths: [".github/workflows/ssas-adomd.yml"]
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  ROWS: "5000000"
+  ROUNDS: "1"
+  BESIDE_ROUNDS: "1"
+
+jobs:
+  readers:
+    name: Readers (${{ matrix.mode }})
+    runs-on: windows-2022
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [tabular, multidimensional]
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      # scoot's side twice: from the 0.3.2 tag, with the measurement's
+      # program copied in, and from this branch. The driver's program once
+      # for each runtime.
+      - name: Build the readers
+        shell: bash
+        run: |
+          go version
+          dotnet --version
+          out="$RUNNER_TEMP/programs"
+          mkdir -p "$out"
+          git fetch --depth 1 origin tag v0.3.2
+          git worktree add --detach "$RUNNER_TEMP/v032" v0.3.2
+          mkdir -p "$RUNNER_TEMP/v032/_readers"
+          cp -r _readers/scootread "$RUNNER_TEMP/v032/_readers/"
+          (cd "$RUNNER_TEMP/v032" && CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags="-s -w -X main.commit=$(git rev-parse v0.3.2^{commit})" -o "$out/scootread-0.3.2.exe" ./_readers/scootread)
+          git diff --stat v0.3.2 HEAD -- internal/xmla internal/ssas | tail -20
+          CGO_ENABLED=0 go build -tags decode -trimpath -buildvcs=false -ldflags="-s -w -X main.commit=$(git rev-parse HEAD)" -o "$out/scootread-decode.exe" ./_readers/scootread
+          CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "$out/relay.exe" ./_adomd/relay
+          dotnet publish _adomd/adomdread -c Release -f net8.0 -o "$RUNNER_TEMP/adomd-net8"
+          dotnet publish _adomd/adomdread -c Release -f net48 -o "$RUNNER_TEMP/adomd-net48"
+          ls -l "$out" "$RUNNER_TEMP/adomd-net8" "$RUNNER_TEMP/adomd-net48"
+      - name: Install SSAS, its databases and its accounts
+        run: ./scripts/ssas-runner/setup.ps1 -Mode ${{ matrix.mode }}
+      - name: Place the programs, and say what the machine is
+        run: |
+          Copy-Item "$env:RUNNER_TEMP\programs", "$env:RUNNER_TEMP\adomd-net8", "$env:RUNNER_TEMP\adomd-net48" C:\scoot-ssas -Recurse
+          Get-ChildItem 'C:\Program Files\Microsoft SQL Server\MSAS*\OLAP\Config\msmdsrv.ini' | ForEach-Object {
+            $_.FullName
+            ([xml](Get-Content $_.FullName -Raw)).ConfigurationSettings.Network.OuterXml
+            ([xml](Get-Content $_.FullName -Raw)).ConfigurationSettings.Security.OuterXml
+          }
+          "Processor: $((Get-CimInstance Win32_Processor).Name), $env:NUMBER_OF_PROCESSORS logical" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
+          dotnet --list-runtimes
+          (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full').Release
+      - name: The larger databases of ticket 550
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./_binxml/databases.ps1 -Mode ${{ matrix.mode }} -Rows $env:ROWS
+      - name: Values, by scoot's two readers and by the driver
+        run: ./_adomd/witness.ps1 -Mode ${{ matrix.mode }}
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: values-${{ matrix.mode }}
+          path: C:\scoot-ssas\witness
+      - name: Read each statement with every arm
+        run: ./_adomd/measure.ps1 -Mode ${{ matrix.mode }} -Rounds $env:ROUNDS -BesideRounds $env:BESIDE_ROUNDS
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: timings-${{ matrix.mode }}
+          path: |
+            C:\scoot-ssas\bench\results.jsonl
+            C:\scoot-ssas\bench\machine.json
+            C:\scoot-ssas\bench\failed.txt
+            C:\scoot-ssas\bench\skipped.txt
+            C:\scoot-ssas\bench\*.err
+      - name: The driver on the wire
+        if: always()
+        run: ./_adomd/wire.ps1 -Mode ${{ matrix.mode }}
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: wire-${{ matrix.mode }}
+          path: C:\scoot-ssas\wire
+          compression-level: 1
+
+  # Does the driver's .NET build open a socket at all on Linux? A Linux
+  # runner cannot reach the server, so it is pointed at a listener that
+  # writes down what it is sent.
+  linux-listener:
+    name: The driver on Linux, against a listener
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build
+        run: dotnet publish _adomd/adomdread -c Release -f net8.0 -r linux-x64 --self-contained true -p:OnlyNet8=1 -o out
+      - name: Try
+        env:
+          ADOMD_USER: 'HOST\someone'
+          ADOMD_PASSWORD: not-a-password
+        run: |
+          mkdir -p heard
+          python3 - <<'PY' &
+          import socket, time
+          s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+          s.bind(("127.0.0.1", 2383)); s.listen(5)
+          n = 0
+          while True:
+              c, _ = s.accept(); n += 1
+              c.settimeout(5)
+              data = b""
+              try:
+                  while True:
+                      chunk = c.recv(65536)
+                      if not chunk: break
+                      data += chunk
+              except Exception:
+                  pass
+              open(f"heard/conn-{n}.bin", "wb").write(data)
+              c.close()
+          PY
+          sleep 1
+          for more in "" "-credentials"; do
+            echo "=== ${more:-as the process's own account}" | tee -a heard/said.txt
+            timeout 90 ./out/adomdread wire -connection "Data Source=localhost:2383;Catalog=scoot;Connect Timeout=20" -scenario open-close $more 2>&1 | tee -a heard/said.txt || true
+            sleep 6
+          done
+          ls -l heard
+          for f in heard/conn-*.bin; do echo "$f"; xxd "$f" | head -20; done
+          { echo '```'; cat heard/said.txt; ls -l heard; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: linux-listener
+          path: heard
+
+  # The same build under WSL on the Windows runner, where the server is
+  # localhost, through the relay.
+  linux-wsl:
+    name: The driver on Linux, under WSL beside the server
+    runs-on: windows-2022
+    timeout-minutes: 90
+    continue-on-error: true
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: Vampire/setup-wsl@v5
+        with:
+          distribution: Ubuntu-22.04
+      - name: WSL as it is
+        run: |
+          wsl --list --verbose
+          wsl -- uname -a
+      - name: Build
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/programs"
+          CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "$RUNNER_TEMP/programs/relay.exe" ./_adomd/relay
+          CGO_ENABLED=0 GOOS=linux go build -tags decode -trimpath -buildvcs=false -ldflags="-s -w" -o "$RUNNER_TEMP/programs/scootread-linux" ./_readers/scootread
+          dotnet publish _adomd/adomdread -c Release -f net8.0 -r linux-x64 --self-contained true -p:OnlyNet8=1 -o "$RUNNER_TEMP/adomd-linux"
+      - name: Install SSAS, its databases and its accounts
+        run: ./scripts/ssas-runner/setup.ps1 -Mode tabular
+      - name: Try
+        run: |
+          . ./_adomd/common.ps1
+          Copy-Item "$env:RUNNER_TEMP\programs", "$env:RUNNER_TEMP\adomd-linux" C:\scoot-ssas -Recurse
+          $wire = "$Root\wire"
+          $port = Get-ServerPort
+          'EVALUATE ROW("one", 1)' | Set-Content -NoNewline "$Root\one.dax"
+          $env:ADOMD_USER = $env:SCOOT_TEST_SSAS_USER
+          $env:ADOMD_PASSWORD = $env:SCOOT_TEST_SSAS_PASSWORD
+          $env:WSLENV = 'ADOMD_USER:ADOMD_PASSWORD:SCOOT_TEST_SSAS_USER:SCOOT_TEST_SSAS_PASSWORD'
+          $ErrorActionPreference = 'Continue'
+          function Try-It([string]$Name, [string[]]$Command) {
+            $relay = Start-Relay $port -Dir "$wire\$Name"
+            "=== $Name" | Tee-Object -FilePath "$wire\said.txt" -Append
+            wsl -- @Command 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath "$wire\said.txt" -Append
+            "exit code $LASTEXITCODE" | Tee-Object -FilePath "$wire\said.txt" -Append
+            Stop-Relay $relay
+          }
+          New-Item -ItemType Directory -Force $wire | Out-Null
+          Try-It 'tcp-alone' @('bash', '-c', "exec 3<>/dev/tcp/127.0.0.1/$RelayPort && echo 'a TCP connection opens from WSL'")
+          Try-It 'scoot-linux' @('/mnt/c/scoot-ssas/programs/scootread-linux', '-mode', 'client', '-host', '127.0.0.1', '-port', "$RelayPort", '-database', 'scoot', '-statement', '/mnt/c/scoot-ssas/one.dax')
+          $connection = "Data Source=127.0.0.1:$RelayPort;Catalog=scoot;Connect Timeout=30"
+          Try-It 'adomd-own-account' @('/mnt/c/scoot-ssas/adomd-linux/adomdread', 'wire', '-connection', $connection, '-scenario', 'reader', '-statement', '/mnt/c/scoot-ssas/one.dax')
+          Try-It 'adomd-credentials' @('/mnt/c/scoot-ssas/adomd-linux/adomdread', 'wire', '-connection', $connection, '-scenario', 'reader', '-statement', '/mnt/c/scoot-ssas/one.dax', '-credentials')
+          Try-It 'adomd-credentials-connect' @('/mnt/c/scoot-ssas/adomd-linux/adomdread', 'wire', '-connection', "$connection;Protection Level=Connect", '-scenario', 'reader', '-statement', '/mnt/c/scoot-ssas/one.dax', '-credentials')
+          '```', (Get-Content "$wire\said.txt"), '```' | Add-Content $env:GITHUB_STEP_SUMMARY
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: linux-wsl
+          path: C:\scoot-ssas\wire

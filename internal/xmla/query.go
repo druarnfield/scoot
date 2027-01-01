@@ -132,6 +132,7 @@ func executeEnvelope(sessionID, database, statement string) []byte {
 		_ = xml.EscapeText(&b, []byte(database))
 		b.WriteString(`</Catalog>`)
 	}
+	b.WriteString(extraProperties)
 	b.WriteString(`<Format>Tabular</Format></PropertyList></Properties></Execute></Body></Envelope>`)
 	return []byte(b.String())
 }

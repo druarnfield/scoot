@@ -1,0 +1,3 @@
+SELECT {[Measures].[Total Amount], [Measures].[Total Quantity], [Measures].[Orders]} ON COLUMNS,
+  [bench_fact].[customer].[customer].MEMBERS * [bench_fact].[channel].[channel].MEMBERS * [bench_fact].[day].[day].MEMBERS ON ROWS
+FROM [Model]
