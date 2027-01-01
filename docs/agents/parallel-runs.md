@@ -47,7 +47,7 @@ Under "How it was verified", a test is listed as passing only when it was run by
 
 An implementer that needs the orchestrator before it is done (a push for a measurement on a runner, a container, a call that is the owner's) writes it to `<n>-ready.md` beside its report, with the options and its recommendation, and carries on with what does not wait. The orchestrator watches for that file with `wait-any.sh`, not the pane: a request typed into a pane waited two hours in the run of spec #394.
 
-The orchestrator puts each owner decision to the owner as the report arrives, not in a batch at the end. `land.sh` posts `Owner decisions`, `What an author or operator meets` and `Calls made` as the closing comment on the ticket, and appends the second to the run's `calls.md`. In the run of spec #394 both kinds of call sat under one heading: 279 that an author or operator meets reached the owner only at the end, among 536.
+The orchestrator puts each owner decision to the owner as the report arrives, not in a batch at the end. `land.sh` posts `Owner decisions`, `What an author or operator meets`, `Calls made` and `Rule amendments` as the closing comment on the ticket, and appends the second and the last to the run's `calls.md`: in the run of release 0.3.2 five recorded amendments were in the reports alone, and the owner reads amendments where he reads calls. In the run of spec #394 both kinds of call sat under one heading: 279 that an author or operator meets reached the owner only at the end, among 536.
 
 ## Audits
 
