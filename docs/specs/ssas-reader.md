@@ -34,7 +34,7 @@ Every figure for the binary reader in this document is the throwaway reader's. T
 Scoot reads an SSAS server's replies as plain text XML. Every statement the owner's pipelines send is MDX, half to Tabular models and half to Multidimensional ones, and the scheduled pulls cross a link between two cities that is to be taken as 100 Mbit/s.
 
 - **The stream is large.** Scoot receives about eight times the bytes a result holds as text. On `localhost` that costs nothing. Held to 100 Mbit/s, one Tabular result of a million rows took 66 s as text and 13 s compressed.
-- **Text XML is costly for the server to write.** On a large MDX result the server spent 16 to 33 s of CPU writing text XML and 7 to 11 s writing binary XML.
+- **Text XML is costly for the server to write.** On a large MDX result the server spent 16 to 33 s of CPU on a read as text XML and 7 to 10 s on the same read as compressed binary XML (**run**, #573: its two dense statements, two runs each).
 - **The older tools were ahead where it counts.** They receive compressed binary XML through Microsoft's native provider. On a large Tabular MDX result scoot's reader took 1.5 times the old reader's time on `localhost`.
 - **Nothing holds the reader's speed.** The Oracle, SQL Server, CSV and Excel readers each have a floor. The SSAS reader has benchmarks against a fake server and no floor.
 
@@ -92,7 +92,7 @@ Settled by the owner. Each slice is at least one ticket, cut from this spec afte
 | 3 | **The binary decoder, alone,** as a package behind one interface, and the fake server's binary writer | Every reply the fake server can write, read back to the same tree as its text twin. A reply cut at every byte. Hand-made lengths. Fuzzed. The independent harness's result for the decoder (Testing Decisions) |
 | 4 | **The binary rowset reader** behind the one `Rows`, and the key `response_encoding`, whose default is still `text`. The differential test first runs here | The differential test passes in both modes by value over the whole type coverage, with the statements that need slice 5 (a typed value in a string column) skipped by name in the test, and fails with the rulings switched off. The Linux trial of the Testing Decisions |
 | 5 | **What the rulings need:** a typed value printed in a string column, the refusal for a type pair with no entry, the statement read as text with its `plan` warning, the values statement | Every skip of slice 4 removed from the differential test, and its landed half. A statement read as text and the next as binary on one connection. The refusal shown by a type pair the fake server makes |
-| 6 | **The default becomes `binary`.** What `doctor` and the log say, the docs, the release note. The floor is held at 0.75 from here | The floor's two attempts, under 0.75 on all four statements. A server with binary XML switched off, and one with compression switched off, read, and named by `doctor` and the log |
+| 6 | **The default becomes `binary`.** What `doctor` and the log say, the docs, the release note. The floor is held at 0.75 from here | The floor's two attempts, under 0.75 on all four statements. A server with binary XML switched off, and one with compression switched off, read, and named by `doctor` and the log. On the runner the two are `Network\Responses\EnableBinaryXML` and `EnableCompression` set to 0 in `msmdsrv.ini`, one at a time and both, as #578 set them |
 | 7 | **Tightening.** The owner sets the mark once, by hand (section 11) | The two attempts it is set from, recorded in the maintainers' benchmarks page |
 
 - **The key arrives in slice 4,** with both its values, and its default is `text` until slice 6. Before slice 4 there is no such key, and `validate` refuses it as it refuses any key it does not know.
@@ -194,7 +194,7 @@ The owner's rulings. The value each reader hands on is the value after these are
 
 **Carried as it is today, in both readers:** an undeclared currency cell with no override passes through a double and can lose digits, as `docs/reference/ssas-types.md` says. A decimal with more than four places fails the text read; the server rounded to four places before either encoding in every case tried, so that failure may never be met, and what binary does with such a value is **not established**.
 
-**Not established,** to be shown in slice 5 or declared untested: a date off midnight in a column declared a string (every one seen was a midnight, so how its fraction prints is untried). A boolean in a string column was seen only in the server's own rowsets, and how the text reply spells it is not recorded.
+**Not established,** to be shown in slice 5 or declared untested: a date off midnight in a column declared a string (every one seen was a midnight, so how its fraction prints is untried).
 
 ### 7. A statement read as text
 
@@ -260,7 +260,7 @@ The names below become a contract once released (ADR 0007).
 - **Rounds.** For each statement, one read by each arm that is not counted, then five counted rounds, the arms moving on by one each round. A statement's figure is the middle of its five rounds' ratios, the new build's time over 0.3.2's.
 - **Values.** On the read that is not counted, the extract tables of the arms must give the same digest, or the job fails whatever the times.
 
-**The four statements and their data,** all generated. They are not written out here: the statements and the generators of both databases are under `_readers/` on branches `ssas-readers/550` (at `3b19e92`) and `ssas-readers/578`, which are kept until slice 1 carries them into the repo.
+**The four statements and their data,** all generated. They are not written out here: the statements and the generators of both databases are under `_readers/` on branches `ssas-readers/550` (at `3b19e92`) and `ssas-readers/578` (at `c8f56c8`), which are kept until slice 1 carries them into the repo.
 
 | Mode | Data | Statement | Rows |
 |---|---|---|---|
@@ -283,7 +283,7 @@ The names below become a contract once released (ADR 0007).
 - **A read held to 100 Mbit/s:** the dense statement of each mode, the default path against 0.3.2, both read through a small relay on the runner that holds what it forwards to the rate. Neither build has a hook in its sockets. It holds bandwidth only: no latency, no loss.
 - **Microsoft's .NET driver** (ADOMD.NET on .NET 8, through a data reader) on the four statements. It reads every cell to its typed value and drops it, while scoot lands its rows, and the summary says so. It reads compressed text: it never asked for binary XML in any setting tried (**run**, #573). It pays about 1.2 s once a process, so it is not timed on a small statement.
 - **DAX:** the fact table of `bench` in Tabular and the customers table in Multidimensional.
-- **The sample cube's two statements.** Most of their time is the server working out the statement, which no response encoding shortens: on the mostly empty one compressed binary took 0.83 to 0.87 of the text reader's time, rows dropped (**run**, #572, #573).
+- **The sample cube's two statements,** on the Adventure Works database `awmd` that `scripts/ssas-runner/setup.ps1` already restores on the runner. Most of their time is the server working out the statement, which no response encoding shortens: on the mostly empty one compressed binary took 0.83 to 0.87 of the text reader's time, rows dropped (**run**, #572, #573).
 - **Peak memory** of each arm's process, which takes in DuckDB's table.
 - **The server's CPU** over each read, as `msmdsrv` used it. The probe stops the timing if it cannot read the figure: a silent `0.00` was once taken for a reading.
 - **The Linux binary's ratio,** on the dense statement of each mode, under WSL 2 on the same runner. If WSL cannot reach the runner's server, the line says it was not measured and the job does not fail. (**Run**, #578: the Linux build logged in and read one and three rows on Tabular this way. Nothing large.)
@@ -311,10 +311,10 @@ A good test here checks what a caller can observe: the value a reader hands on, 
 **The differential test is the gate.** It is in the live suite, against real SSAS, in both server modes.
 
 - **By value.** Every statement of the type coverage is read with `response_encoding: text` and with `binary`, and each cell the two readers hand on is compared by type and value after the rulings of section 6, NaN equal to NaN. It fails on any cell that differs outside the two allowed differences.
-- **As landed.** A second, smaller check: for the statements that can be landed, the rows in the extract table are compared, DuckDB's column types included. Either check failing fails the job.
-- **The two allowed differences are asserted, not skipped.** For the string XML cannot carry: the text read refuses the cell and the binary read gives the string. For a double in a string column: the two strings parse to the same double.
-- **It must be able to fail.** Slice 4 shows it failing with the rulings switched off, by a switch that only a test can reach, as the first cut had one in the readers; the product gains no key or flag for it (**run** on the first cut: 6 differences in each mode with them off, none with them on, over 40,104 and 83,924 cells).
-- **The type coverage** is the statements of #572 and #578, on branches `research/ssas-binxml` and `ssas-readers/578`, which are kept until slice 4 carries them into the repo: integers at their limits, doubles with the infinities and NaN, negative zero, 4-byte reals at their limits, currency ending in zeros, dates at one, two and 299 ticks, booleans, strings (empty, with spaces, non-ASCII, beyond the BMP, at the lengths where a length's encoding grows), nulls, member keys, values and properties of several types, undeclared MDX cells of each type and a column whose cells change type down the rows, in DAX and MDX. Slice 5 adds an undeclared currency cell under a decimal override.
+- **As landed,** from slice 5. A second, smaller check: for the statements that can be landed, the rows in the extract table are compared, DuckDB's column types included. Either check failing fails the job.
+- **The two allowed differences are asserted, not skipped.** For the string XML cannot carry: the text read of the statement fails, naming the cell, and the binary read gives the string. For a double in a string column: the two strings parse to the same double.
+- **It must be able to fail.** Slice 4 shows it failing with the rulings switched off, by a switch that only a test can reach, as the first cut had one in the readers, over at least negative zero and the 4-byte real, which are what the first cut failed on; the product gains no key or flag for it (**run** on the first cut: 6 differences in each mode with them off, none with them on, over 40,104 and 83,924 cells).
+- **The type coverage** is the statements of #572 and #578, on branches `research/ssas-binxml` (at `158bba4`) and `ssas-readers/578` (at `c8f56c8`), which are kept until slice 4 carries them into the repo: integers at their limits, doubles with the infinities and NaN, negative zero, 4-byte reals at their limits, currency ending in zeros, dates at one, two and 299 ticks, booleans, strings (empty, with spaces, non-ASCII, beyond the BMP, at the lengths where a length's encoding grows), nulls, member keys, values and properties of several types, undeclared MDX cells of each type and a column whose cells change type down the rows, in DAX and MDX. Slice 5 adds an undeclared currency cell under a decimal override.
 - **What the first cut did not cover and the built test must:** the landed check failing the job (it only reported); NaN under its ruling; a double in a string column.
 - **The string XML cannot carry is asserted by value only.** No statement tried could land one: the MDX cell is a string in an undeclared column, which both readers refuse when landed, and DAX will not make one (#578's observer). As landed it is declared untested, unless slice 5 finds a statement that lands one.
 
@@ -354,7 +354,7 @@ The allocation ceilings of `internal/xmla/alloc_test.go` gain the binary reader'
 - real data: every large result is generated and regular, and compresses 12 to 24 times;
 - a real network: a rate held by a relay has no latency and no loss, and every floor figure is `localhost`'s;
 - a decimal with more than four places, and `xsi:nil`: the server would make neither;
-- plain binary XML without compression, as the finished reader reads it: scoot never asks for it (section 3). The throwaway decoder read all 96 statements of #572 as plain binary, and timed it on results of a million rows;
+- plain binary XML without compression, beyond what slice 6's proof reads of it: scoot never asks for it (section 3), and a server with compression switched off answers with it. The throwaway decoder read all 96 statements of #572 as plain binary, and timed it on results of a million rows. Whether slice 6's read counts as its test is open for the owner (Further Notes);
 - Power BI and Azure Analysis Services;
 - Kerberos, and the owner's real domain.
 
@@ -404,7 +404,7 @@ The allocation ceilings of `internal/xmla/alloc_test.go` gain the binary reader'
 14. The differential test from Linux runs under WSL 2 in CI if slice 4 shows it working, and otherwise by hand against the SSAS VM.
 15. Binary XML is asked for on statements only.
 16. The limits of section 5, with figures set in slice 3.
-17. What else the job reports: the four statements as text, the sample cube's two, DAX in both modes; three rounds for a reported line, five for a held statement.
+17. What else the job reports: the four statements under the other value of the key (as text, and from slice 4 under each value: note 26), the sample cube's two, DAX in both modes; three rounds for a reported line, five for a held statement.
 18. What the build must show or declare untested, by slice: the table at the end of the Testing Decisions.
 19. ADR 0030 and the glossary's **Response encoding**, added with this document; the workflow `SSAS read floor`, the target `make test-ssas-floor` and the branch `ssas-floor/<name>`; that `validate` refuses the key on another source kind and any other value; the spec issue's title and label.
 
@@ -439,6 +439,19 @@ The allocation ceilings of `internal/xmla/alloc_test.go` gain the binary reader'
 - #578's answer says every unseen type was taught to the throwaway reader; its observer found one pair still refused, and reported as a lost connection. Section 5 follows the observer.
 
 - Whether a fault in plain binary has been seen. #572 saw one after rows; the owner's later comment on #551 says none was. The owner ruled on #579: seen once on the throwaway decoder, from a DAX statement, and untested for the finished reader, which never asks for plain binary.
+
+**Open, the owner's to rule.** Raised by the second review of this document on #579. None is decided here.
+
+1. **A harness case that is valid by Microsoft's documents and that scoot refuses on purpose** (a nested document, a DOCTYPE: section 5). The ruling has two outcomes, scoot is fixed or the server departs, and neither fits.
+2. **How the harness agent is kept from the code under test:** by what it is handed, or by instruction.
+3. **Whether slice 1's other proofs stand alone** if the harness is judged not to be working there. Slice 3 has that line; slice 1 has none.
+4. **Whether slice 6's read of a server with compression switched off counts as a test of plain binary.**
+5. **The harness's slot in a run:** whether it is a ticket with files of its own, who lands its module and case files, and what it reports.
+6. **The interface and the description of the tree:** who writes them, when they are fixed, and whether the tree holds typed values or tokens, which also sets what the harness can test.
+7. **Where the harness's things live:** its module, the case files and their format, who writes scoot's test that reads them, how the documents are handed over, and the name of the page of departures.
+8. **Which reported lines slice 1's floor job must already carry:** the relay, the .NET driver, the Linux line, the larger cube's build.
+9. **What the binary reader does in slice 4 with a typed value in a string column, or a pair with no entry,** when the key already accepts `binary` and the refusal is listed under slice 5.
+10. **Whether `doctor`'s statement follows the key from slice 4,** or from slice 6 with what `doctor` says.
 
 **What not to take from the tickets.** The observers' lists on #550, #572, #573 and #578 and the cold read on #551 stand behind the **not established** marks above. In one place: not that 0.75 is safe on Tabular with compression alone; not a ratio for DAX across a network; not production's ratios or times; not that scoot beats the old reader in general; not "binary halves the server's load" beyond the generated cube; not a single size of gain from binary (0.14 to 0.92 of the .NET driver); not that any typed value prints as the text reply does, only the list seen; not "one double in fourteen"; not that names all come at the start; not a limit policy from one bound; not Linux parity beyond a login and three rows; not the first cut of the gate as covering landing, NaN or a double in a string column.
 

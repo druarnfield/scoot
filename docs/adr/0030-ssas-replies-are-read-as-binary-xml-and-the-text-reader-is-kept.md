@@ -21,7 +21,7 @@ The choices were three. Compression alone is the smaller change and does not saf
 
 ## The two readers hand on the same values
 
-Negative zero is `0`, a NaN is a plain NaN, a 4-byte real is the real itself widened, a date is the server's tick rounded to the microsecond, and a typed value in a column declared a string is the string the text reply prints. The ruling on a 4-byte real changes what the text reader landed before.
+Negative zero is `0`, a NaN is a plain NaN, a 4-byte real is the real itself widened, a date is the server's tick rounded to the microsecond, and a date, an integer or a currency in a column declared a string is the string the text reply prints. The ruling on a 4-byte real changes what the text reader landed before.
 
 Two differences are allowed, and no others:
 
