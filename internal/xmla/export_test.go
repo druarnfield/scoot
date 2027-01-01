@@ -30,3 +30,7 @@ func EndSession(c *Conn) { c.endSession() }
 // SetDatabase makes the connection's next statements name another database.
 // A caller cannot: the database is fixed when the connection is opened.
 func SetDatabase(c *Conn, database string) { c.database = database }
+
+// Decompress is the decompressor's one interface, bytes in and bytes out, as
+// testdata/documents/README.md gives it.
+func Decompress(message []byte) ([]byte, error) { return decompress(message) }
