@@ -43,7 +43,7 @@ A named set of connection settings for the SQL Server instance a run writes to, 
 _Avoid_: Target (a target is a table), profile, connection
 
 **Windows authentication**:
-Logging in to a SQL Server as the Windows account that scoot is running as, with no user or password given. An environment or a SQL Server source asks for it by name; scoot never falls back to it.
+Logging in to a SQL Server or an SSAS server as the Windows account that scoot is running as, with no user or password given. An environment, a SQL Server source or an SSAS source asks for it by name; scoot never falls back to it.
 _Avoid_: Integrated authentication (that would take in Kerberos from Linux, which scoot does not do), trusted connection, single sign-on
 
 **Windows account login**:
