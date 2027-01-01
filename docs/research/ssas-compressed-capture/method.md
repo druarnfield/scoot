@@ -7,3 +7,7 @@ Written by the session before the capture ran and before a second opinion was as
 3. **The same rows.** Two checks, both against the `text/xml` response to the same statement on another connection, the statements being deterministic and ordered: the decompressed bytes equal the text response byte for byte (SHA-256 and length), and the client, reading through a decode stage made from the research's decoder, returns the same columns and the same cells.
 4. **Sizes.** The unsealed bytes of the response message (what the decode stage reads), and beside it the bytes of the DIME records on the wire, which add the seal's tokens and the record headers. One run per mode decides the facts; a second run is made to see that the block sizes repeat. No timing is taken: the runner is `localhost`.
 5. **Recorded with it.** The server's version, and the `Network` settings of `msmdsrv.ini` as the installer left them; that the data is generated or the Adventure Works sample, so the ratio is not a production ratio.
+
+## The offline check
+
+`offline_check.go.txt` runs the research's own decoder, unchanged, and `klauspost/compress/xpress` over the `.bin` files a run uploads. Copy it as `capture_test.go` into a checkout of `docs/research/xmla-response-compression-probe/` from branch `research/xmla-response-compression`, download a run's artifacts with `gh run download <run> -D <dir>`, and run `CAPTURES=<dir> go test -run TestCaptures -v .` there.
