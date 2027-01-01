@@ -45,7 +45,7 @@ The owner approves every amendment before the rule changes. Once approved:
 | The rule lives in | How it is amended |
 |---|---|
 | A test that enforces a convention | The test and the convention's document change in one commit, whose message gives the reason |
-| An ADR | A dated amendment is added below the decision; the decision's own text stays |
+| An ADR | A dated addition, marked *Added <date>, decided with the owner (#n)*: in the bullet of the decision it qualifies, or under a heading of its own below the decision when it stands apart. The decision's earlier words stay |
 | `GLOSSARY.md` | The entry changes, with the test that enforces it |
 | `CLAUDE.md`, `docs/agents/` | The line changes; the commit message gives the reason |
 | A spec | The owner edits it, or says in so many words that you may |

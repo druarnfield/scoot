@@ -127,7 +127,7 @@ So a patch release has no migration to close and needs no rehearsal.
 |---|---|
 | [The version](#the-version) set in every page that holds it | Kept |
 | The how-to pages that read a server, followed again | Only the pages its tickets name |
-| The cold read of seven pages | Left out, but for a page of the seven that the release rewrote |
+| The cold read of seven pages | Left out, but for a page of the seven that the release rewrote: one whose numbered steps, commands or what the reader must have changed. A page changed in its notes alone is followed, not read cold |
 | The hand-run dev-server suite | Kept: CI never runs it |
 | All that the `Release` workflow does, the upgrade test among it | Kept |
 | `docker pull` and `docker load` of the install page, once the image is out | Kept |
@@ -148,7 +148,7 @@ For [a patch release](#a-patch-release), step 2 is the pages its tickets name, a
 
 1. Pick the version, by the rules above, and [set it in the pages](#the-version): `make set-version TO=X.Y.Z`.
 2. Run the how-to pages that read a server again, and do the cold read again: [the pages run again by hand](#the-pages-run-again-by-hand).
-3. Run the hand-run dev-server suite (spec, "Testing Decisions"). CI does not run it. No pipeline has been run from the Windows binary against the dev servers, and [what is tested](../reference/what-is-tested.md#the-windows-binary) says its Oracle read is untested on Windows: if a Windows machine that reaches them turns up, run one pipeline from Oracle and one from SQL Server there before the tag, and change that sentence.
+3. Run the hand-run dev-server suite (spec, "Testing Decisions"): `scripts/dev-servers-harness.sh go test -count=1 -timeout 120m ./...`. Without the timeout Go ends a package after ten minutes, which cut `internal/engine/local` short at 0.3.2. CI does not run it. No pipeline has been run from the Windows binary against the dev servers, and [what is tested](../reference/what-is-tested.md#the-windows-binary) says its Oracle read is untested on Windows: if a Windows machine that reaches them turns up, run one pipeline from Oracle and one from SQL Server there before the tag, and change that sentence.
 4. **Close the migration**, if this is the first release to hold one: [its checksum is recorded](#closing-a-migration) before the tag, and [the text for its release notes](#what-the-release-notes-say-of-a-migration) is ready.
 5. If the workflow or the build has changed since the last release, or a migration is new in this one, make a rehearsal first ([below](#a-rehearsal)).
 6. Tag the commit on `main` and push the tag:
