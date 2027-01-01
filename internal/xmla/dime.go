@@ -17,6 +17,14 @@ import (
 // choice is made.
 const requestOptions byte = 0
 
+// captureOptions, when set, gives the RESP bits a connection asks for in
+// place of requestOptions (the capture of ticket #549).
+var captureOptions func(c *Conn) byte
+
+// messageSeen, when set, is told of every message received, as its first
+// record's header is read.
+var messageSeen func(activity Activity, contentType string, options byte)
+
 // optionNegotiated is the NEGO bit: clear on the first record of a
 // connection and set on every later one.
 const optionNegotiated byte = 0x01
@@ -59,6 +67,11 @@ type dimeMessage struct {
 
 	// Type is the TYPE of the message's first record: its content type.
 	Type string
+	// Options is the first OPTIONS byte of the message's first record.
+	Options byte
+	// records and wire count the message's records and all their bytes.
+	records int
+	wire    int64
 
 	remain uint32 // data bytes of the current record not yet read
 	pad    int    // padding after the current record's data
@@ -96,13 +109,22 @@ func (m *dimeMessage) header(first bool) error {
 	m.remain = binary.BigEndian.Uint32(h[8:])
 	m.pad = dimePadding(int(m.remain % 4))
 
-	if err := m.skip(optionsLen + dimePadding(optionsLen) + idLen + dimePadding(idLen)); err != nil {
+	options := make([]byte, optionsLen+dimePadding(optionsLen))
+	if _, err := io.ReadFull(m.r, options); err != nil {
+		return unexpected(err)
+	}
+	if first && optionsLen > 0 {
+		m.Options = options[0]
+	}
+	if err := m.skip(idLen + dimePadding(idLen)); err != nil {
 		return err
 	}
 	typ := make([]byte, typeLen+dimePadding(typeLen))
 	if _, err := io.ReadFull(m.r, typ); err != nil {
 		return unexpected(err)
 	}
+	m.records++
+	m.wire += int64(dimeHeaderLen+len(options)+idLen+dimePadding(idLen)+len(typ)) + int64(m.remain) + int64(m.pad)
 	// Only the first record of a chunked message names the type.
 	if first {
 		m.Type = string(typ[:typeLen])
