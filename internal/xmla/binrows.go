@@ -362,6 +362,9 @@ func (b *binRows) cell(i int) error {
 		return fmt.Errorf("row %d, column %q: a cell of declared type %q arrived as %s", b.n, b.cols[i].Name, b.cols[i].XSDType, bxTokenName(a.Type))
 	}
 	if !null {
+		if binPrintUndeclared && kind == None {
+			v.Text = b.printed(v)
+		}
 		b.row[i] = v
 	}
 	if k, err = b.r.Next(); err != nil {
@@ -414,4 +417,27 @@ func (b *binRows) value(kind Kind, a *binAtom) (Value, bool) {
 		}
 	}
 	return Value{}, false
+}
+
+// binPrintUndeclared has the reader give every cell of a column with no
+// declared type a printed text as well, as the text reader keeps the
+// server's. For the timing of ticket #573: what printing costs. The text is
+// Go's, not the server's spelling.
+var binPrintUndeclared bool
+
+func (b *binRows) printed(v Value) string {
+	b.buf = b.buf[:0]
+	switch v.Kind {
+	case Int:
+		b.buf = strconv.AppendInt(b.buf, v.Int, 10)
+	case Float:
+		b.buf = strconv.AppendFloat(b.buf, v.Float, 'E', -1, 64)
+	case Time:
+		b.buf = v.Time.AppendFormat(b.buf, "2006-01-02T15:04:05.999999")
+	case Bool:
+		b.buf = strconv.AppendBool(b.buf, v.Bool)
+	default:
+		return v.Str
+	}
+	return string(b.buf)
 }

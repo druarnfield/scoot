@@ -139,6 +139,15 @@ foreach ($statement in $statements) {
     foreach ($round in 1..$(if ($mdx) { 3 } else { 1 })) {
         foreach ($setting in $DriverSettings) { Invoke-Read 'adomd-net8' $statement 'setting' $round 0 @() $setting | Out-Null }
     }
+    # What printing costs the binary reader: each cell of a column with no
+    # declared type given a printed text as well, as the text reader keeps
+    # the server's. Turn about with the arm as it is, after one not counted.
+    if ($mdx) {
+        foreach ($round in 0..3) {
+            Invoke-Read 'sx-xpress' $statement 'undeclared cells: not printed' $round 0 | Out-Null
+            Invoke-Read 'sx-xpress' $statement 'undeclared cells: printed' $round 0 @('-compress', 'sx-xpress-copies-printed') | Out-Null
+        }
+    }
     # Bytes, through the relay, which counts and keeps nothing.
     foreach ($arm in $armNames) { Invoke-Read $arm $statement 'through the relay' 1 0 -Relay | Out-Null }
     # Properties scoot does not send today, one at a time, beside scoot without.

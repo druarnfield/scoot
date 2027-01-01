@@ -245,6 +245,33 @@ func main() {
 		}
 	}
 
+	fmt.Println()
+	fmt.Println("## What printing an undeclared cell costs the binary reader: compressed binary, three reads each after one not counted, turn about")
+	fmt.Println()
+	fmt.Println("| statement | not printed | printed | printed over not, by round | reader's CPU, not printed and printed |")
+	fmt.Println("|---|---|---|---|---|")
+	for _, st := range statements {
+		var plain, printed, ratio, cpuPlain, cpuPrinted []float64
+		at := map[int]float64{}
+		for _, r := range get(st, "sx-xpress", "undeclared cells: not printed") {
+			if r.Round > 0 {
+				plain, cpuPlain = append(plain, r.Total), append(cpuPlain, r.User+r.Kernel)
+				at[r.Round] = r.Total
+			}
+		}
+		for _, r := range get(st, "sx-xpress", "undeclared cells: printed") {
+			if r.Round > 0 {
+				printed, cpuPrinted = append(printed, r.Total), append(cpuPrinted, r.User+r.Kernel)
+				if at[r.Round] > 0 {
+					ratio = append(ratio, r.Total/at[r.Round])
+				}
+			}
+		}
+		if len(printed) > 0 {
+			fmt.Printf("| %s | %s s | %s s | %s | %.2f s and %.2f s |\n", st, spread(plain, "%.2f"), spread(printed, "%.2f"), spread(ratio, "%.2f"), middleOf(cpuPlain), middleOf(cpuPrinted))
+		}
+	}
+
 	var props []string
 	seen := map[string]bool{}
 	for _, r := range reads {

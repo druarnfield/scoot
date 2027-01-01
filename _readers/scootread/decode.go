@@ -20,6 +20,12 @@ var wanted string
 
 func askFor(compress, properties string) error {
 	xmla.SetExtraProperties(properties)
+	// "-printed": the binary reader prints each cell of an undeclared column
+	// as well, as the text reader keeps the server's text.
+	if rest, ok := strings.CutSuffix(compress, "-printed"); ok {
+		xmla.PrintUndeclared(true)
+		compress = rest
+	}
 	switch compress {
 	case "":
 		xmla.AskFor(0, false)

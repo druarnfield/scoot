@@ -124,3 +124,7 @@ func QuerySX(c *Conn, statement string, limit time.Duration) (func() (bool, erro
 	}
 	return rows.Next, rows.Type, nil
 }
+
+// PrintUndeclared has the binary reader give each cell of an undeclared
+// column a printed text too.
+func PrintUndeclared(on bool) { binPrintUndeclared = on }

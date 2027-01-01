@@ -5,7 +5,9 @@ name: SSAS ADOMD
 # A throwaway: it starts on a push to the branch ssas-readers/573 that
 # changes this file, and is never merged.
 #
-# Run 1 (53124181034) was a trial of one round; this is the full size.
+# Run 1 (53124181034) was a trial of one round; run 2 (53130145090) the
+# full size; this is the full size again, with the binary arm also read
+# printing each undeclared cell.
 on:
   push:
     branches: ["ssas-readers/573"]
