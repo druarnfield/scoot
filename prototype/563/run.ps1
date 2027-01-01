@@ -17,14 +17,22 @@ param(
     [string]$OtherMachine = 'scoot-dc',
     [string]$TabDatabase = 'awtab',
     [int]$MdPort = 2384,
-    [string]$Scoot = "$PSScriptRoot\scoot.exe",
-    [string]$Project = "$PSScriptRoot\project",
-    [string]$OutRoot = $PSScriptRoot,
+    [string]$Scoot = '',
+    [string]$Project = '',
+    [string]$OutRoot = '',
     # Leave out every case that loads the target.
     [switch]$NoLoad
 )
 
 $ErrorActionPreference = 'Continue'
+# Windows PowerShell 5.1 does not know the script's folder in a parameter's
+# default.
+$here = Split-Path -Parent $MyInvocation.MyCommand.Path
+if (-not $Scoot) { $Scoot = Join-Path $here 'scoot.exe' }
+if (-not $Project) { $Project = Join-Path $here 'project' }
+if (-not $OutRoot) { $OutRoot = $here }
+if (-not (Test-Path $Scoot)) { Write-Error "no scoot.exe at $Scoot"; exit 2 }
+if (-not (Test-Path "$Project\scoot_project.yaml")) { Write-Error "no project at $Project"; exit 2 }
 $stamp = (Get-Date).ToUniversalTime().ToString('yyyyMMdd-HHmmss')
 $out = Join-Path $OutRoot "out-$Phase-$stamp"
 New-Item -ItemType Directory -Force $out | Out-Null
