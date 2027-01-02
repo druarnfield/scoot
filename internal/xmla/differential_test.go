@@ -254,40 +254,59 @@ func compareStatement(cfg xmla.Config, st diffStatement) (out compared) {
 		}
 		count()
 	case xmlCannotCarry:
-		var te *xmla.Error
-		switch {
-		case binary.err != nil || text.err == nil:
+		if binary.err != nil || text.err == nil {
 			unexpected("the text read to fail and the binary read to give the string")
-		case !errors.As(text.err, &te) || te.Kind != xmla.Response || te.Row != 1 || te.Column != st.column || !strings.Contains(te.Error(), "XML does not allow"):
-			wrong("the text read's error does not name row 1, column %q, as text XML does not allow: %v", st.column, text.err)
 		}
-		if binary.err == nil {
-			at := -1
-			for i, c := range binary.columns {
-				if c.Name == st.column {
-					at = i
-				}
-			}
-			if at < 0 || len(binary.rows) != 1 {
-				wrong("the binary read has %d rows and columns %+v, want one row with a column %q", len(binary.rows), binary.columns, st.column)
-			} else if got := binary.rows[0][at]; got.Kind != xmla.String || got.Str != st.carried {
-				wrong("the binary read handed on %s, want the string %+q", showCell(got), st.carried)
-			}
-		}
+		out.wrong = append(out.wrong, notCarried(st, text, binary)...)
 	case needsStage5:
-		var be *xmla.Error
-		switch {
-		case text.err != nil:
+		if text.err != nil {
 			unexpected("the text read to read it")
-		case binary.err == nil:
-			wrong("the statement is skipped for stage 5 (#598) and the binary read read it, %d rows: the skip is stale", len(binary.rows))
-		case !errors.As(binary.err, &be) || be.Kind != xmla.Response || !strings.Contains(be.Error(), "which scoot does not read from binary XML"):
-			wrong("the statement is skipped for stage 5 (#598) and the binary read failed another way: %v", binary.err)
-		default:
-			out.skip = fmt.Sprintf("needs stage 5 (#598), %s: %v", st.why, binary.err)
+			return out
 		}
+		wrong, skip := waitsForStage5(st, binary)
+		out.wrong, out.skip = append(out.wrong, wrong...), skip
 	}
 	return out
+}
+
+// notCarried holds the two reads to the first allowed difference: the text
+// read's error names row 1 and the statement's column as text XML does not
+// allow, and the binary read's one row holds the string in that column.
+func notCarried(st diffStatement, text, binary reading) (wrong []string) {
+	var te *xmla.Error
+	if text.err != nil && (!errors.As(text.err, &te) || te.Kind != xmla.Response || te.Row != 1 || te.Column != st.column || !strings.Contains(te.Error(), "XML does not allow")) {
+		wrong = append(wrong, fmt.Sprintf("the text read's error does not name row 1, column %q, as text XML does not allow: %v", st.column, text.err))
+	}
+	if binary.err != nil {
+		return wrong
+	}
+	at := -1
+	for i, c := range binary.columns {
+		if c.Name == st.column {
+			at = i
+		}
+	}
+	if at < 0 || len(binary.rows) != 1 {
+		return append(wrong, fmt.Sprintf("the binary read has %d rows and columns %+v, want one row with a column %q", len(binary.rows), binary.columns, st.column))
+	}
+	if got := binary.rows[0][at]; got.Kind != xmla.String || got.Str != st.carried {
+		wrong = append(wrong, fmt.Sprintf("the binary read handed on %s, want the string %+q", showCell(got), st.carried))
+	}
+	return wrong
+}
+
+// waitsForStage5 holds the binary read of a statement skipped for stage 5 to
+// the refusal by name of a type pair, and gives the skip's words; a read
+// that did not fail, or failed another way, is wrong.
+func waitsForStage5(st diffStatement, binary reading) (wrong []string, skip string) {
+	var be *xmla.Error
+	switch {
+	case binary.err == nil:
+		return []string{fmt.Sprintf("the statement is skipped for stage 5 (#598) and the binary read read it, %d rows: the skip is stale", len(binary.rows))}, ""
+	case !errors.As(binary.err, &be) || be.Kind != xmla.Response || !strings.Contains(be.Error(), "which scoot does not read from binary XML"):
+		return []string{fmt.Sprintf("the statement is skipped for stage 5 (#598) and the binary read failed another way: %v", binary.err)}, ""
+	}
+	return nil, fmt.Sprintf("needs stage 5 (#598), %s: %v", st.why, binary.err)
 }
 
 // Every statement of the type coverage is read as text and as binary XML

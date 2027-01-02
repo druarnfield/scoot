@@ -43,7 +43,10 @@ jobs:
         run: ./scripts/ssas-runner/setup.ps1 -Mode ${{ matrix.mode }} -Release ${{ inputs.release || '2022' }}
       # Logs in as the read-only account: setup.ps1 sets SCOOT_TEST_SSAS_*.
       # The other mode's cases skip themselves; this mode's may not. One of
-      # them runs its statements through ADOMD.NET too, and compares.
+      # them runs its statements through ADOMD.NET too, and compares. The
+      # differential test is among them (TestLiveTheTwoReadersHandOnTheSameValues):
+      # each statement of its coverage read as text and as binary XML, and
+      # every cell compared.
       - name: Live suite
         env:
           CGO_ENABLED: "0"

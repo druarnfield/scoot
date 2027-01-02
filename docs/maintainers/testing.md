@@ -264,6 +264,17 @@ With no `release` it is the run against 2022. The branch must be pushed, and hol
 - The runner's Tabular model is at compatibility level 1600, which 2019 refuses, so there it is made at 1500.
 - The fixtures are recorded from 2022, and another release may declare other namespaces in a reply. So on a server that is not 2022, `TestLiveTheFixturesAreWhatAServerSends` takes the namespace declarations that nothing uses out of both sides before it compares them. Any other difference fails it there too (`TestAnyOtherDifferenceFailsOnAnotherReleaseToo`), and on 2022 it compares byte for byte.
 
+### The differential test
+
+`TestLiveTheTwoReadersHandOnTheSameValues` (`internal/xmla/differential_test.go`) is the gate of the SSAS reader spec: it reads every statement of a type coverage from a real server through the client, once with `QueryAs(…, xmla.Text)` and once with `xmla.Binary`, a connection a read, and compares the columns, the rows and each cell by type and value, a double by its bits and any NaN the same as any other. It is part of the live suite by its name, so it runs wherever the suite does, against each server the variables name, and needs nothing more than the suite does: no key, no administrator and no database beyond the mode's own.
+
+- **The coverage** is `differential_statements_test.go`: the statements of #572 and #578, most of them a row of constants, the rest over Adventure Works (Multidimensional) or the runner's model (Tabular; on another Tabular database the statements over the table `t` fail). Each statement says what it must come to: both read; both fail alike, which is how a statement the server refuses is held; both fail alike after rows; the text read fails on a string XML cannot carry and the binary read gives it; or it waits for stage 5.
+- **A statement that waits for stage 5** (#598) is read all the same. The test skips it, naming #598, only once the binary reader has refused it by name; a skip whose statement reads is stale and fails the test. Stage 5 removes each one by changing its outcome to both read.
+- **A reply to the binary ask that comes as text fails the statement:** the test would otherwise compare the text reader with itself.
+- **It must be able to fail.** `TestLiveTheComparisonFailsWithTheRulingsSwitchedOff` reads the same coverage with the rulings on negative zero, NaN and a 4-byte real switched off in both readers, and fails unless the comparison reports a difference in each statement that holds a negative zero or a 4-byte real, and in no other. The switch is the package's variable `rulingsOff` (`rulings_off.go`), which only `SwitchTheRulingsOff` in a test file sets; `TestNothingButATestSwitchesTheRulingsOff` holds that no file of a build does more than declare it and read it.
+- With `-v` each statement logs what its two reads came to, and the mode's subtest logs the cells compared by declared type and kind. The test fails when no cell was compared, or when a type of the coverage was never met.
+- The two tests take about five seconds a server mode on the runner.
+
 ### Compression: the recorded blocks and the documents' cases
 
 Every reply is asked for compressed, so the fake compresses too, as SSAS 2022 was seen to (`internal/xmla/xmlatest/compress.go`): `NoCompression` makes it a server with compression switched off, and `BlockBytes` makes its blocks small. Three things hold the decompressor beyond its own tests:
