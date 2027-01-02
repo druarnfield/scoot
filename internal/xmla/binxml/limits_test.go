@@ -3,8 +3,8 @@ package binxml
 // The decoder's limits (the SSAS reader spec #581, section 5): no length
 // read from a document is trusted for an allocation ahead of the bytes
 // that are there, a name is at most 1 MiB, a value has no bound, elements
-// nest 256 deep at most, and at most 65,536 names and qnames together are
-// defined between two flushes.
+// nest 256 deep at most, and at most 65,536 names and qnames together, the
+// names of 16 MiB together, are defined between two flushes.
 
 import (
 	"bytes"
@@ -280,5 +280,99 @@ func TestADocumentOfNothingButNamesIsRefusedWithoutItsSizeInMemory(t *testing.T)
 	}
 	if small, large := allocations[16], allocations[64]; large > small+small/4 {
 		t.Errorf("%d bytes were allocated for 64 MiB of qnames and %d for 16 MiB: what is kept grows with the document", large, small)
+	}
+}
+
+// longName is the definition of a name of 1 MiB as stored, the longest a
+// name may be, and bare is that definition's token and length with no text.
+var (
+	longName = append([]byte{0xF0, 0x80, 0x80, 0x20}, units(strings.Repeat("n", 1<<19))...)
+	bareLong = []byte{0xF0, 0x80, 0x80, 0x20}
+)
+
+// The names a document defines are 16 MiB together at most, as the document
+// stores them, between two flushes. The name that would pass that is
+// refused at its length, by the limit's figure, before its text is read;
+// a name that fits, and an empty one, are read; a flush begins the count
+// again.
+func TestTheNamesOfADocumentAreBoundedAt16MiBTogether(t *testing.T) {
+	const words = "the names defined between two flushes are at most 16 MiB together, which is 16777216 bytes"
+	full := bin(t, header, bytes.Repeat(longName, 16))
+	if _, err := Decode(bin(t, full, "F3", td("c"))); err != nil {
+		t.Fatalf("16 names of 1 MiB: %v", err)
+	}
+	// The 16 MiB are there: an empty name fits, and a name of one code
+	// unit does not, with its text or without it.
+	if _, err := Decode(bin(t, full, "F0 00", "EF 00 00 11", "F8 01 F7")); err != nil {
+		t.Errorf("an empty name after 16 MiB of names: %v", err)
+	}
+	for what, more := range map[string][]byte{
+		"a name of one code unit":            nameDef("n"),
+		"a name of one code unit, cut short": {0xF0, 0x01},
+		"a name of 1 MiB with no text":       bareLong,
+	} {
+		t.Run(what, func(t *testing.T) {
+			refuses(t, bin(t, full, more), len(full)+1, "after 16777216 bytes of names: "+words)
+		})
+	}
+	// A name is refused when it would pass the limit, not when the limit
+	// is reached: 15 MiB and one code unit, then a name of 1 MiB.
+	almost := bin(t, header, bytes.Repeat(longName, 15), nameDef("n"))
+	refuses(t, bin(t, almost, bareLong), len(almost)+1, "a name of 524288 UTF-16 code units after 15728642 bytes of names: "+words)
+	// What is counted is what the document stores, two bytes a code unit,
+	// whatever the text is: 8 MiB of code units that are three bytes each
+	// of UTF-8 fit twice.
+	wide := append([]byte{0xF0, 0x80, 0x80, 0x20}, units(strings.Repeat("\u4e2d", 1<<19))...)
+	if _, err := Decode(bin(t, header, bytes.Repeat(wide, 16), "F3", td("c"))); err != nil {
+		t.Errorf("16 names of 1 MiB of a character of three bytes in UTF-8: %v", err)
+	}
+	// A flush begins the count again.
+	flushed := bin(t, full, "E9", bytes.Repeat(longName, 16))
+	if _, err := Decode(bin(t, flushed, "F3", td("c"))); err != nil {
+		t.Errorf("16 MiB of names, a flush and 16 MiB more: %v", err)
+	}
+	refuses(t, bin(t, flushed, bareLong), len(flushed)+1, "after 16777216 bytes of names: "+words)
+}
+
+// A document of nothing but long names is refused at the limit and not at
+// its end: documents of 32 MiB and of 64 MiB of names are refused for the
+// same memory, which is the 16 MiB of names that were read and nothing in
+// proportion to the document.
+func TestADocumentOfLongNamesIsRefusedWithoutItsSizeInMemory(t *testing.T) {
+	allocations := map[int]uint64{}
+	for _, names := range []int{32, 64} {
+		document := bin(t, header, bytes.Repeat(longName, names))
+		refuses(t, document, 5+16*len(longName)+1, "16 MiB together")
+		allocations[names] = allocated(func() { _, _ = Decode(document) })
+		// A name of letters is half its stored size as text: 8 MiB.
+		if allocations[names] > 12<<20 {
+			t.Errorf("%d bytes were allocated to refuse a document of %d MiB of names", allocations[names], names)
+		}
+	}
+	if small, large := allocations[32], allocations[64]; large > small+small/4 {
+		t.Errorf("%d bytes were allocated for 64 MiB of names and %d for 32 MiB: what is kept grows with the document", large, small)
+	}
+}
+
+// A flush lets the names go: the scanner keeps none of them where it can
+// still reach them, so a reply that flushes is not held in memory by names
+// it can no longer use.
+func TestAFlushKeepsNoNameReachable(t *testing.T) {
+	s := &scanner{in: input{doc: bin(t, header, nameDef("before"), nameDef("too"), "EF 00 00 01", "EF 00 00 02", "E9", "F3", td("c"))}}
+	if err := s.header(); err != nil {
+		t.Fatal(err)
+	}
+	if ev, err := s.next(); err != nil || ev.kind != evComment {
+		t.Fatalf("the comment after the flush was read as kind %d and %v", ev.kind, err)
+	}
+	for _, name := range s.names[:cap(s.names)] {
+		if name != "" {
+			t.Errorf("the scanner still holds the name %q after a flush", name)
+		}
+	}
+	for _, q := range s.qnames[:cap(s.qnames)] {
+		if q != (QName{}) {
+			t.Errorf("the scanner still holds the qname %+v after a flush", q)
+		}
 	}
 }
