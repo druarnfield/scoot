@@ -1,8 +1,10 @@
 package binxml
 
 // The documents' cases of the decoder: made from Microsoft's published
-// documents alone, by a program whose author has not seen this package (the
-// SSAS reader spec #581, "The independent harness").
+// documents and the decoder's interface, binxml.go, by a program whose
+// author has seen nothing else of this package (the SSAS reader spec #581,
+// "The independent harness"). Where a document leaves a parser a choice, a
+// case expects what the interface says the decoder does.
 // ../testdata/documents/README.md says what a case is. Nobody here writes,
 // edits or regenerates one: the cases and the program,
 // harness/ssas-documents, have an owner of their own.
@@ -14,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strings"
 	"testing"
@@ -218,20 +221,24 @@ func runFolder(dir string, rulings map[string]ruling, decode func([]byte) (*Docu
 	return results, nil
 }
 
-// Every case of the decoder gives the tree the documents say, or is refused
-// where they say so. Until the first cases are committed there is no folder
-// and nothing to run; from then on a run in which no case ran fails.
-func TestTheDecoderReadsTheDocumentsCases(t *testing.T) {
-	if _, err := os.Stat(documentsDir); errors.Is(err, fs.ErrNotExist) {
-		if len(binxmlRulings) > 0 {
-			t.Fatalf("%d cases have rulings and %s is not there", len(binxmlRulings), documentsDir)
-		}
-		t.Skipf("%s is not there: the documents' cases are not committed yet", documentsDir)
+// casesResults runs the folder of cases as the test over them does, and
+// ends the test where no result is to be had.
+func casesResults(t testing.TB, dir string, rulings map[string]ruling) map[string]result {
+	if _, err := os.Stat(dir); errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("%s is not there: the documents' cases are committed, and a run without them is not a pass (%d of them have rulings)", dir, len(rulings))
 	}
-	results, err := runFolder(documentsDir, binxmlRulings, Decode)
+	results, err := runFolder(dir, rulings, Decode)
 	if err != nil {
 		t.Fatal(err)
 	}
+	return results
+}
+
+// Every case of the decoder gives the tree the documents say, or is refused
+// where they say so. The cases are committed: a run in which the folder is
+// not there, or in which no case ran, fails.
+func TestTheDecoderReadsTheDocumentsCases(t *testing.T) {
+	results := casesResults(t, documentsDir, binxmlRulings)
 	names := make([]string, 0, len(results))
 	for name := range results {
 		names = append(names, name)
@@ -382,14 +389,10 @@ func TestAFolderOfCasesIsRunWhole(t *testing.T) {
 		}
 	}
 	// The same folder under a decoder that reads everything fails on the
-	// two refusals, and under one that is not built fails on the tree.
+	// two refusals.
 	results, _ = runFolder(dir, nil, decodesTo(rootTree))
 	if results["version-3"].problem == "" || results["empty-document"].problem == "" || results["one-element"].problem != "" {
 		t.Errorf("under a decoder that reads everything: %+v", results)
-	}
-	results, _ = runFolder(dir, nil, Decode)
-	if results["one-element"].problem == "" {
-		t.Errorf("a tree is expected of a decoder that is not built, and the case passes")
 	}
 	// A ruled case that is not in the folder is an error: a ruled case is
 	// kept.
@@ -420,5 +423,51 @@ func TestAFolderOfCasesIsPairsAndNothingElse(t *testing.T) {
 	cases, err := readCases(writeCases(t, map[string]string{"empty-document.binxml": "", "empty-document.json": refused}))
 	if err != nil || len(cases) != 1 {
 		t.Fatalf("a pair whose document is empty: %d cases and %v, want 1", len(cases), err)
+	}
+}
+
+// verdict is a test's end as the test over the cases reached it: a
+// testing.TB that records a skip or a failure where a real one would stop
+// the test.
+type verdict struct {
+	testing.TB
+	skipped, failed bool
+	words           string
+}
+
+func (v *verdict) Skipf(format string, args ...any) {
+	v.skipped, v.words = true, fmt.Sprintf(format, args...)
+	runtime.Goexit()
+}
+
+func (v *verdict) Fatalf(format string, args ...any) {
+	v.failed, v.words = true, fmt.Sprintf(format, args...)
+	runtime.Goexit()
+}
+
+func (v *verdict) Fatal(args ...any) {
+	v.failed, v.words = true, fmt.Sprint(args...)
+	runtime.Goexit()
+}
+
+// The cases are committed, so a folder that is not there is a failure that
+// names it, with or without a ruling: a run in which every case is gone is
+// not a pass.
+func TestTheCasesFolderGoneIsAFailure(t *testing.T) {
+	gone := filepath.Join(t.TempDir(), "binxml")
+	for what, rulings := range map[string]map[string]ruling{
+		"no ruling": {},
+		"a ruling":  {"nested-document": refusedByDesign},
+	} {
+		v := &verdict{TB: t}
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			casesResults(v, gone, rulings)
+		}()
+		<-done
+		if v.skipped || !v.failed || !strings.Contains(v.words, gone) {
+			t.Errorf("with %s and no folder: skipped %v, failed %v, in the words %q; want a failure that names the folder", what, v.skipped, v.failed, v.words)
+		}
 	}
 }
