@@ -25,19 +25,20 @@ import (
 
 func main() {
 	mode := flag.String("mode", "", "the server mode: tabular or multidimensional")
+	part := flag.String("part", "", "floor, for the floor's own statements, or reported, for what is held to nothing; empty measures both")
 	programs := flag.String("programs", "", "the folder of the builds of read")
 	only := flag.String("only", "", "the one line to measure, by its name in lines.go, such as dense, or dense at 100 Mbit/s")
 	flag.Parse()
-	if err := run(*mode, *programs, *only); err != nil {
+	if err := run(*mode, *part, *programs, *only); err != nil {
 		fmt.Fprintln(os.Stderr, "ssasfloor:", err)
 		os.Exit(1)
 	}
 }
 
-func run(mode, programs, only string) error {
-	of := chosen(mode, only)
+func run(mode, part, programs, only string) error {
+	of := chosen(mode, part, only)
 	if len(of) == 0 {
-		return fmt.Errorf("no line is %q in the mode %q", only, mode)
+		return fmt.Errorf("no line is %q in the part %q of the mode %q", only, part, mode)
 	}
 	at, err := findServer(mode)
 	if err != nil {

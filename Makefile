@@ -328,9 +328,9 @@ test-excel-read-floor:
 	cd internal/fileread/testdata/messy-workbooks && go run . -large -rows $(ROWS) -out '$(EXCEL_FLOOR_LEDGER)'
 	SCOOT_EXCEL_FLOOR_LEDGER='$(EXCEL_FLOOR_LEDGER)' SCOOT_EXCEL_FLOOR_ROWS=$(ROWS) go test -count=1 -v -timeout 15m -run '^TestExcelReadFloor$$' ./internal/extract
 
-## test-ssas-floor: the SSAS read floor, four MDX statements through this build and through the 0.3.2 release, and the lines reported beside them (docs/maintainers/benchmarks.md), on a runner that scripts/ssas-runner/ set up. MODE is the server mode, tabular or multidimensional, and STATEMENT one line alone, by its name in the summary: make test-ssas-floor MODE=tabular STATEMENT='dense at 100 Mbit/s'. Both builds are made first, into .cache/ssas-read-floor, and the .NET driver's program
+## test-ssas-floor: the SSAS read floor, four MDX statements through this build and through the 0.3.2 release, and the lines reported beside them (docs/maintainers/benchmarks.md), on a runner that scripts/ssas-runner/ set up. MODE is the server mode, tabular or multidimensional, PART one of its two parts alone, floor or reported, and STATEMENT one line alone, by its name in the summary: make test-ssas-floor MODE=tabular STATEMENT='dense at 100 Mbit/s'. Both builds are made first, into .cache/ssas-read-floor, and the .NET driver's program
 test-ssas-floor:
-	scripts/ssas-runner/floor.sh '$(MODE)' '$(STATEMENT)'
+	scripts/ssas-runner/floor.sh '$(MODE)' '$(PART)' '$(STATEMENT)'
 
 ## measure-run-record: what the run record's queries and its migration take on a large run record (docs/maintainers/run-record-indexes.md); RUNS is the runs it holds and MEASURE one of the two, Queries or Migration: make measure-run-record RUNS=300000 MEASURE=Migration
 RUNS    ?= 100000

@@ -2,8 +2,9 @@ name: SSAS read floor
 
 # The measurement of the SSAS read floor (docs/maintainers/benchmarks.md):
 # four MDX statements through the extract stage of this build and of the 0.3.2
-# release, on one runner, a job for each server mode, and beside them the lines
-# that are reported and held to nothing. Started by hand, before
+# release, on one runner, and the lines that are reported beside them and held
+# to nothing, in a job of their own: two jobs for each server mode, since one
+# of everything takes over 30 minutes. Started by hand, before
 # a change to the SSAS client or its readers is merged; no pull request runs
 # it. A push to a branch named ssas-floor/** starts it too, since a workflow
 # cannot be dispatched before its file is on main, and starts no other floor.
@@ -13,7 +14,7 @@ on:
   workflow_dispatch:
     inputs:
       statement:
-        description: One line alone by its name in the summary, such as dense or dense at 100 Mbit/s, for a short trial; empty measures all
+        description: One line alone by its name in the summary, such as dense or dense at 100 Mbit/s, for a short trial, where a job that does not have it fails; empty measures all
         default: ""
 
 permissions:
@@ -21,7 +22,7 @@ permissions:
 
 jobs:
   floor:
-    name: SSAS read floor (${{ matrix.mode }})
+    name: SSAS read floor (${{ matrix.mode }}, ${{ matrix.part }})
     # Pinned, as the live suite is (ssas.yml): SSAS 2022 is tried on Windows
     # Server 2022 only.
     runs-on: windows-2022
@@ -30,6 +31,7 @@ jobs:
       fail-fast: false
       matrix:
         mode: [tabular, multidimensional]
+        part: [floor, reported]
     defaults:
       run:
         shell: pwsh
@@ -50,4 +52,4 @@ jobs:
         shell: bash
         env:
           STATEMENT: ${{ inputs.statement }}
-        run: make test-ssas-floor MODE=${{ matrix.mode }} STATEMENT="$STATEMENT"
+        run: make test-ssas-floor MODE=${{ matrix.mode }} PART=${{ matrix.part }} STATEMENT="$STATEMENT"

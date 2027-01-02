@@ -113,10 +113,19 @@ var lines = []line{
 	{statement: sampleBuyers, arms: bothBuilds, rounds: 3, reported: true},
 }
 
-// chosen are a mode's lines: all of them, or the one of that title.
-func chosen(mode, only string) (of []line) {
+// The parts of a mode's lines, a job each: all of a mode's in one job take
+// over 30 minutes.
+const (
+	partFloor    = "floor"    // the floor's statements
+	partReported = "reported" // what is held to nothing
+)
+
+// chosen are a mode's lines: all of them, those of one part, or the one of
+// that title.
+func chosen(mode, part, only string) (of []line) {
 	for _, l := range lines {
-		if l.mode == mode && (only == "" || l.title() == only) {
+		inPart := part == "" || part == partFloor && !l.reported || part == partReported && l.reported
+		if l.mode == mode && inPart && (only == "" || l.title() == only) {
 			of = append(of, l)
 		}
 	}

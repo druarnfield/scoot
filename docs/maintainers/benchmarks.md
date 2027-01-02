@@ -182,13 +182,13 @@ At earlier commits of the same work:
 An SSAS source is read by scoot's own XMLA client. Its floor (the SSAS reader spec, `docs/specs/ssas-reader.md`, section 11) is a ratio against an older scoot: each of four MDX statements is to land in no more than 0.75 of the time the 0.3.2 release takes to land it. **The job holds nothing yet.** It reports the four figures, and a figure over 0.75 does not fail it. It holds 0.75 from the change that makes compressed binary XML the default.
 
 - It is measured on a GitHub runner, not a development machine, by the workflow `SSAS read floor`, which is started by hand (`gh workflow run "SSAS read floor"`). No pull request runs it. Before its file is on `main`, push a branch named `ssas-floor/<name>`.
-- It has one job for each server mode, on `windows-2022`, with the server on `localhost`. `scripts/ssas-runner/setup.ps1` installs the server, as it does for the live suite, and `floor-databases.ps1` beside it makes the floor's database. Every value is made from its row's number. Nothing is stored in the repository or in a release.
-- The measurement is `internal/tools/ssasfloor`, run by `make test-ssas-floor MODE=tabular`, or `MODE=multidimensional`. `STATEMENT=dense` measures one line alone, by its name in the summary.
+- It has two jobs for each server mode, one for the floor's own statements and one for [what is reported beside them](#what-is-reported-beside-them), on `windows-2022`, with the server on `localhost`. `scripts/ssas-runner/setup.ps1` installs the server, as it does for the live suite, and `floor-databases.ps1` beside it makes the floor's database. Every value is made from its row's number. Nothing is stored in the repository or in a release.
+- The measurement is `internal/tools/ssasfloor`, run by `make test-ssas-floor MODE=tabular`, or `MODE=multidimensional`. `PART=floor`, or `PART=reported`, measures one of the two parts. `STATEMENT=dense` measures one line alone, by its name in the summary.
 - Both sides are scoot builds of the one small program `internal/tools/ssasfloor/read`, built in the job by `scripts/ssas-runner/floor-build.sh`: one from this checkout, one from the tag `v0.3.2` with the program laid over it. The released `scoot.exe` is not used, since it cannot stop at the extract stage. The program may therefore use only what both versions have of the packages it imports.
 - What is timed is the extract stage as a pipeline runs it with no key set: from opening the connection to the last row in the extract table. Each read is a process of its own. Starting it and opening DuckDB are left out, for both sides alike.
 - Each statement is read once by each side, not counted, and then five times by each, the side that goes first changing every round. The figure is the middle one of the five rounds' ratios, this build's time over 0.3.2's.
 - On the read that is not counted the two extract tables must give the same digest, which is of the columns, their types and the rows in any order. Where they do not, or where a statement lands another number of rows than it should, or a read fails or is tried again, the job fails whatever the times. It fails for the same reasons on a line that is only reported.
-- The summary names the runner's processor, and the two jobs often draw different ones. The times move with it. Compare ratios, and within a job.
+- The summary names the runner's processor, and the jobs often draw different ones. The times move with it. Compare ratios, and within a job.
 - A change to the XMLA client, to either reader, to the decoder or to the table function, or a move of Go or DuckDB, is a reason to measure it again. A move of Go changes both sides, since one Go builds both. A move of DuckDB changes this build's alone.
 
 | Mode | Data | Statement | Rows |
@@ -200,7 +200,7 @@ An SSAS source is read by scoot's own XMLA client. Its floor (the SSAS reader sp
 
 ### What is reported beside them
 
-The same job also measures these lines, each in three counted rounds after the read that is not counted. They are held to nothing, now and when the floor holds. Each is this build's time over the other arm's.
+The workflow also measures these lines, in a job of their own for each server mode, since one job of everything takes over 30 minutes. Each line is this build's time over the other arm's, both read in that job, in three counted rounds after the read that is not counted. They are held to nothing, now and when the floor holds.
 
 | Mode | Line | The other arm | What is read |
 |---|---|---|---|
@@ -219,7 +219,7 @@ The same job also measures these lines, each in three counted rounds after the r
 
 What is measured is declared in `internal/tools/ssasfloor/lines.go`.
 
-A job of the four statements alone took about 14 minutes, and the two jobs run side by side (Actions run 53221927955).
+A job of the four statements alone took about 14 minutes, and the jobs run side by side (Actions run 53221927955).
 
 That run measured a build whose reader was still 0.3.2's own, so its ratios show how far two equal sides can stand apart (#584, at `9c93b0c`, the middle of five rounds):
 

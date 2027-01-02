@@ -190,10 +190,25 @@ func TestTheFloorsLines(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("the lines are %q, want %q", got, want)
 	}
-	if got := chosen(multidimensional, "dense"); len(got) != 1 || got[0].file != "multidimensional-dense.mdx" {
+	if got := chosen(multidimensional, "", "dense"); len(got) != 1 || got[0].file != "multidimensional-dense.mdx" {
 		t.Errorf("one mode's one statement: %v", got)
 	}
-	if got := chosen(tabular, ""); len(got) != 6 || got[0].reported || got[1].reported {
-		t.Errorf("a mode's statements: %v", got)
+	if got := chosen(tabular, "", ""); len(got) != 6 || got[0].reported || got[1].reported {
+		t.Errorf("a mode's lines: %v", got)
+	}
+	// The two parts of a mode, a job each, are all its lines and share none.
+	for _, mode := range []string{tabular, multidimensional} {
+		floors, reported := chosen(mode, partFloor, ""), chosen(mode, partReported, "")
+		if len(floors) != 2 || len(floors)+len(reported) != len(chosen(mode, "", "")) {
+			t.Errorf("%s: %d lines of the floor and %d reported, of %d", mode, len(floors), len(reported), len(chosen(mode, "", "")))
+		}
+		for _, l := range floors {
+			if l.reported {
+				t.Errorf("%s: %s is reported, and among the floor's", mode, l.title())
+			}
+		}
+	}
+	if got := chosen(tabular, "reproted", ""); len(got) != 0 {
+		t.Errorf("a part there is not: %v", got)
 	}
 }

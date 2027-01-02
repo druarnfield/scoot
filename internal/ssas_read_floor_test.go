@@ -14,9 +14,9 @@ import (
 func TestTheSSASReadFloorIsMeasuredAndRecorded(t *testing.T) {
 	for file, words := range map[string][]string{
 		".github/workflows/ssas-read-floor.yml": {
-			"name: SSAS read floor", "./scripts/ssas-runner/setup.ps1 -Mode", "./scripts/ssas-runner/floor-databases.ps1 -Mode", "make test-ssas-floor MODE=${{ matrix.mode }}",
+			"name: SSAS read floor", "./scripts/ssas-runner/setup.ps1 -Mode", "./scripts/ssas-runner/floor-databases.ps1 -Mode", "make test-ssas-floor MODE=${{ matrix.mode }} PART=${{ matrix.part }}",
 		},
-		"Makefile":                     {"\ntest-ssas-floor:\n\tscripts/ssas-runner/floor.sh '$(MODE)' '$(STATEMENT)'\n"},
+		"Makefile":                     {"\ntest-ssas-floor:\n\tscripts/ssas-runner/floor.sh '$(MODE)' '$(PART)' '$(STATEMENT)'\n"},
 		"scripts/ssas-runner/floor.sh": {"scripts/ssas-runner/floor-build.sh", "scripts/ssas-runner/floor-driver-build.ps1", "go run ./internal/tools/ssasfloor -mode"},
 		"scripts/ssas-runner/floor-build.sh": {
 			"release=v0.3.2\n", "program=internal/tools/ssasfloor/read\n",
@@ -55,6 +55,7 @@ func TestTheSSASReadFloorHasAJobForEachServerMode(t *testing.T) {
 				FailFast bool `yaml:"fail-fast"`
 				Matrix   struct {
 					Mode []string `yaml:"mode"`
+					Part []string `yaml:"part"`
 				} `yaml:"matrix"`
 			} `yaml:"strategy"`
 		} `yaml:"jobs"`
@@ -68,6 +69,11 @@ func TestTheSSASReadFloorHasAJobForEachServerMode(t *testing.T) {
 	}
 	if got := strings.Join(job.Strategy.Matrix.Mode, " "); got != "tabular multidimensional" {
 		t.Errorf("its modes are %q", got)
+	}
+	// The floor's statements in one job and what is reported in another, so
+	// that no job takes over 30 minutes.
+	if got := strings.Join(job.Strategy.Matrix.Part, " "); got != "floor reported" {
+		t.Errorf("its parts are %q", got)
 	}
 	if job.Strategy.FailFast {
 		t.Error("one mode's failure stops the other's job")
