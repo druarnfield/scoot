@@ -43,12 +43,9 @@ jobs:
         run: ./scripts/ssas-runner/floor-databases.ps1 -Mode ${{ matrix.mode }}
       # Each statement's figure and the processor are in the job's summary.
       # The job fails when a statement cannot be read or the two builds land
-      # different rows, and for no figure: it holds nothing yet. The make
-      # target of the floor runs the same script. It is not named here:
-      # TestNoWorkflowUsesTheVM refuses the start of its name, for the VM's
-      # targets (the amendment is asked for in the report of #584).
+      # different rows, and for no figure: it holds nothing yet.
       - name: Read each statement with 0.3.2 and with this build
         shell: bash
         env:
           STATEMENT: ${{ inputs.statement }}
-        run: scripts/ssas-runner/floor.sh ${{ matrix.mode }} "$STATEMENT"
+        run: make test-ssas-floor MODE=${{ matrix.mode }} STATEMENT="$STATEMENT"

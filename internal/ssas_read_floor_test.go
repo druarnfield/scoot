@@ -14,7 +14,7 @@ import (
 func TestTheSSASReadFloorIsMeasuredAndRecorded(t *testing.T) {
 	for file, words := range map[string][]string{
 		".github/workflows/ssas-read-floor.yml": {
-			"name: SSAS read floor", "./scripts/ssas-runner/setup.ps1 -Mode", "./scripts/ssas-runner/floor-databases.ps1 -Mode", "scripts/ssas-runner/floor.sh ${{ matrix.mode }}",
+			"name: SSAS read floor", "./scripts/ssas-runner/setup.ps1 -Mode", "./scripts/ssas-runner/floor-databases.ps1 -Mode", "make test-ssas-floor MODE=${{ matrix.mode }}",
 		},
 		"Makefile":                     {"\ntest-ssas-floor:\n\tscripts/ssas-runner/floor.sh '$(MODE)' '$(STATEMENT)'\n"},
 		"scripts/ssas-runner/floor.sh": {"scripts/ssas-runner/floor-build.sh", "go run ./internal/tools/ssasfloor -mode"},

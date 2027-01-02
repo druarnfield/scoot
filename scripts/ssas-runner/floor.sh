@@ -4,10 +4,9 @@
 # Measures the SSAS read floor (docs/maintainers/benchmarks.md) on a runner
 # that setup.ps1 and floor-databases.ps1 set up: builds both sides and reads
 # each statement of the server mode MODE with them, or the one STATEMENT
-# names, dense or mostly empty. make test-ssas-floor and the workflow "SSAS
-# read floor" both run it.
+# names, dense or mostly empty. Run by make test-ssas-floor.
 set -euo pipefail
-[ $# -eq 1 ] || [ $# -eq 2 ] || { sed -n '2,8p' "$0"; exit 2; }
+[ $# -eq 1 ] || [ $# -eq 2 ] || { sed -n '2,7p' "$0"; exit 2; }
 mode=$1 statement=${2:-}
 
 cd "$(dirname "$0")/../.."
