@@ -137,21 +137,21 @@ The decoder also refuses a block for its size and for what is left in it, each t
 
 ### 5. The binary reader
 
-Binary XML ([MS-BINXML], with [MS-SSAS] 2.1.5) as SSAS 2022 sends it (**run**, #572: two decoders written apart read 96 statements in both modes, and #578: Microsoft's native provider handed over the same cells from the same bytes, but for dates, which the provider rounds to the millisecond).
+Binary XML ([MS-BINXML], with [MS-SSAS] 2.1.5) as SSAS 2022 sends it (**run**, #572: two decoders written apart read 96 statements, 47 on Multidimensional and 49 on Tabular, and #578: Microsoft's native provider handed over the same cells from the same bytes, but for dates, which the provider rounds to the millisecond).
 
 - **As documented.** Version 1, UTF-16, an XML declaration first. No extension token, nested document, CDATA or unpaired surrogate was met. One row of Microsoft's table is the wrong way round against the wire: `xsd:double` is `SQL-FLOAT`, 8 bytes, and `xsd:float` is `SQL-REAL`.
-- **Column names are ordinal.** A cell's element is `C0`, `C1` and so on, and the schema block's `name` says the same. `sql:field` holds the real name, so the columns a caller sees are the text reply's.
+- **Column names are ordinal.** A cell's element is `C0`, `C1` and so on, and the schema block's `name` says the same. The number is padded with zeros to as many digits as the number of columns has: `C0` to `C8` for nine columns, `C00` to `C09` for ten. (The owner's ruling of 2 January 2027, which records it. The names were read from captures for 1, 3, 4, 5, 6, 7, 10, 12, 19, 29, 30 and 44 columns (**run**, #572's). No reply of nine columns was seen.) `sql:field` holds the real name, so the columns a caller sees are the text reply's.
 - **The schema block arrives as in text,** element for element, with the same declared types.
 - **A cell carries no `xsi:type`.** The value's own type says what the attribute says in text.
 - **A null is an absent element, an empty string an element with no value, an empty result the schema block with no rows,** all as in text.
 - **A fault is the same SOAP fault,** before the first row or after rows have begun, with the text reply's kind, code and words (**run** under compression, in both encodings, from a DAX statement). A fault after rows in plain binary was seen once, on the throwaway decoder, from a DAX statement (**run**, #572). **Not established:** a fault after rows from an MDX statement.
 - **An error cell** is absent on Multidimensional, and the row reads; on Tabular the statement fails whole. The same in both encodings.
 
-**The reader is strict.** It refuses any byte outside the grammar, a nested document and a DOCTYPE, naming where. It accepts a name declared anywhere in a reply: in the rowsets read, every name came at the start, but a cellset reply declared one 85 MB in, so a late declaration happens on this server (**not established** for a rowset; slice 3 proves it from the fake server).
+**The reader is strict.** It refuses any byte outside the grammar, a nested document and a DOCTYPE, naming where. It accepts a name declared anywhere in a reply: in the rowsets read, every column's name came at the start, but a cellset reply declared one 85 MB in, and a fault after 299,998 rows declares its own names (`Exception`, `Messages` and the rest) after those rows, so a late declaration happens on this server, in a rowset too, for a fault's names (**run**: the last definition is at byte 4,507,730 of that reply's 4,507,750, which #578's reader counts as 4,507,736, and #591's writer, which declares them there, gives the reply #572's length). It is **not established** for a column's name; slice 3 proves that from the fake server. (The owner's ruling of 2 January 2027, which replaces "not established for a rowset".)
 
 **It is one `Rows`.** The binary rowset reader, the head of a reply and the reading of faults and messages among rows sit behind the `Rows` the text reader gives, with the text reader's error kinds, its time limit and its cancelling. A caller cannot tell which reader it has but by the two differences of section 6.
 
-**Limits.** No length read from the wire is trusted for an allocation ahead of the bytes that have arrived. A name is bounded at 1 MiB, as the text reader bounds a tag. A value has no bound, as in text. Nesting is bounded. The figures are **set in the build,** in slice 3, and said in its pull request. (**Run** on the throwaway reader: one bound, on a string's length. Hand-made bytes were not tried.)
+**Limits.** No length read from the wire is trusted for an allocation ahead of the bytes that have arrived. A name is bounded at 1 MiB, as the text reader bounds a tag. A reply defines at most 65,536 names and qnames together between two flushes, and the names are at most 16 MiB together, in the bytes the reply stores them in (the owner's rulings of 2 January 2027). A value has no bound: an element's text has none in text either, and an attribute's value has none here, where the text reader bounds it with its tag (the owner's ruling of 2 January 2027). Elements nest at most 256 deep. The figures are **set in the build,** in slice 3, and said in its pull request. (**Run** on the throwaway reader: one bound, on a string's length. Hand-made bytes were not tried.)
 
 **The type pairs the reader has an entry for.** A pair is a column's declared type and the type a cell of it was sent as. These are the pairs a statement was seen to return (**run**, #572, #578):
 
@@ -190,12 +190,12 @@ The owner's rulings. The value each reader hands on is the value after these are
 | An integer or a currency in a column declared a string | The same: the string the text reply prints. A currency prints with no trailing zeros (`2`, `1.5`, `1234.5`) |
 | A boolean in a column declared a string | Refused by name (section 10), until a pipeline's statement is seen to return one. It was seen only in the server's own rowsets, and how the text reply spells it is not recorded |
 | A double in a column declared a string | The binary reader prints the shortest spelling that gives back the same value, in the server's own form: a point after the first digit, `E` and the exponent left out when it is zero, zero as `0` (`2.29`, `2.E-2`). **The second allowed difference,** below |
-| A string with a character XML cannot carry | The binary reader reads it. The text reader goes on refusing the cell. **The first allowed difference** |
+| A string with a character XML cannot carry | The binary reader reads it. The text reader goes on refusing the cell. **The first allowed difference.** But for an unpaired surrogate: the binary reader refuses it, and what the text reader does with one is **not established** |
 | An undeclared MDX cell | Its own type and value, the same from both, except under an override that needs the server's printed text (section 7) |
 
 **The two allowed differences** in the values handed on, and there are no others. A refusal (section 10) is not one of them: where the binary reader has no entry for a type pair that the text reader reads, the read fails by name with its way out, and no value is handed on.
 
-1. **A string holding a character XML cannot carry** (U+0001, say). The text reply is then not well-formed XML and the text reader refuses the cell; binary carries the string and the binary reader reads it.
+1. **A string holding a character XML cannot carry** (U+0001, say). The text reply is then not well-formed XML and the text reader refuses the cell; binary carries the string and the binary reader reads it. A string with an unpaired surrogate is refused by the binary reader, and what the text reader does with one is **not established** (the owner's ruling of 2 January 2027).
 2. **The spelling of a double in a column declared a string.** The value is exact in both. The server's own last digit is sometimes not the shortest spelling's: in a made sample of 15.7 million doubles about 7% differed, each reading back to the same bits (**run**, #578; the rate is the sample's, not a rate for doubles in general, and no double that needs 17 digits was seen in a string column).
 
 **Carried as it is today, in both readers:** an undeclared currency cell with no override passes through a double and can lose digits, as `docs/reference/ssas-types.md` says. A decimal with more than four places fails the text read; the server rounded to four places before either encoding in every case tried, so that failure may never be met, and what binary does with such a value is **not established**.
@@ -384,11 +384,12 @@ The allocation ceilings of `internal/xmla/alloc_test.go` gain the binary reader'
 | What | Slice |
 |---|---|
 | A fault after rows from an MDX statement | 4; if the server will not make one, untested |
-| A name declared late in a rowset | 3, from the fake server only |
+| A column's name declared late in a rowset (a fault's names are established: section 5) | 3, from the fake server only |
 | A date off midnight in a column declared a string | 5 |
 | A large result read from Linux | 4 or 6 |
 | The finished reader's speed, landed, and what printing costs it | 6 |
 | That the response encoding can change between statements of any size | 5 |
+| What the text reader does with a string that holds an unpaired surrogate, which the binary reader refuses (the owner's ruling of 2 January 2027) | 5; if no statement can make one, untested |
 
 **Prior art.** The CSV read floor and its workflow are the model for section 11; the Oracle floor for a ratio against another reader in one job. The Excel format reader's tests (a tokenizer and `encoding/xml` that must agree, cut at every byte) are the model for the binary decoder's. The harnesses of `ssas-readers/550` and `ssas-readers/578` hold the floor's statements, the arms, the relay and the server's CPU probe.
 

@@ -1,0 +1,5 @@
+{"version": 1, "xmldecl": null, "content": [
+ {"element": {"uri": "", "prefix": "", "local": "root"}, "attributes": [
+  {"name": {"uri": "urn:a", "prefix": "xmlnsx", "local": "attr"}, "values": [{"type": "SQL-NVARCHAR", "value": "x"}]}
+ ], "content": []}
+]}

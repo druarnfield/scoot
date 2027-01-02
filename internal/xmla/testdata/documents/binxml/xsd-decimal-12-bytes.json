@@ -1,0 +1,5 @@
+{"version": 1, "xmldecl": null, "content": [
+ {"element": {"uri": "", "prefix": "", "local": "v"}, "attributes": [], "content": [
+  {"type": "XSD-DECIMAL", "value": {"precision": 38, "scale": 0, "negative": false, "value": "79228162514264337593543950335"}}
+ ]}
+]}

@@ -1,0 +1,7 @@
+{"version": 1, "xmldecl": null, "content": [
+ {"element": {"uri": "", "prefix": "", "local": "e"}, "attributes": [
+  {"name": {"uri": "", "prefix": "", "local": "a"}, "values": [{"type": "SQL-INT", "value": 1}]},
+  {"name": {"uri": "", "prefix": "", "local": "b"}, "values": []},
+  {"name": {"uri": "", "prefix": "", "local": "c"}, "values": [{"type": "SQL-INT", "value": 3}]}
+ ], "content": []}
+]}

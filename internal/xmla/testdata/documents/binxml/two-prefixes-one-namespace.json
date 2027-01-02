@@ -1,0 +1,6 @@
+{"version": 1, "xmldecl": null, "content": [
+ {"element": {"uri": "", "prefix": "", "local": "root"}, "attributes": [
+  {"name": {"uri": "urn:a", "prefix": "p", "local": "one"}, "values": []},
+  {"name": {"uri": "urn:a", "prefix": "q", "local": "two"}, "values": []}
+ ], "content": []}
+]}

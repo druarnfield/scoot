@@ -1,0 +1,7 @@
+{"version": 1, "xmldecl": null, "content": [
+ {"element": {"uri": "", "prefix": "", "local": "e"}, "attributes": [
+  {"name": {"uri": "", "prefix": "", "local": "a"}, "values": [{"type": "SQL-SMALLINT", "value": 5}]}
+ ], "content": [
+  {"type": "SQL-SMALLINT", "value": 5}
+ ]}
+]}

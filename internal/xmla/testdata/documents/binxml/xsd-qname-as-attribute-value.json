@@ -1,0 +1,5 @@
+{"version": 1, "xmldecl": null, "content": [
+ {"element": {"uri": "", "prefix": "", "local": "e"}, "attributes": [
+  {"name": {"uri": "", "prefix": "", "local": "type"}, "values": [{"type": "XSD-QNAME", "value": {"uri": "http://www.example.org/made-up", "prefix": "xs", "local": "string"}}]}
+ ], "content": []}
+]}

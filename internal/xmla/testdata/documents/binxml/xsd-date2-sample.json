@@ -1,0 +1,5 @@
+{"version": 2, "xmldecl": null, "content": [
+ {"element": {"uri": "", "prefix": "", "local": "v"}, "attributes": [], "content": [
+  {"type": "XSD-DATE2", "value": 730000}
+ ]}
+]}

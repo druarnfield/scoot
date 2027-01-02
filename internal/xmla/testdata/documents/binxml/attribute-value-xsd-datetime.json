@@ -1,0 +1,5 @@
+{"version": 1, "xmldecl": null, "content": [
+ {"element": {"uri": "", "prefix": "", "local": "e"}, "attributes": [
+  {"name": {"uri": "", "prefix": "", "local": "a"}, "values": [{"type": "XSD-DATETIME", "value": {"year": 2003, "month": 11, "day": 9, "hour": 23, "minutes": 59, "seconds": 58, "milliseconds": 999}}]}
+ ], "content": []}
+]}
