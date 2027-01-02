@@ -221,16 +221,19 @@ func (c eofConn) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// The message's own end is the server's doing; the socket's is not.
+// The message's own end is the server's doing; the socket's is not. The
+// offsets are the same in both encodings and fall inside both replies: the
+// reply is some 21,900 bytes on the wire as text and some 16,200 as binary
+// XML. The deepest is many frames and records in, after rows were handed
+// on, which the test asserts; if a reply shrinks below it, the read ends
+// cleanly and the test fails aloud.
 func TestASocketThatClosesInsideAFrameIsAConnectionError(t *testing.T) {
 	inBothEncodings(t, func(t *testing.T, as *encoding) {
 		srv := xmlatest.Start(t, xmlatest.Options{FrameBytes: 1000, RecordBytes: 1500})
 		srv.Reply("EVALUATE t", bigRowset(2_000))
-		for _, after := range []int{0, 1, 11, 30, 900, 1530, 3_000, 20_000} {
+		const deepest = 14_000
+		for _, after := range []int{0, 1, 11, 30, 900, 1530, deepest} {
 			t.Run(fmt.Sprint(after), func(t *testing.T) {
-				if after == 20_000 && as.binary() {
-					t.Skip("the reply is shorter than this in binary XML: the cut after 3,000 bytes is inside it")
-				}
 				left := -1
 				cfg := config(srv)
 				cfg.Dial = func(ctx context.Context, network, addr string) (net.Conn, error) {
@@ -244,8 +247,11 @@ func TestASocketThatClosesInsideAFrameIsAConnectionError(t *testing.T) {
 				defer func() { _ = conn.Close() }()
 				left = after
 
-				_, err = failingRows(t, as, conn)
+				n, err := failingRows(t, as, conn)
 				wantKind(t, err, xmla.Connection)
+				if after == deepest && n == 0 {
+					t.Errorf("no row was read before the cut after %d bytes", after)
+				}
 			})
 		}
 	})

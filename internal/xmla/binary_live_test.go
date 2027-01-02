@@ -7,7 +7,6 @@ package xmla_test
 
 import (
 	"context"
-	"errors"
 	"reflect"
 	"testing"
 
@@ -32,28 +31,19 @@ func TestSharedAStatementReadsTheSameAskedAsBinaryXML(t *testing.T) {
 			"an empty MDX result": emptyMDX, "a syntax error": badSyntax, "an error after rows": lateError, "doctor's statement": pingRow,
 		} {
 			t.Run(name, func(t *testing.T) {
-				types = nil
-				var reads [2]readOf
-				for i, as := range []xmla.Encoding{xmla.Text, xmla.Binary} {
+				inBothEncodings(t, func(t *testing.T, as *encoding) {
+					types = nil
 					// A connection each: an error after rows breaks one.
-					rows, err := openConfig(t, at.cfg).QueryAs(context.Background(), inCube(statement, at.cube), as)
-					if reads[i].err = err; err != nil {
-						continue
+					rows, err := as.send(context.Background(), openConfig(t, at.cfg), inCube(statement, at.cube))
+					as.whole(t, rows, err)
+					want := "application/xml+xpress"
+					if as.binary() {
+						want = "application/sx+xpress"
 					}
-					reads[i].columns = rows.Columns()
-					for rows.Next() {
-						reads[i].rows = append(reads[i].rows, append([]xmla.Value(nil), rows.Row()...))
+					if !reflect.DeepEqual(types, []string{want}) {
+						t.Errorf("the reply came as %q, want %q", types, want)
 					}
-					reads[i].err = rows.Err()
-				}
-				sameRead(t, reads[0], reads[1])
-				var te, be *xmla.Error
-				if errors.As(reads[0].err, &te) && (!errors.As(reads[1].err, &be) || be.Kind != te.Kind || be.Code != te.Code || be.Message != te.Message) {
-					t.Errorf("the binary read failed as %+v, and the text read as %+v", be, te)
-				}
-				if want := []string{"application/xml+xpress", "application/sx+xpress"}; !reflect.DeepEqual(types, want) {
-					t.Errorf("the two replies came as %q, want %q", types, want)
-				}
+				})
 			})
 		}
 	})

@@ -54,6 +54,12 @@ var rulingCases = []struct {
 	{"a double, zero", "xsd:double", "0", 0},
 }
 
+// noServerPrints are the printed forms of the cases that the text reader
+// alone is held to: in binary XML the value is its bits, so the fake would
+// do the reading of the text that the case is about. A negative zero's own
+// bits are sent for "-0", and that case runs in both.
+var noServerPrints = map[string]bool{"-0.E0": true, "-0.0": true, "1.E-46": true, "-1.E-46": true, "-1.E-400": true}
+
 // wantBits fails unless the value is a Float of exactly the bits of want: a
 // comparison of doubles takes -0 for 0 and no NaN for any other.
 func wantBits(t *testing.T, got xmla.Value, want float64) {
@@ -70,6 +76,9 @@ func TestTheRulingsOnARealANaNAndNegativeZeroInADeclaredColumn(t *testing.T) {
 	inBothEncodings(t, func(t *testing.T, as *encoding) {
 		for _, tc := range rulingCases {
 			t.Run(tc.name, func(t *testing.T) {
+				if noServerPrints[tc.printed] {
+					as.textOnly(t, roundedByTheFake)
+				}
 				fields := []xmlatest.Field{{Name: "t[v]", Type: tc.xsdType}}
 				all := readAll(t, as.mustQuery(t, xmlatest.Rowset(fields, cells(fields, tc.printed))))
 				if len(all) != 1 {
@@ -88,6 +97,9 @@ func TestTheRulingsHoldForACellOfAnUndeclaredColumn(t *testing.T) {
 	inBothEncodings(t, func(t *testing.T, as *encoding) {
 		for _, tc := range rulingCases {
 			t.Run(tc.name, func(t *testing.T) {
+				if noServerPrints[tc.printed] {
+					as.textOnly(t, roundedByTheFake)
+				}
 				fields := []xmlatest.Field{{Name: "[Measures].[m]"}}
 				name := xmlatest.ElementName(fields[0].Name)
 				all := readAll(t, as.mustQuery(t, xmlatest.Rowset(fields,

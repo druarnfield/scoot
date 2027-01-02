@@ -344,6 +344,7 @@ func TestALostSocketBreaksTheConnection(t *testing.T) {
 func TestAResponseErrorBreaksTheConnection(t *testing.T) {
 	inBothEncodings(t, func(t *testing.T, as *encoding) {
 		t.Run("from Query", func(t *testing.T) {
+			as.textOnly(t, notWellFormed)
 			srv := xmlatest.Start(t, xmlatest.Options{})
 			srv.Reply("bad", "<Envelope><Body></Wrong></Envelope>")
 			conn := open(t, srv)
@@ -354,6 +355,9 @@ func TestAResponseErrorBreaksTheConnection(t *testing.T) {
 			wantBrokenAndAlone(t, srv, conn)
 		})
 		t.Run("from the rows", func(t *testing.T) {
+			// In binary XML it is the refusal of a type pair, which
+			// TestARefusedPairIsNotReadAgain holds to the same.
+			as.textOnly(t, neverPrinted)
 			srv := xmlatest.Start(t, xmlatest.Options{})
 			srv.Reply("bad", xmlatest.Rowset(idField, cells(idField, "1"), cells(idField, "not a number")))
 			conn := open(t, srv)

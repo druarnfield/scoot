@@ -2,13 +2,18 @@ package xmla_test
 
 // The one helper through which a test of the text reader is also a test of
 // the binary reader (the SSAS reader spec #581, Testing Decisions, "Without a
-// server"). A test's body is written once and run once in each response
-// encoding, against a fake that writes the same reply in both, and what the
-// two runs were told is then compared: the rows read before a failure, and a
-// failure's kind, code, message, column, row and words.
+// server"). It is the only form: no test reads a reply in both encodings
+// any other way. A test's body is written once and run once in each
+// response encoding, against a fake that writes the same reply in both, and
+// what the two runs were told is then compared: the rows read before a
+// failure, a failure's kind, code, message, column, row and words, and for
+// a whole read (read, readFrom, gave) the columns and every value.
 //
 // A test that stays text only says so, with its reason, through textOnly:
 // the binary run is then skipped by name, so `go test -v` lists every one.
+// A test of what the binary reader alone does, a refusal of a type pair or
+// of bytes made by hand, says so through binaryOnly, and its text run is
+// skipped by name.
 // The reasons are the constants at the end of this file. The two that
 // matter most: text that no server prints is sent by the fake as a string,
 // which in a typed column is a type pair with no entry; and text that is not
@@ -23,6 +28,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"reflect"
 	"strings"
 	"sync"
@@ -45,11 +51,15 @@ type encoding struct {
 	skipped []string             // the subtests the run left out
 }
 
-// outcome is how one read ended.
+// outcome is how one read ended, and what it gave where the test says.
 type outcome struct {
 	what  string // the rows read, and the error's kind
 	where string // the error's code, message, column and row
 	words string // the error's text
+	// columns and values are what a whole read gave (gave): the columns,
+	// and every value by kind and value, less the one thing binary XML does
+	// not carry, the printed text of an undeclared cell.
+	columns, values string
 }
 
 // inBothEncodings runs the body once asking for text and once for binary
@@ -85,7 +95,7 @@ func inBothEncodings(t *testing.T, body func(t *testing.T, as *encoding)) {
 		}
 	}
 	for name := range binary.said {
-		if _, ok := text.said[name]; !ok {
+		if _, ok := text.said[name]; !ok && !text.left(name) {
 			t.Errorf("%s%s: the binary read was told %+v, and the text read nothing", t.Name(), name, binary.said[name])
 		}
 	}
@@ -96,7 +106,7 @@ func inBothEncodings(t *testing.T, body func(t *testing.T, as *encoding)) {
 func less(said []outcome, place bool) []outcome {
 	out := make([]outcome, len(said))
 	for i, o := range said {
-		out[i] = outcome{what: o.what, where: o.where}
+		out[i] = outcome{what: o.what, where: o.where, columns: o.columns, values: o.values}
 		if place {
 			out[i].where = ""
 		}
@@ -123,13 +133,27 @@ func (e *encoding) binary() bool { return e.asked == xmla.Binary }
 // textOnly leaves the test out of the binary run, and says why.
 func (e *encoding) textOnly(t *testing.T, why string) {
 	t.Helper()
-	if !e.binary() {
-		return
+	if e.binary() {
+		e.leave(t, "text only: "+why)
 	}
+}
+
+// binaryOnly leaves the test out of the text run, and says why: what it
+// holds is the binary reader's alone, a refusal of section 10 or a reply
+// whose bytes are made by hand.
+func (e *encoding) binaryOnly(t *testing.T, why string) {
+	t.Helper()
+	if !e.binary() {
+		e.leave(t, "binary only: "+why)
+	}
+}
+
+func (e *encoding) leave(t *testing.T, why string) {
+	t.Helper()
 	e.mu.Lock()
 	e.skipped = append(e.skipped, e.within(t))
 	e.mu.Unlock()
-	t.Skip("text only: " + why)
+	t.Skip(why)
 }
 
 // ownWords says that the words of this test's failures are each encoding's
@@ -156,6 +180,12 @@ func (e *encoding) ownPlace(t *testing.T, why string) {
 // words name a port, and where the socket was when it went.
 func (e *encoding) told(t *testing.T, rows int, err error) error {
 	t.Helper()
+	e.tell(t, ending(rows, err))
+	return err
+}
+
+// ending is how a read ended: after how many rows, and with what.
+func ending(rows int, err error) outcome {
 	o := outcome{what: fmt.Sprintf("%d rows, then ", rows)}
 	var xe *xmla.Error
 	switch {
@@ -171,11 +201,92 @@ func (e *encoding) told(t *testing.T, rows int, err error) error {
 		o.where = fmt.Sprintf("code %q, message %q, column %q, row %d", xe.Code, xe.Message, xe.Column, xe.Row)
 		o.words = err.Error()
 	}
+	return o
+}
+
+func (e *encoding) tell(t *testing.T, o outcome) {
+	t.Helper()
 	name := e.within(t)
 	e.mu.Lock()
 	e.said[name] = append(e.said[name], o)
 	e.mu.Unlock()
-	return err
+}
+
+// readOf is what one whole read of a statement gave: the columns, the rows,
+// and the error that ended the read.
+type readOf struct {
+	columns []xmla.Column
+	rows    [][]xmla.Value
+	err     error
+}
+
+// gave keeps a whole read for the comparison of the two runs, and returns
+// it: the columns, every value by kind and value, and how the read ended.
+// This is what "the same read" means, in one place. The one thing left out
+// is the printed text of a cell of an undeclared column, which binary XML
+// does not carry: it is the one difference between the two readers' values
+// that is not a ruling.
+func (e *encoding) gave(t *testing.T, got readOf) readOf {
+	t.Helper()
+	o := ending(len(got.rows), got.err)
+	o.columns = fmt.Sprintf("%+v", got.columns)
+	var values strings.Builder
+	for _, row := range got.rows {
+		for _, v := range row {
+			v.Text = ""
+			if v.Kind == xmla.Float {
+				// By its bits: a comparison of doubles takes -0 for 0.
+				fmt.Fprintf(&values, "float %016X; ", math.Float64bits(v.Float))
+				continue
+			}
+			fmt.Fprintf(&values, "%+v; ", v)
+		}
+		values.WriteString("\n")
+	}
+	o.values = values.String()
+	e.tell(t, o)
+	return got
+}
+
+// whole reads rows to their end, copying each, and keeps the read for the
+// comparison.
+func (e *encoding) whole(t *testing.T, rows *xmla.Rows, err error) readOf {
+	t.Helper()
+	got := readOf{err: err}
+	if err == nil {
+		got.columns = rows.Columns()
+		for rows.Next() {
+			got.rows = append(got.rows, append([]xmla.Value(nil), rows.Row()...))
+		}
+		got.err = rows.Err()
+	}
+	return e.gave(t, got)
+}
+
+// readFrom reads the statement EVALUATE t on a new connection to the fake,
+// asking for the run's encoding, and keeps the read for the comparison.
+func (e *encoding) readFrom(t *testing.T, srv *xmlatest.Server) readOf {
+	t.Helper()
+	rows, err := e.send(context.Background(), open(t, srv), "EVALUATE t")
+	return e.whole(t, rows, err)
+}
+
+// read is readFrom a fake that answers with the document, written again as
+// binary XML as o says when binary XML is asked for.
+func (e *encoding) read(t *testing.T, document string, o xmlatest.BinaryOptions) readOf {
+	t.Helper()
+	srv := xmlatest.Start(t, xmlatest.Options{BinaryReplies: o})
+	srv.Reply("EVALUATE t", document)
+	return e.readFrom(t, srv)
+}
+
+// readBytes is readFrom a fake that answers a binary ask with the bytes as
+// they are.
+func (e *encoding) readBytes(t *testing.T, reply []byte) readOf {
+	t.Helper()
+	srv := xmlatest.Start(t, xmlatest.Options{})
+	srv.ReplyInBinary("EVALUATE t", "", reply)
+	return e.readFrom(t, srv)
 }
 
 // send sends a statement on the connection, asking for the run's encoding.
@@ -249,64 +360,6 @@ func (e *encoding) wantUsable(t *testing.T, srv *xmlatest.Server, conn *xmla.Con
 	}
 }
 
-// inBoth reads one statement's reply as text and as binary XML, from a fake
-// that answers with the document, written again as binary XML as o says,
-// and returns what each read gave: the columns, the rows, and the error that
-// ended the read.
-type readOf struct {
-	columns []xmla.Column
-	rows    [][]xmla.Value
-	err     error
-}
-
-func readAs(t *testing.T, srv *xmlatest.Server, as xmla.Encoding) readOf {
-	t.Helper()
-	rows, err := open(t, srv).QueryAs(context.Background(), "EVALUATE t", as)
-	if err != nil {
-		return readOf{err: err}
-	}
-	got := readOf{columns: rows.Columns()}
-	for rows.Next() {
-		got.rows = append(got.rows, append([]xmla.Value(nil), rows.Row()...))
-	}
-	got.err = rows.Err()
-	return got
-}
-
-func inBoth(t *testing.T, document string, o xmlatest.BinaryOptions) (text, binary readOf) {
-	t.Helper()
-	srv := xmlatest.Start(t, xmlatest.Options{BinaryReplies: o})
-	srv.Reply("EVALUATE t", document)
-	return readAs(t, srv, xmla.Text), readAs(t, srv, xmla.Binary)
-}
-
-// unprinted is a row as the binary reader hands it on where the text reader
-// handed on the given one: the same, but for the printed text of a cell of
-// an undeclared column, which binary XML does not carry.
-func unprinted(rows [][]xmla.Value) [][]xmla.Value {
-	out := make([][]xmla.Value, len(rows))
-	for i, row := range rows {
-		out[i] = append([]xmla.Value(nil), row...)
-		for j := range out[i] {
-			out[i][j].Text = ""
-		}
-	}
-	return out
-}
-
-// sameRead fails unless the binary read gave what the text read gave: the
-// columns, every value by kind and value, and the same failure or none.
-func sameRead(t *testing.T, text, binary readOf) {
-	t.Helper()
-	if !reflect.DeepEqual(binary.columns, text.columns) {
-		t.Errorf("the columns read from binary XML are\n%+v\nand from text\n%+v", binary.columns, text.columns)
-	}
-	if (text.err == nil) != (binary.err == nil) || text.err != nil && text.err.Error() != binary.err.Error() {
-		t.Fatalf("the text read ended with %v, and the binary read with %v", text.err, binary.err)
-	}
-	wantRows(t, binary.rows, unprinted(text.rows))
-}
-
 // The two reasons a test stays text only.
 const (
 	// notWellFormed: binary XML has no name on an end, no reference, no
@@ -370,3 +423,24 @@ func TestTheHelperReadsEachEncodingsReply(t *testing.T) {
 		}
 	})
 }
+
+// The reasons a test is the binary reader's alone.
+const (
+	// aRefusedPair: the refusal of a type pair (the spec's section 10) is
+	// of a reply in binary XML; the text reader reads the same reply.
+	aRefusedPair = "the refusal of a type pair is the binary reader's: the text reader reads the same reply"
+	// bytesByHand: the reply's bytes are made or damaged by hand, and have
+	// no text twin.
+	bytesByHand = "the reply's bytes are made by hand as binary XML, and have no text twin"
+)
+
+// Two reasons a case's claim is not the binary run's, though it would pass
+// there: such a case is text only.
+const (
+	// numberedElements: a binary reply carries each column in an element
+	// named by its number, C0 or C00, whatever the column is called.
+	numberedElements = "a binary reply carries a column in an element named by its number, so no column's element has a name to mistake"
+	// roundedByTheFake: the case is about reading a printed form, and in
+	// binary XML the fake reads it, to write the value's bits.
+	roundedByTheFake = "the case is of a printed form no server prints; in binary XML the fake would read it, not the reader"
+)

@@ -397,8 +397,9 @@ func TestBytesThatAreNotTheProtocolAreAResponseError(t *testing.T) {
 				case "a document that ends in its head", "a document that ends in its schema":
 					as.ownWords(t, readByTheParser)
 				case "a value that is not its type":
-					// In binary XML it is a value sent as another type.
-					as.ownWords(t, "the binary reader refuses the type pair, in the words of the spec's section 10")
+					// In binary XML it is a value sent as another type: the
+					// refusal of a pair, held in binary_rows_test.go.
+					as.textOnly(t, neverPrinted)
 				}
 				srv := xmlatest.Start(t, xmlatest.Options{})
 				setUp(srv)
@@ -414,6 +415,7 @@ func TestBytesThatAreNotTheProtocolAreAResponseError(t *testing.T) {
 // A schema rowset may well have a column of either name.
 func TestAColumnMayBeNamedAsTheElementsThatReportErrors(t *testing.T) {
 	inBothEncodings(t, func(t *testing.T, as *encoding) {
+		as.textOnly(t, numberedElements)
 		fields := []xmlatest.Field{{Name: "Messages", Type: "xsd:string"}, {Name: "Exception", Type: "xsd:long"}}
 		rows := as.mustQuery(t, xmlatest.Rowset(fields, cells(fields, "none", "0")))
 		wantRows(t, readAll(t, rows), [][]xmla.Value{{text("none"), integer(0)}})
