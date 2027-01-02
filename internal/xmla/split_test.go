@@ -77,35 +77,43 @@ func TestARowsetReadsTheSameSplitAtEveryByte(t *testing.T) {
 	// A size of n puts the layer's first boundary after byte n, and the
 	// sizes run past the sealed reply's whole length, so every byte is a
 	// boundary once.
-	for layer, split := range map[string]func(n int) (xmlatest.Split, int){
+	layers := map[string]func(n int) (xmlatest.Split, int){
 		"sealed frames": func(n int) (xmlatest.Split, int) { return xmlatest.Split{FrameBytes: n}, 0 },
 		"DIME records":  func(n int) (xmlatest.Split, int) { return xmlatest.Split{RecordBytes: n}, 0 },
 		"TCP reads":     func(n int) (xmlatest.Split, int) { return xmlatest.Split{}, n },
 		"all three":     func(n int) (xmlatest.Split, int) { return xmlatest.Split{FrameBytes: n, RecordBytes: n + 1}, n + 2 },
-	} {
-		t.Run(layer, func(t *testing.T) {
-			t.Parallel()
-			srv := xmlatest.Start(t, xmlatest.Options{})
-			srv.Reply(statement, document)
-			readSize := 0
-			conn := openShort(t, srv, &readSize)
-			for n := 1; n <= len(document)+64; n++ {
-				var s xmlatest.Split
-				s, readSize = split(n)
-				srv.SetSplit(s)
-				rows, err := conn.Query(context.Background(), statement)
-				if err != nil {
-					t.Fatalf("at size %d: Query: %v", n, err)
+	}
+	// In both forms. Of a compressed reply the splits fall in its blocks,
+	// and the reader of the text gets each block whole; of a plain one they
+	// fall in the text itself, in a reference and in the character of four
+	// bytes.
+	for form, opts := range forms {
+		for layer, split := range layers {
+			t.Run(form+", "+layer, func(t *testing.T) {
+				t.Parallel()
+				srv := xmlatest.Start(t, opts)
+				srv.Reply(statement, document)
+				readSize := 0
+				conn := openShort(t, srv, &readSize)
+				for n := 1; n <= len(document)+64; n++ {
+					var s xmlatest.Split
+					s, readSize = split(n)
+					srv.SetSplit(s)
+					rows, err := conn.Query(context.Background(), statement)
+					if err != nil {
+						t.Fatalf("at size %d: Query: %v", n, err)
+					}
+					if got := rows.Columns(); !reflect.DeepEqual(got, wantColumns) {
+						t.Fatalf("at size %d the columns are %+v", n, got)
+					}
+					wantRows(t, readAll(t, rows), want)
+					if t.Failed() {
+						t.Fatalf("at size %d", n)
+					}
 				}
-				if got := rows.Columns(); !reflect.DeepEqual(got, wantColumns) {
-					t.Fatalf("at size %d the columns are %+v", n, got)
-				}
-				wantRows(t, readAll(t, rows), want)
-				if t.Failed() {
-					t.Fatalf("at size %d", n)
-				}
-			}
-		})
+				wantReplyForm(t, srv, form)
+			})
+		}
 	}
 }
 
