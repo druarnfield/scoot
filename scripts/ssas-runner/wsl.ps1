@@ -15,7 +15,7 @@
 #                               continue-on-error.
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-$env:WSL_UTF8 = '1' # its messages are UTF-16 otherwise
+$env:WSL_UTF8 = '1' # a newer wsl's messages are UTF-16 otherwise
 $work = 'C:\scoot-ssas' # made by setup.ps1
 
 # Ubuntu 24.04, whose C library is that of the ubuntu-24.04 runner.
@@ -25,9 +25,12 @@ $sha256 = 'e77b6f10c2590cef872b33ee9f635a0e3fd1f57fb074c0e52b5c7f56147a0c86'
 $watch = [Diagnostics.Stopwatch]::StartNew()
 function Write-Lap([string]$What) { "$What after $([int]$watch.Elapsed.TotalSeconds)s" }
 
-# What wsl gives, or an error with what it said.
+# What wsl gives, or an error with what it said. The wsl.exe that Windows brings,
+# which is the one that updates WSL, pays WSL_UTF8 no heed. Its UTF-16 is read as
+# the words with a NUL after each letter, and the job's environment would end
+# them at the first: the NULs are taken out.
 function Invoke-Wsl {
-    $said = (& wsl @args 2>&1 | ForEach-Object { "$_" }) -join "`n"
+    $said = ((& wsl @args 2>&1 | ForEach-Object { "$_" -replace "`0" }) -join "`n").TrimEnd()
     if ($LASTEXITCODE -ne 0) { throw "wsl $($args -join ' ') ended with exit code ${LASTEXITCODE}: $said" }
     $said
 }
