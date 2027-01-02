@@ -33,7 +33,7 @@ const (
 
 // statementUnder is a headroom line's name in the summary: its statement,
 // and the response encoding its arms ask for, when they ask for one.
-func (o outcome) statementUnder() string { return under1(o.name, o.arms[armMeasured]) }
+func (o outcome) statementUnder() string { return titleUnder(o.name, o.arms[armMeasured]) }
 
 // split is where a read's time went, as the build that measures counts it
 // (read/main.go).

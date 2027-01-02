@@ -109,7 +109,7 @@ func summarise(done []outcome, versions map[arm]string, processor string) string
 			// The default path's arm, and then any arm under a value of
 			// the key, each over the first.
 			for _, a := range o.arms[1:] {
-				fmt.Fprintf(&b, "| %s | %d | %d | %s | %s |\n", under1(o.title(), a), o.rows, o.columns, o.arms[0].name, timesOf(o, a))
+				fmt.Fprintf(&b, "| %s | %d | %d | %s | %s |\n", titleUnder(o.title(), a), o.rows, o.columns, o.arms[0].name, timesOf(o, a))
 			}
 		}
 		b.WriteString("\n" + notes(reported))
@@ -149,9 +149,9 @@ func timesOf(o outcome, this arm) string {
 	return fmt.Sprintf("%.2f s | %.2f s | %.2f (%.2f to %.2f)", took(o.arms[0]), took(this), middle(ratios), ratios[0], ratios[len(ratios)-1])
 }
 
-// under1 is a line's title for one of its arms: the title, and the value
+// titleUnder is a line's title for one of its arms: the title, and the value
 // of the key the arm is under, when it is under one.
-func under1(title string, a arm) string {
+func titleUnder(title string, a arm) string {
 	if a.asks == "" {
 		return title
 	}
