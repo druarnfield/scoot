@@ -1,8 +1,8 @@
 // Ssasfloor measures the SSAS read floor (docs/maintainers/benchmarks.md) for
 // one server mode: each line of lines.go, a statement read by two arms, a
 // process for each read, on one machine. An arm is the extract stage of this
-// build or of 0.3.2, or Microsoft's .NET driver. Run by make test-ssas-floor,
-// in the workflow "SSAS read floor".
+// build or of 0.3.2, on Windows or on Linux under WSL 2, or Microsoft's .NET
+// driver. Run by make test-ssas-floor, in the workflow "SSAS read floor".
 //
 // The server is the one SCOOT_TEST_SSAS_* name, which
 // scripts/ssas-runner/setup.ps1 sets, with the databases
@@ -96,6 +96,11 @@ func process(programs string, direct server) reader {
 			return r, err
 		}
 		at := direct
+		if a.kind == wsl {
+			if at, err = fromLinux(direct); err != nil {
+				return r, err
+			}
+		}
 		if l.mbit > 0 {
 			address, err := direct.address()
 			if err != nil {
@@ -139,6 +144,9 @@ func command(programs string, at server, l line, a arm, digest bool) *exec.Cmd {
 	}
 	if digest {
 		arguments = append(arguments, "-digest")
+	}
+	if a.kind == wsl {
+		return underWSL(a.program, arguments)
 	}
 	program := filepath.Join(programs, a.program)
 	if runtime.GOOS == "windows" {

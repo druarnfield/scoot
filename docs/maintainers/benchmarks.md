@@ -206,6 +206,7 @@ The workflow also measures these lines, in a job of their own for each server mo
 |---|---|---|---|
 | Both | `dense at 100 Mbit/s` | 0.3.2 | The dense statement, both builds through a relay that holds what it forwards to the rate |
 | Both | `dense beside the .NET driver`, `mostly empty beside the .NET driver` | ADOMD.NET on .NET 8 | The floor's four statements |
+| Both | `dense from Linux` | 0.3.2's Linux binary | The dense statement, by the Linux binary of each build, under WSL 2 on the same runner |
 | Tabular | `DAX fact table` | 0.3.2 | The fact table of `bench` whole: 5,000,000 rows |
 | Multidimensional | `DAX customers table` | 0.3.2 | The customers of the sample cube, the Adventure Works database `awmd` that `setup.ps1` restores: 18,484 rows |
 | Multidimensional | `sample cube sales` | 0.3.2 | Sales by customer, date and product: 60,391 rows |
@@ -213,15 +214,16 @@ The workflow also measures these lines, in a job of their own for each server mo
 
 - **The relay** is a part of `internal/tools/ssasfloor` and runs on the same runner. Neither build knows of it. It holds bandwidth only, with no latency and no loss. The summary says how much it carried for each build.
 - **The .NET driver** is read by `internal/tools/ssasfloor/adomdread`, through a data reader, in a process that logs in as the same account. It takes every cell to its value and drops its rows while scoot lands them, so it does less than scoot does. Each process of it pays over a second for its start, so it is read on no statement that takes it under about 4 seconds.
+- **The line from Linux** is read in the distribution that `scripts/ssas-runner/wsl.ps1` sets up under WSL 2, and reaches the server over the virtual network between the two. Its binaries are built in a job of their own on Linux, before the others start. Where WSL 2 does not come up on the runner, or does not reach the server, the line says "not measured" with the reason, and the job does not fail. Where Linux has reached the server, a read that then fails does fail the job.
 - **The sample cube's statements** are mostly the server's own work, which a faster reader does not shorten.
-- **Each arm's peak memory** is its process's own peak working set, until the last row. For scoot it takes in DuckDB's table.
+- **Each arm's peak memory** is its process's own peak working set, or on Linux its peak resident set, until the last row. For scoot it takes in DuckDB's table.
 - **The server's CPU** is what its process, `msmdsrv`, used over each read. Where that cannot be read, or has not moved over a read, the job stops the timing and fails.
 
 What is measured is declared in `internal/tools/ssasfloor/lines.go`.
 
 ### What it has measured
 
-The four jobs run side by side. A job of the floor's statements took 9 to 14 minutes, and one of what is reported 19 to 23.
+The four jobs run side by side, after the minute that the Linux binaries take to build. A job of the floor's statements took 9 to 15 minutes. One of what is reported took 19 to 23 before it had the line from Linux, and 26 and 28 and a half with it.
 
 Compressed text, read by the text reader (#585, at `0659f38`, Actions runs 53232357494 and 53232358220, the middle of the rounds):
 
@@ -250,6 +252,17 @@ Compressed text, read by the text reader (#585, at `0659f38`, Actions runs 53232
 | Multidimensional, `DAX customers table` | 0.3.2 | 0.59 | 0.61 |
 
 The reported jobs drew an Intel Xeon Platinum 8573C in attempt 1. In attempt 2 they drew an AMD EPYC 9V74 (Tabular) and a 9V45 (Multidimensional).
+
+The line from Linux, by the same reader (#586, at `da51c0e`, Actions runs 53238637817 and 53238637878, the middle of three rounds). Both builds landed the same digest each time:
+
+| `dense from Linux` | Attempt | Processor | 0.3.2 on Linux | That build on Linux | Ratio, middle (least to most) |
+|---|---|---|---|---|---|
+| Tabular | 1 | Intel Xeon Platinum 8573C | 24.55 s | 15.29 s | 0.63 (0.61 to 0.63) |
+| | 2 | AMD EPYC 7763 | 29.76 s | 16.40 s | 0.55 (0.53 to 0.56) |
+| Multidimensional | 1 | AMD EPYC 7763 | 30.44 s | 15.38 s | 0.50 (0.49 to 0.51) |
+| | 2 | Intel Xeon Platinum 8573C | 26.25 s | 13.91 s | 0.53 (0.52 to 0.54) |
+
+Setting up WSL 2 took 48 to 57 seconds in those four jobs, 30 to 37 of them the update of WSL.
 
 An earlier run, 53221927955, measured a build whose reader was still 0.3.2's own, so its ratios show how far two equal sides can stand apart (#584, at `9c93b0c`, the middle of five rounds):
 

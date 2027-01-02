@@ -21,8 +21,29 @@ permissions:
   contents: read
 
 jobs:
+  # The Linux binaries of both sides, for the line read under WSL 2. Built
+  # here and not there: a build in the reported jobs would take them over 30
+  # minutes.
+  linux:
+    name: The Linux binaries
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: scripts/ssas-runner/floor-build.sh linux-binaries
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux-binaries
+          path: linux-binaries
+          if-no-files-found: error
+          retention-days: 1
+
   floor:
     name: SSAS read floor (${{ matrix.mode }}, ${{ matrix.part }})
+    needs: linux
     # Pinned, as the live suite is (ssas.yml): SSAS 2022 is tried on Windows
     # Server 2022 only.
     runs-on: windows-2022
@@ -44,6 +65,18 @@ jobs:
         run: ./scripts/ssas-runner/setup.ps1 -Mode ${{ matrix.mode }}
       - name: Make the floor's database
         run: ./scripts/ssas-runner/floor-databases.ps1 -Mode ${{ matrix.mode }}
+      # Where WSL 2 does not come up, or does not reach the server, the line
+      # from Linux says that it was not measured, and why, and the job goes on.
+      - name: Set up WSL 2
+        if: matrix.part == 'reported'
+        continue-on-error: true
+        timeout-minutes: 10
+        run: ./scripts/ssas-runner/wsl.ps1
+      - uses: actions/download-artifact@v8
+        if: matrix.part == 'reported'
+        with:
+          name: linux-binaries
+          path: .cache/ssas-read-floor/linux
       # Each line's figures and the processor are in the job's summary. The
       # job fails when a statement cannot be read, when the two builds land
       # different rows or when the server's CPU cannot be read, and for no

@@ -84,8 +84,8 @@ func TestTheTimingStopsWhenTheServersCPUCannotBeRead(t *testing.T) {
 	}
 }
 
-// Every line of section 11 that needs neither the binary reader nor WSL. Three
-// counted rounds each, and held to nothing.
+// Every line of section 11 that does not need the binary reader. Three counted
+// rounds each, and held to nothing.
 func TestTheReportedLines(t *testing.T) {
 	var got []string
 	for _, l := range lines {
@@ -95,7 +95,7 @@ func TestTheReportedLines(t *testing.T) {
 		if text, err := l.text(); err != nil || strings.TrimSpace(text) == "" {
 			t.Errorf("%s, %s: the statement is %q, %v", l.mode, l.title(), text, err)
 		}
-		if l.rounds != 3 || len(l.arms) != 2 || l.arms[1] != thisBuild {
+		if l.rounds != 3 || len(l.arms) != 2 || l.arms[1] != thisBuild && (l.arms[0] != releasedLinux || l.arms[1] != thisBuildLinux) {
 			t.Errorf("%s, %s: %d rounds of %v", l.mode, l.title(), l.rounds, l.arms)
 		}
 		at := ""
@@ -109,12 +109,14 @@ func TestTheReportedLines(t *testing.T) {
 		"tabular, dense beside the .NET driver: the .NET driver of bench in mdx",
 		"tabular, mostly empty beside the .NET driver: the .NET driver of bench in mdx",
 		"tabular, DAX fact table: 0.3.2 of bench in dax",
+		"tabular, dense from Linux: 0.3.2 on Linux of bench in mdx",
 		"multidimensional, dense at 100 Mbit/s: 0.3.2 of benchmd in mdx at 100",
 		"multidimensional, dense beside the .NET driver: the .NET driver of benchmd in mdx",
 		"multidimensional, mostly empty beside the .NET driver: the .NET driver of benchmd in mdx",
 		"multidimensional, sample cube sales: 0.3.2 of awmd in mdx",
 		"multidimensional, sample cube mostly empty: 0.3.2 of awmd in mdx",
 		"multidimensional, DAX customers table: 0.3.2 of awmd in dax",
+		"multidimensional, dense from Linux: 0.3.2 on Linux of benchmd in mdx",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("the reported lines are\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
