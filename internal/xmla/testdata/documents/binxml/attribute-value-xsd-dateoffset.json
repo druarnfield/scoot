@@ -1,0 +1,5 @@
+{"version": 2, "xmldecl": null, "content": [
+ {"element": {"uri": "", "prefix": "", "local": "e"}, "attributes": [
+  {"name": {"uri": "", "prefix": "", "local": "a"}, "values": [{"type": "XSD-DATEOFFSET", "value": {"date": 730000, "timezone": -300}}]}
+ ], "content": []}
+]}

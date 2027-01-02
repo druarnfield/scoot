@@ -1,0 +1,1 @@
+{"refused": "a non-empty prefix is mapped to an empty namespace URI: the declaration has no value, which 2.1.6 makes an empty string (2.1.7)"}

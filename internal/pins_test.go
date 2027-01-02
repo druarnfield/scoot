@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -47,7 +48,13 @@ func secondDuckDBPins(t *testing.T, root string) (problems []string) {
 	for _, rel := range trackedFiles(t, root) {
 		// docs are documents; testdata is the tests', whose recorded values may
 		// hold the digits of a version by chance; and third_party is the changed
-		// drivers, other people's code whose tables hold them too.
+		// drivers, other people's code whose tables hold them too. harness is
+		// skipped by the owner's ruling of 2 January 2027: its module imports
+		// nothing of scoot's and cannot pin DuckDB, and one of its numbers ends in
+		// the version's digits.
+		if strings.HasPrefix(rel, "harness/") {
+			continue
+		}
 		if strings.HasPrefix(rel, "docs/") || strings.HasPrefix(rel, "third_party/") || strings.Contains("/"+rel, "/testdata/") {
 			continue
 		}
@@ -71,6 +78,32 @@ func secondDuckDBPins(t *testing.T, root string) (problems []string) {
 		}
 	}
 	return problems
+}
+
+// The harness's folder alone is skipped: its module imports nothing of scoot's
+// and cannot pin DuckDB, and a number in it may hold the version's digits by
+// chance. A file outside it is read, whatever its name.
+func TestASecondDuckDBPinIsNotLookedForInTheHarness(t *testing.T) {
+	const byChance, pin = "const ticks = 25920001\n", "duckdb 2.0.1\n"
+	root := madeUpCheckout(t, map[string]string{
+		"go.mod":                            "require github.com/duckdb/duckdb-go/v2 v2.20001.0\n",
+		"harness/ssas-documents/values.go":  byChance,
+		"harness/ssas-documents/version.go": pin,
+		"harness.go":                        pin,
+		"harness-tools/run.sh":              pin,
+		"internal/harness/values.go":        byChance,
+		"internal/xmla/values.go":           byChance,
+	}, nil)
+
+	var got []string
+	for _, problem := range secondDuckDBPins(t, root) {
+		where, _, _ := strings.Cut(problem, " ")
+		got = append(got, where)
+	}
+	want := []string{"harness-tools/run.sh:1", "harness.go:1", "internal/harness/values.go:1", "internal/xmla/values.go:1"}
+	if !slices.Equal(got, want) {
+		t.Errorf("the second pins:\n got %q\nwant %q", got, want)
+	}
 }
 
 // TestDependabotCoversEverythingButTheDuckDBDriver reads .github/dependabot.yml

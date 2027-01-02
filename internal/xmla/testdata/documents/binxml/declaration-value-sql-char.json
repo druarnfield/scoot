@@ -1,0 +1,1 @@
+{"refused": "the value of a namespace declaration is SQL-CHAR: the decoder reads SQL-NVARCHAR, SQL-NCHAR and SQL-NTEXT there and does not take the MAY of 2.1.7"}

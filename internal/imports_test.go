@@ -87,8 +87,9 @@ var (
 	text = []string{"internal/sqltext", "internal/numtext"}
 	// client is the XMLA client and its test package (SSAS source spec #123,
 	// section 14). They import nothing of scoot's and never DuckDB, so that
-	// the client can be lifted into a module of its own.
-	client = []string{"internal/xmla", "internal/xmla/xmlatest"}
+	// the client can be lifted into a module of its own. binxml is its
+	// binary XML decoder, held to the standard library as they are.
+	client = []string{"internal/xmla", "internal/xmla/xmlatest", "internal/xmla/binxml"}
 )
 
 // allowed lists, for every package in the module, which of scoot's own
@@ -260,6 +261,10 @@ var allowed = map[string][]string{
 	// standard library only.
 	"internal/xmla":          {},
 	"internal/xmla/xmlatest": {},
+	// binxml is the binary XML decoder (the SSAS reader spec #581, section
+	// 5): the bytes of a document in, a tree out. It is proved alone, and
+	// imports the standard library only.
+	"internal/xmla/binxml": {},
 
 	// workbook is the Excel format reader (ADR 0027), proved alone: it
 	// imports the standard library only, so neither DuckDB nor a driver.

@@ -1,0 +1,4 @@
+{"version": 1, "xmldecl": null, "content": [
+ {"element": {"uri": "", "prefix": "", "local": "root"}, "attributes": [], "content": []},
+ {"pi": "after", "data": "x"}
+]}

@@ -1,0 +1,5 @@
+{"version": 1, "xmldecl": null, "content": [
+ {"element": {"uri": "", "prefix": "", "local": "root"}, "attributes": [
+  {"name": {"uri": "http://www.w3.org/XML/1998/namespace", "prefix": "xml", "local": "lang"}, "values": [{"type": "SQL-NVARCHAR", "value": "en"}]}
+ ], "content": []}
+]}

@@ -1,0 +1,5 @@
+{"version": 1, "xmldecl": null, "content": [
+ {"element": {"uri": "", "prefix": "", "local": "v"}, "attributes": [], "content": [
+  {"type": "SQL-UDT", "value": "00"}
+ ]}
+]}

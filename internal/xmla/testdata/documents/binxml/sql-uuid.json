@@ -1,0 +1,5 @@
+{"version": 1, "xmldecl": null, "content": [
+ {"element": {"uri": "", "prefix": "", "local": "v"}, "attributes": [], "content": [
+  {"type": "SQL-UUID", "value": "000102030405060708090A0B0C0D0E0F"}
+ ]}
+]}

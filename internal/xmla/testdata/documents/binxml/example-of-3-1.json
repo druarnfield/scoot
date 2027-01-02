@@ -1,0 +1,9 @@
+{"version": 1, "xmldecl": null, "content": [
+ {"element": {"uri": "", "prefix": "", "local": "root"}, "attributes": [], "content": [
+  {"type": "SQL-NVARCHAR", "value": "\u000a\u0009"},
+  {"pi": "pi", "data": "text"},
+  {"type": "SQL-NVARCHAR", "value": "\u000a\u0009"},
+  {"comment": "comment"},
+  {"type": "SQL-NVARCHAR", "value": "\u000a"}
+ ]}
+]}

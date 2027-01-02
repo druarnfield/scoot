@@ -1,0 +1,7 @@
+{"version": 1, "xmldecl": null, "content": [
+ {"element": {"uri": "", "prefix": "", "local": "list"}, "attributes": [], "content": [
+  {"element": {"uri": "", "prefix": "", "local": "item"}, "attributes": [], "content": []},
+  {"element": {"uri": "", "prefix": "", "local": "other"}, "attributes": [], "content": []},
+  {"element": {"uri": "", "prefix": "", "local": "item"}, "attributes": [], "content": []}
+ ]}
+]}

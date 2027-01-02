@@ -1,0 +1,5 @@
+{"version": 1, "xmldecl": null, "content": [
+ {"comment": "before"},
+ {"element": {"uri": "", "prefix": "", "local": "root"}, "attributes": [], "content": []},
+ {"comment": "after"}
+]}
