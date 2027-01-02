@@ -16,7 +16,7 @@ func TestTheSSASReadFloorIsMeasuredAndRecorded(t *testing.T) {
 		".github/workflows/ssas-read-floor.yml": {
 			"name: SSAS read floor", "./scripts/ssas-runner/setup.ps1 -Mode", "./scripts/ssas-runner/floor-databases.ps1 -Mode", "make test-ssas-floor MODE=${{ matrix.mode }} PART=${{ matrix.part }}",
 		},
-		"Makefile":                     {"\ntest-ssas-floor:\n\tscripts/ssas-runner/floor.sh '$(MODE)' '$(PART)' '$(STATEMENT)'\n"},
+		"Makefile":                     {"\ntest-ssas-floor:\n\tscripts/ssas-runner/floor.sh '$(MODE)' '$(PART)'\n"},
 		"scripts/ssas-runner/floor.sh": {"scripts/ssas-runner/floor-build.sh", "scripts/ssas-runner/floor-driver-build.ps1", "go run ./internal/tools/ssasfloor -mode"},
 		"scripts/ssas-runner/floor-build.sh": {
 			"release=v0.3.2\n", "program=internal/tools/ssasfloor/read\n",

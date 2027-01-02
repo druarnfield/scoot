@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# floor.sh MODE [PART [STATEMENT]]
+# [STATEMENT=LINE] floor.sh MODE [PART]
 #
 # Measures the SSAS read floor (docs/maintainers/benchmarks.md) on a runner
 # that setup.ps1 and floor-databases.ps1 set up: builds both sides and the
@@ -10,8 +10,8 @@
 # Linux needs wsl.ps1 run before, and the Linux binaries, which floor-build.sh
 # makes on Linux, in .cache/ssas-read-floor/linux. Run by make test-ssas-floor.
 set -euo pipefail
-[ $# -ge 1 ] && [ $# -le 3 ] || { sed -n '2,11p' "$0"; exit 2; }
-mode=$1 part=${2:-} statement=${3:-}
+[ $# -ge 1 ] && [ $# -le 2 ] || { sed -n '2,11p' "$0"; exit 2; }
+mode=$1 part=${2:-} statement=${STATEMENT:-}
 
 cd "$(dirname "$0")/../.."
 programs=.cache/ssas-read-floor

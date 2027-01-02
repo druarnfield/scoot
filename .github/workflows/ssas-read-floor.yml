@@ -97,6 +97,8 @@ jobs:
       # figure: it holds nothing yet.
       - name: Measure each line
         shell: bash
+        # Free text, so it stays in the environment: make would read it as code
+        # on its command line.
         env:
           STATEMENT: ${{ inputs.statement }}
-        run: make test-ssas-floor MODE=${{ matrix.mode }} PART=${{ matrix.part }} STATEMENT="$STATEMENT"
+        run: make test-ssas-floor MODE=${{ matrix.mode }} PART=${{ matrix.part }}

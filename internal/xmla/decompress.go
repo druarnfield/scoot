@@ -122,8 +122,8 @@ func (b *blockReader) next() error {
 	compressed := int64(binary.LittleEndian.Uint32(h[4:]))
 	// A block that is larger compressed than original is compressed data
 	// like any other, as the documents have it (the owner's ruling of 2
-	// January 2027 on the documents' cases). A real server never sends one:
-	// it stores a block that would grow.
+	// January 2027 on the documents' cases). One was never seen from a
+	// server, which stores a block that would grow.
 	if original > blockMax || compressed > 2*blockMax {
 		return responseError("compression block %d says %d bytes, %d compressed: more than %d bytes in one block, or twice that compressed, is not read", b.n, original, compressed, blockMax)
 	}
