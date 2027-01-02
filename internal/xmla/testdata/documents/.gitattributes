@@ -1,3 +1,7 @@
 # The cases are bytes, not text: no line ending in them is ever changed.
 *.compressed binary
 *.original binary
+*.binxml binary
+# An expected tree is JSON, and is compared byte for byte with what the
+# program writes: no line ending in it is changed either.
+binxml/*.json -text

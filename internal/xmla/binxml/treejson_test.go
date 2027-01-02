@@ -10,6 +10,7 @@ import (
 	"bytes"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -365,22 +366,22 @@ func parseElement(v any, what string) (*Element, error) {
 	}
 	e.Attributes = make([]Attribute, 0, len(attributes))
 	for i, item := range attributes {
-		what := fmt.Sprintf("attribute %d of %s", i, what)
-		am, err := object(item, what, "name", "values")
+		of := fmt.Sprintf("attribute %d of %s", i, what)
+		am, err := object(item, of, "name", "values")
 		if err != nil {
 			return nil, err
 		}
 		var a Attribute
-		if a.Name, err = parseQName(am["name"], what+`'s "name"`); err != nil {
+		if a.Name, err = parseQName(am["name"], of+`'s "name"`); err != nil {
 			return nil, err
 		}
-		values, err := list(am["values"], what+`'s "values"`)
+		values, err := list(am["values"], of+`'s "values"`)
 		if err != nil {
 			return nil, err
 		}
 		a.Values = make([]Value, 0, len(values))
 		for j, item := range values {
-			value, err := parseValue(item, fmt.Sprintf("value %d of %s", j, what))
+			value, err := parseValue(item, fmt.Sprintf("value %d of %s", j, of))
 			if err != nil {
 				return nil, err
 			}
@@ -414,168 +415,218 @@ func parseValue(v any, what string) (Value, error) {
 
 func big64(n int64) *big.Int { return big.NewInt(n) }
 
-func parseValueOf(typ Type, v any, what string) (any, error) {
-	fields := func(keys ...string) (map[string]any, error) { return object(v, what, keys...) }
-	switch typ {
-	case SQLTinyInt:
-		n, err := number(v, what, math.MinInt8, math.MaxInt8)
-		return int8(n), err
-	case SQLSmallInt:
-		n, err := number(v, what, math.MinInt16, math.MaxInt16)
-		return int16(n), err
-	case SQLInt, SQLSmallMoney:
-		n, err := number(v, what, math.MinInt32, math.MaxInt32)
-		return int32(n), err
-	case SQLBigInt, SQLMoney:
-		n, err := wide(v, what, big64(math.MinInt64), big64(math.MaxInt64))
-		if err != nil {
-			return nil, err
-		}
-		return n.Int64(), nil
-	case XSDByte, SQLBit:
-		n, err := number(v, what, 0, math.MaxUint8)
-		return uint8(n), err
-	case XSDUnsignedShort:
-		n, err := number(v, what, 0, math.MaxUint16)
-		return uint16(n), err
-	case XSDUnsignedInt:
-		n, err := number(v, what, 0, math.MaxUint32)
-		return uint32(n), err
-	case XSDDate2:
-		n, err := number(v, what, 0, 1<<24-1)
-		return uint32(n), err
-	case XSDUnsignedLong:
-		n, err := wide(v, what, big64(0), new(big.Int).SetUint64(math.MaxUint64))
-		if err != nil {
-			return nil, err
-		}
-		return n.Uint64(), nil
-	case XSDBoolean:
-		b, ok := v.(bool)
-		if !ok {
-			return nil, fmt.Errorf("%s is not true or false", what)
-		}
-		return b, nil
-	case SQLReal:
-		f, err := float(v, what, 32)
-		return float32(f), err
-	case SQLFloat:
-		return float(v, what, 64)
-	case SQLDecimal, SQLNumeric, XSDDecimal:
-		m, err := fields("precision", "scale", "negative", "value")
-		if err != nil {
-			return nil, err
-		}
-		precision, err := number(m["precision"], what+`'s "precision"`, 0, math.MaxUint8)
-		if err != nil {
-			return nil, err
-		}
-		scale, err := number(m["scale"], what+`'s "scale"`, 0, math.MaxUint8)
-		if err != nil {
-			return nil, err
-		}
-		negative, ok := m["negative"].(bool)
-		if !ok {
-			return nil, fmt.Errorf(`%s's "negative" is not true or false`, what)
-		}
-		value, err := wide(m["value"], what+`'s "value", an integer of at most 16 bytes`, big64(0), maxDecimal)
-		if err != nil {
-			return nil, err
-		}
-		return Decimal{uint8(precision), uint8(scale), negative, value}, nil
-	case SQLNVarChar, SQLNChar, SQLNText:
-		return text(v, what)
-	case SQLChar, SQLVarChar, SQLText:
-		m, err := fields("codepage", "bytes")
-		if err != nil {
-			return nil, err
-		}
-		codepage, err := number(m["codepage"], what+`'s "codepage"`, 0, math.MaxUint32)
-		if err != nil {
-			return nil, err
-		}
-		b, err := blob(m["bytes"], what+`'s "bytes"`)
-		return CodePageText{uint32(codepage), b}, err
-	case SQLVarBinary, SQLBinary, SQLImage, SQLUDT, XSDBinHex, XSDBase64:
-		return blob(v, what)
-	case SQLUUID:
-		b, err := blob(v, what)
-		if err != nil {
-			return nil, err
-		}
-		if len(b) != 16 {
-			return nil, fmt.Errorf("%s is %d bytes, and a UUID is 16 bytes", what, len(b))
-		}
-		return [16]byte(b), nil
-	case SQLDateTime:
-		m, err := fields("dayticks", "timeticks")
-		if err != nil {
-			return nil, err
-		}
-		days, err := number(m["dayticks"], what+`'s "dayticks"`, math.MinInt32, math.MaxInt32)
-		if err != nil {
-			return nil, err
-		}
-		ticks, err := number(m["timeticks"], what+`'s "timeticks"`, 0, math.MaxUint32)
-		return DateTime{int32(days), uint32(ticks)}, err
-	case SQLSmallDateTime:
-		m, err := fields("dayticks", "timeticks")
-		if err != nil {
-			return nil, err
-		}
-		days, err := number(m["dayticks"], what+`'s "dayticks"`, 0, math.MaxUint16)
-		if err != nil {
-			return nil, err
-		}
-		ticks, err := number(m["timeticks"], what+`'s "timeticks"`, 0, math.MaxUint16)
-		return SmallDateTime{uint16(days), uint16(ticks)}, err
-	case XSDDateType:
-		n, err := ints(v, what, "year", "month", "day", "timezoneadj")
-		if err != nil {
-			return nil, err
-		}
-		return XSDDate{n[0], n[1], n[2], n[3]}, nil
-	case XSDDateTimeType:
-		n, err := ints(v, what, "year", "month", "day", "hour", "minutes", "seconds", "milliseconds")
-		if err != nil {
-			return nil, err
-		}
-		return XSDDateTime{n[0], n[1], n[2], n[3], n[4], n[5], n[6]}, nil
-	case XSDTimeType:
-		n, err := ints(v, what, "hour", "minutes", "seconds", "milliseconds")
-		if err != nil {
-			return nil, err
-		}
-		return XSDTime{n[0], n[1], n[2], n[3]}, nil
-	case XSDDateTime2, XSDTime2:
-		m, err := fields("precision", "time", "date")
-		if err != nil {
-			return nil, err
-		}
-		o, err := offsetParts(m, what)
-		return DateTime2{o.Precision, o.Time, o.Date}, err
-	case XSDDateTimeOffset:
-		m, err := fields("precision", "time", "date", "timezone")
-		if err != nil {
-			return nil, err
-		}
-		return offsetParts(m, what)
-	case XSDDateOffset:
-		m, err := fields("date", "timezone")
-		if err != nil {
-			return nil, err
-		}
-		return offsetParts(m, what)
-	case XSDTimeOffset:
-		m, err := fields("precision", "time", "timezone")
-		if err != nil {
-			return nil, err
-		}
-		return offsetParts(m, what)
-	case XSDQName:
-		return parseQName(v, what)
+// A reader reads the spelling of one type's value. what names the value,
+// for an error.
+type reader func(v any, what string) (any, error)
+
+// narrow reads an integer written as a JSON number, into the Go type of
+// its atomic type.
+func narrow[T int8 | int16 | int32 | uint8 | uint16 | uint32](lo, hi int64) reader {
+	return func(v any, what string) (any, error) {
+		n, err := number(v, what, lo, hi)
+		return T(n), err
 	}
-	return nil, fmt.Errorf("%s: the form has no spelling for %s", what, typ)
+}
+
+func readInt64(v any, what string) (any, error) {
+	n, err := wide(v, what, big64(math.MinInt64), big64(math.MaxInt64))
+	if err != nil {
+		return nil, err
+	}
+	return n.Int64(), nil
+}
+
+func readUint64(v any, what string) (any, error) {
+	n, err := wide(v, what, big64(0), new(big.Int).SetUint64(math.MaxUint64))
+	if err != nil {
+		return nil, err
+	}
+	return n.Uint64(), nil
+}
+
+func readBool(v any, what string) (any, error) {
+	b, ok := v.(bool)
+	if !ok {
+		return nil, fmt.Errorf("%s is not true or false", what)
+	}
+	return b, nil
+}
+
+func readReal(v any, what string) (any, error) {
+	f, err := float(v, what, 32)
+	return float32(f), err
+}
+
+func readFloat(v any, what string) (any, error) { return float(v, what, 64) }
+
+func readDecimal(v any, what string) (any, error) {
+	m, err := object(v, what, "precision", "scale", "negative", "value")
+	if err != nil {
+		return nil, err
+	}
+	precision, err := number(m["precision"], what+`'s "precision"`, 0, math.MaxUint8)
+	if err != nil {
+		return nil, err
+	}
+	scale, err := number(m["scale"], what+`'s "scale"`, 0, math.MaxUint8)
+	if err != nil {
+		return nil, err
+	}
+	negative, ok := m["negative"].(bool)
+	if !ok {
+		return nil, fmt.Errorf(`%s's "negative" is not true or false`, what)
+	}
+	value, err := wide(m["value"], what+`'s "value", an integer of at most 16 bytes`, big64(0), maxDecimal)
+	if err != nil {
+		return nil, err
+	}
+	return Decimal{uint8(precision), uint8(scale), negative, value}, nil
+}
+
+func readText(v any, what string) (any, error) { return text(v, what) }
+
+func readCodePageText(v any, what string) (any, error) {
+	m, err := object(v, what, "codepage", "bytes")
+	if err != nil {
+		return nil, err
+	}
+	codepage, err := number(m["codepage"], what+`'s "codepage"`, 0, math.MaxUint32)
+	if err != nil {
+		return nil, err
+	}
+	b, err := blob(m["bytes"], what+`'s "bytes"`)
+	return CodePageText{uint32(codepage), b}, err
+}
+
+func readBytes(v any, what string) (any, error) { return blob(v, what) }
+
+func readUUID(v any, what string) (any, error) {
+	b, err := blob(v, what)
+	if err != nil {
+		return nil, err
+	}
+	if len(b) != 16 {
+		return nil, fmt.Errorf("%s is %d bytes, and a UUID is 16 bytes", what, len(b))
+	}
+	return [16]byte(b), nil
+}
+
+func readDateTime(v any, what string) (any, error) {
+	m, err := object(v, what, "dayticks", "timeticks")
+	if err != nil {
+		return nil, err
+	}
+	days, err := number(m["dayticks"], what+`'s "dayticks"`, math.MinInt32, math.MaxInt32)
+	if err != nil {
+		return nil, err
+	}
+	ticks, err := number(m["timeticks"], what+`'s "timeticks"`, 0, math.MaxUint32)
+	return DateTime{int32(days), uint32(ticks)}, err
+}
+
+func readSmallDateTime(v any, what string) (any, error) {
+	m, err := object(v, what, "dayticks", "timeticks")
+	if err != nil {
+		return nil, err
+	}
+	days, err := number(m["dayticks"], what+`'s "dayticks"`, 0, math.MaxUint16)
+	if err != nil {
+		return nil, err
+	}
+	ticks, err := number(m["timeticks"], what+`'s "timeticks"`, 0, math.MaxUint16)
+	return SmallDateTime{uint16(days), uint16(ticks)}, err
+}
+
+func readXSDDate(v any, what string) (any, error) {
+	n, err := ints(v, what, "year", "month", "day", "timezoneadj")
+	if err != nil {
+		return nil, err
+	}
+	return XSDDate{n[0], n[1], n[2], n[3]}, nil
+}
+
+func readXSDDateTime(v any, what string) (any, error) {
+	n, err := ints(v, what, "year", "month", "day", "hour", "minutes", "seconds", "milliseconds")
+	if err != nil {
+		return nil, err
+	}
+	return XSDDateTime{n[0], n[1], n[2], n[3], n[4], n[5], n[6]}, nil
+}
+
+func readXSDTime(v any, what string) (any, error) {
+	n, err := ints(v, what, "hour", "minutes", "seconds", "milliseconds")
+	if err != nil {
+		return nil, err
+	}
+	return XSDTime{n[0], n[1], n[2], n[3]}, nil
+}
+
+func readDateTime2(v any, what string) (any, error) {
+	m, err := object(v, what, "precision", "time", "date")
+	if err != nil {
+		return nil, err
+	}
+	o, err := offsetParts(m, what)
+	return DateTime2{o.Precision, o.Time, o.Date}, err
+}
+
+// offset reads a version 2 date with a time zone, which has these keys.
+func offset(keys ...string) reader {
+	return func(v any, what string) (any, error) {
+		m, err := object(v, what, keys...)
+		if err != nil {
+			return nil, err
+		}
+		return offsetParts(m, what)
+	}
+}
+
+func readQName(v any, what string) (any, error) { return parseQName(v, what) }
+
+// valueReaders has the reader of every atomic type.
+var valueReaders = func() map[Type]reader {
+	readers := map[Type]reader{}
+	set := func(read reader, types ...Type) {
+		for _, t := range types {
+			readers[t] = read
+		}
+	}
+	set(narrow[int8](math.MinInt8, math.MaxInt8), SQLTinyInt)
+	set(narrow[int16](math.MinInt16, math.MaxInt16), SQLSmallInt)
+	set(narrow[int32](math.MinInt32, math.MaxInt32), SQLInt, SQLSmallMoney)
+	set(readInt64, SQLBigInt, SQLMoney)
+	set(narrow[uint8](0, math.MaxUint8), XSDByte, SQLBit)
+	set(narrow[uint16](0, math.MaxUint16), XSDUnsignedShort)
+	set(narrow[uint32](0, math.MaxUint32), XSDUnsignedInt)
+	set(narrow[uint32](0, 1<<24-1), XSDDate2)
+	set(readUint64, XSDUnsignedLong)
+	set(readBool, XSDBoolean)
+	set(readReal, SQLReal)
+	set(readFloat, SQLFloat)
+	set(readDecimal, SQLDecimal, SQLNumeric, XSDDecimal)
+	set(readText, SQLNVarChar, SQLNChar, SQLNText)
+	set(readCodePageText, SQLChar, SQLVarChar, SQLText)
+	set(readBytes, SQLVarBinary, SQLBinary, SQLImage, SQLUDT, XSDBinHex, XSDBase64)
+	set(readUUID, SQLUUID)
+	set(readDateTime, SQLDateTime)
+	set(readSmallDateTime, SQLSmallDateTime)
+	set(readXSDDate, XSDDateType)
+	set(readXSDDateTime, XSDDateTimeType)
+	set(readXSDTime, XSDTimeType)
+	set(readDateTime2, XSDDateTime2, XSDTime2)
+	set(offset("precision", "time", "date", "timezone"), XSDDateTimeOffset)
+	set(offset("date", "timezone"), XSDDateOffset)
+	set(offset("precision", "time", "timezone"), XSDTimeOffset)
+	set(readQName, XSDQName)
+	return readers
+}()
+
+func parseValueOf(typ Type, v any, what string) (any, error) {
+	read, ok := valueReaders[typ]
+	if !ok {
+		return nil, fmt.Errorf("%s: the form has no spelling for %s", what, typ)
+	}
+	return read(v, what)
 }
 
 // ints reads an object of integers, each of which fits 32 bits: the parts
@@ -760,184 +811,129 @@ func encodeBytes(b []byte) string {
 	return `"` + strings.ToUpper(hex.EncodeToString(b)) + `"`
 }
 
+// A writer writes one type's value. errWrongType says the value is not of
+// the Go type the table of Value's comment gives its Type.
+type writer func(v any) (string, error)
+
+var errWrongType = errors.New("the wrong Go type")
+
+func writes[T any](write func(T) (string, error)) writer {
+	return func(v any) (string, error) {
+		t, ok := v.(T)
+		if !ok {
+			return "", errWrongType
+		}
+		return write(t)
+	}
+}
+
+func plain[T any](write func(T) string) writer {
+	return writes(func(t T) (string, error) { return write(t), nil })
+}
+
+func signed[T int8 | int16 | int32]() writer {
+	return plain(func(n T) string { return strconv.FormatInt(int64(n), 10) })
+}
+
+func unsigned[T uint8 | uint16 | uint32]() writer {
+	return plain(func(n T) string { return strconv.FormatUint(uint64(n), 10) })
+}
+
+func writeDecimal(d Decimal) (string, error) {
+	if d.Value == nil || d.Value.Sign() < 0 || d.Value.Cmp(maxDecimal) > 0 {
+		return "", fmt.Errorf("a decimal holds the integer %v, which is not one of 0 to 16 bytes", d.Value)
+	}
+	return fmt.Sprintf(`{"precision": %d, "scale": %d, "negative": %t, "value": "%s"}`, d.Precision, d.Scale, d.Negative, d.Value), nil
+}
+
+func writeText(t string) (string, error) {
+	if !utf8.ValidString(t) {
+		return "", fmt.Errorf("the text is not UTF-8")
+	}
+	return quote(t), nil
+}
+
+func writeDateOffset(d DateTimeOffset) (string, error) {
+	if d.Precision != 0 || d.Time != 0 {
+		return "", fmt.Errorf("it holds a time (precision %d, %d), and the tree holds none for it", d.Precision, d.Time)
+	}
+	return fmt.Sprintf(`{"date": %d, "timezone": %d}`, d.Date, d.TimeZone), nil
+}
+
+func writeTimeOffset(d DateTimeOffset) (string, error) {
+	if d.Date != 0 {
+		return "", fmt.Errorf("it holds a date (%d), and the tree holds none for it", d.Date)
+	}
+	return fmt.Sprintf(`{"precision": %d, "time": "%d", "timezone": %d}`, d.Precision, d.Time, d.TimeZone), nil
+}
+
+// valueWriters has the writer of every atomic type.
+var valueWriters = func() map[Type]writer {
+	writers := map[Type]writer{}
+	set := func(write writer, types ...Type) {
+		for _, t := range types {
+			writers[t] = write
+		}
+	}
+	set(signed[int8](), SQLTinyInt)
+	set(signed[int16](), SQLSmallInt)
+	set(signed[int32](), SQLInt, SQLSmallMoney)
+	set(plain(func(n int64) string { return `"` + strconv.FormatInt(n, 10) + `"` }), SQLBigInt, SQLMoney)
+	set(unsigned[uint8](), XSDByte, SQLBit)
+	set(unsigned[uint16](), XSDUnsignedShort)
+	set(unsigned[uint32](), XSDUnsignedInt, XSDDate2)
+	set(plain(func(n uint64) string { return `"` + strconv.FormatUint(n, 10) + `"` }), XSDUnsignedLong)
+	set(plain(strconv.FormatBool), XSDBoolean)
+	set(plain(func(f float32) string { return encodeFloat(float64(f), 32) }), SQLReal)
+	set(plain(func(f float64) string { return encodeFloat(f, 64) }), SQLFloat)
+	set(writes(writeDecimal), SQLDecimal, SQLNumeric, XSDDecimal)
+	set(writes(writeText), SQLNVarChar, SQLNChar, SQLNText)
+	set(plain(func(t CodePageText) string {
+		return fmt.Sprintf(`{"codepage": %d, "bytes": %s}`, t.CodePage, encodeBytes(t.Bytes))
+	}), SQLChar, SQLVarChar, SQLText)
+	set(plain(encodeBytes), SQLVarBinary, SQLBinary, SQLImage, SQLUDT, XSDBinHex, XSDBase64)
+	set(plain(func(b [16]byte) string { return encodeBytes(b[:]) }), SQLUUID)
+	set(plain(func(d DateTime) string {
+		return fmt.Sprintf(`{"dayticks": %d, "timeticks": %d}`, d.DayTicks, d.TimeTicks)
+	}), SQLDateTime)
+	set(plain(func(d SmallDateTime) string {
+		return fmt.Sprintf(`{"dayticks": %d, "timeticks": %d}`, d.DayTicks, d.TimeTicks)
+	}), SQLSmallDateTime)
+	set(plain(func(d XSDDate) string {
+		return fmt.Sprintf(`{"year": %d, "month": %d, "day": %d, "timezoneadj": %d}`, d.Year, d.Month, d.Day, d.TimeZoneAdj)
+	}), XSDDateType)
+	set(plain(func(d XSDDateTime) string {
+		return fmt.Sprintf(`{"year": %d, "month": %d, "day": %d, "hour": %d, "minutes": %d, "seconds": %d, "milliseconds": %d}`,
+			d.Year, d.Month, d.Day, d.Hour, d.Minutes, d.Seconds, d.Milliseconds)
+	}), XSDDateTimeType)
+	set(plain(func(d XSDTime) string {
+		return fmt.Sprintf(`{"hour": %d, "minutes": %d, "seconds": %d, "milliseconds": %d}`, d.Hour, d.Minutes, d.Seconds, d.Milliseconds)
+	}), XSDTimeType)
+	set(plain(func(d DateTime2) string {
+		return fmt.Sprintf(`{"precision": %d, "time": "%d", "date": %d}`, d.Precision, d.Time, d.Date)
+	}), XSDDateTime2, XSDTime2)
+	set(plain(func(d DateTimeOffset) string {
+		return fmt.Sprintf(`{"precision": %d, "time": "%d", "date": %d, "timezone": %d}`, d.Precision, d.Time, d.Date, d.TimeZone)
+	}), XSDDateTimeOffset)
+	set(writes(writeDateOffset), XSDDateOffset)
+	set(writes(writeTimeOffset), XSDTimeOffset)
+	set(plain(encodeQName), XSDQName)
+	return writers
+}()
+
 // encodeValue writes one atomic value, and refuses one whose Go type is not
 // the type the table of Value's comment gives its Type.
 func encodeValue(v Value) (string, error) {
-	if _, ok := typeNames[v.Type]; !ok {
+	write, ok := valueWriters[v.Type]
+	if !ok {
 		return "", fmt.Errorf("a value's Type is %s, which is no atomic type", v.Type)
 	}
-	wrong := fmt.Errorf("a value of %s holds the Go type %T", v.Type, v.V)
-	var s string
-	switch v.Type {
-	case SQLTinyInt:
-		n, ok := v.V.(int8)
-		if !ok {
-			return "", wrong
-		}
-		s = strconv.Itoa(int(n))
-	case SQLSmallInt:
-		n, ok := v.V.(int16)
-		if !ok {
-			return "", wrong
-		}
-		s = strconv.Itoa(int(n))
-	case SQLInt, SQLSmallMoney:
-		n, ok := v.V.(int32)
-		if !ok {
-			return "", wrong
-		}
-		s = strconv.Itoa(int(n))
-	case SQLBigInt, SQLMoney:
-		n, ok := v.V.(int64)
-		if !ok {
-			return "", wrong
-		}
-		s = `"` + strconv.FormatInt(n, 10) + `"`
-	case XSDByte, SQLBit:
-		n, ok := v.V.(uint8)
-		if !ok {
-			return "", wrong
-		}
-		s = strconv.Itoa(int(n))
-	case XSDUnsignedShort:
-		n, ok := v.V.(uint16)
-		if !ok {
-			return "", wrong
-		}
-		s = strconv.Itoa(int(n))
-	case XSDUnsignedInt, XSDDate2:
-		n, ok := v.V.(uint32)
-		if !ok {
-			return "", wrong
-		}
-		s = strconv.FormatUint(uint64(n), 10)
-	case XSDUnsignedLong:
-		n, ok := v.V.(uint64)
-		if !ok {
-			return "", wrong
-		}
-		s = `"` + strconv.FormatUint(n, 10) + `"`
-	case XSDBoolean:
-		b, ok := v.V.(bool)
-		if !ok {
-			return "", wrong
-		}
-		s = strconv.FormatBool(b)
-	case SQLReal:
-		f, ok := v.V.(float32)
-		if !ok {
-			return "", wrong
-		}
-		s = encodeFloat(float64(f), 32)
-	case SQLFloat:
-		f, ok := v.V.(float64)
-		if !ok {
-			return "", wrong
-		}
-		s = encodeFloat(f, 64)
-	case SQLDecimal, SQLNumeric, XSDDecimal:
-		d, ok := v.V.(Decimal)
-		if !ok {
-			return "", wrong
-		}
-		if d.Value == nil || d.Value.Sign() < 0 || d.Value.Cmp(maxDecimal) > 0 {
-			return "", fmt.Errorf("a value of %s holds the integer %v, which is not one of 0 to 16 bytes", v.Type, d.Value)
-		}
-		s = fmt.Sprintf(`{"precision": %d, "scale": %d, "negative": %t, "value": "%s"}`, d.Precision, d.Scale, d.Negative, d.Value)
-	case SQLNVarChar, SQLNChar, SQLNText:
-		t, ok := v.V.(string)
-		if !ok {
-			return "", wrong
-		}
-		if !utf8.ValidString(t) {
-			return "", fmt.Errorf("a value of %s holds text that is not UTF-8", v.Type)
-		}
-		s = quote(t)
-	case SQLChar, SQLVarChar, SQLText:
-		t, ok := v.V.(CodePageText)
-		if !ok {
-			return "", wrong
-		}
-		s = fmt.Sprintf(`{"codepage": %d, "bytes": %s}`, t.CodePage, encodeBytes(t.Bytes))
-	case SQLVarBinary, SQLBinary, SQLImage, SQLUDT, XSDBinHex, XSDBase64:
-		b, ok := v.V.([]byte)
-		if !ok {
-			return "", wrong
-		}
-		s = encodeBytes(b)
-	case SQLUUID:
-		b, ok := v.V.([16]byte)
-		if !ok {
-			return "", wrong
-		}
-		s = encodeBytes(b[:])
-	case SQLDateTime:
-		d, ok := v.V.(DateTime)
-		if !ok {
-			return "", wrong
-		}
-		s = fmt.Sprintf(`{"dayticks": %d, "timeticks": %d}`, d.DayTicks, d.TimeTicks)
-	case SQLSmallDateTime:
-		d, ok := v.V.(SmallDateTime)
-		if !ok {
-			return "", wrong
-		}
-		s = fmt.Sprintf(`{"dayticks": %d, "timeticks": %d}`, d.DayTicks, d.TimeTicks)
-	case XSDDateType:
-		d, ok := v.V.(XSDDate)
-		if !ok {
-			return "", wrong
-		}
-		s = fmt.Sprintf(`{"year": %d, "month": %d, "day": %d, "timezoneadj": %d}`, d.Year, d.Month, d.Day, d.TimeZoneAdj)
-	case XSDDateTimeType:
-		d, ok := v.V.(XSDDateTime)
-		if !ok {
-			return "", wrong
-		}
-		s = fmt.Sprintf(`{"year": %d, "month": %d, "day": %d, "hour": %d, "minutes": %d, "seconds": %d, "milliseconds": %d}`,
-			d.Year, d.Month, d.Day, d.Hour, d.Minutes, d.Seconds, d.Milliseconds)
-	case XSDTimeType:
-		d, ok := v.V.(XSDTime)
-		if !ok {
-			return "", wrong
-		}
-		s = fmt.Sprintf(`{"hour": %d, "minutes": %d, "seconds": %d, "milliseconds": %d}`, d.Hour, d.Minutes, d.Seconds, d.Milliseconds)
-	case XSDDateTime2, XSDTime2:
-		d, ok := v.V.(DateTime2)
-		if !ok {
-			return "", wrong
-		}
-		s = fmt.Sprintf(`{"precision": %d, "time": "%d", "date": %d}`, d.Precision, d.Time, d.Date)
-	case XSDDateTimeOffset:
-		d, ok := v.V.(DateTimeOffset)
-		if !ok {
-			return "", wrong
-		}
-		s = fmt.Sprintf(`{"precision": %d, "time": "%d", "date": %d, "timezone": %d}`, d.Precision, d.Time, d.Date, d.TimeZone)
-	case XSDDateOffset:
-		d, ok := v.V.(DateTimeOffset)
-		if !ok {
-			return "", wrong
-		}
-		if d.Precision != 0 || d.Time != 0 {
-			return "", fmt.Errorf("a value of XSD-DATEOFFSET holds a time (precision %d, %d), and the tree holds none for it", d.Precision, d.Time)
-		}
-		s = fmt.Sprintf(`{"date": %d, "timezone": %d}`, d.Date, d.TimeZone)
-	case XSDTimeOffset:
-		d, ok := v.V.(DateTimeOffset)
-		if !ok {
-			return "", wrong
-		}
-		if d.Date != 0 {
-			return "", fmt.Errorf("a value of XSD-TIMEOFFSET holds a date (%d), and the tree holds none for it", d.Date)
-		}
-		s = fmt.Sprintf(`{"precision": %d, "time": "%d", "timezone": %d}`, d.Precision, d.Time, d.TimeZone)
-	case XSDQName:
-		q, ok := v.V.(QName)
-		if !ok {
-			return "", wrong
-		}
-		s = encodeQName(q)
+	s, err := write(v.V)
+	if errors.Is(err, errWrongType) {
+		return "", fmt.Errorf("a value of %s holds the Go type %T", v.Type, v.V)
+	}
+	if err != nil {
+		return "", fmt.Errorf("a value of %s: %v", v.Type, err)
 	}
 	return fmt.Sprintf(`{"type": "%s", "value": %s}`, v.Type, s), nil
 }
