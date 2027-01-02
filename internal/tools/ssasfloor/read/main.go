@@ -7,6 +7,11 @@
 // of the release the floor is measured against (scripts/ssas-runner/
 // floor-build.sh). So it may use only what both have of the packages it
 // imports, and it asks for nothing: each build reads on its own default path.
+// The one thing this checkout's build can be told that the release's cannot
+// is the response encoding, the key response_encoding of an SSAS source
+// (-response-encoding, in asks.go), which the release does not have: its
+// build is made with the tag scoot_floor_release, and refuses the flag
+// (asks_release.go).
 //
 // A third build, of this checkout with the tag scoot_readsplit, also says
 // where the read's time went and records the reply (split_on.go). Its file
@@ -51,6 +56,10 @@ type request struct {
 	// below its decode stage, for the floor to play back. Only the build
 	// that measures records (split_on.go).
 	record string
+	// responseEncoding, when set, is the value of the source's key
+	// response_encoding: binary or text. Empty, the key is not set, and
+	// the read is on the build's default path.
+	responseEncoding string
 }
 
 // result is what the floor's program reads back (ssasfloor.reading).
@@ -76,7 +85,7 @@ type result struct {
 type split struct {
 	// Samples is how many times it looked. Parts are all of them, by the
 	// part the reading goroutine was in: wire, unseal, decompress, xml,
-	// values, batch, handing and other.
+	// tokens, values, batch, handing and other.
 	Samples int64            `json:"samples"`
 	Parts   map[string]int64 `json:"parts"`
 	// DuckDB is the other side of the hand-off, for the samples of the
@@ -107,6 +116,7 @@ func main() {
 	flag.StringVar(&r.language, "language", "mdx", "the statement's language, mdx or dax")
 	flag.BoolVar(&r.digest, "digest", false, "sum up the extract table, after the clock has stopped")
 	flag.StringVar(&r.record, "record", "", "the file to record the reply in, as it arrived below its decode stage; the build that measures alone")
+	flag.StringVar(&r.responseEncoding, "response-encoding", "", "the source's key response_encoding, binary or text; empty leaves it unset, which is all the release's build takes")
 	flag.Parse()
 	if err := run(r); err != nil {
 		fmt.Fprintln(os.Stderr, "read:", err)
@@ -157,6 +167,9 @@ func read(ctx context.Context, r request) (result, error) {
 		declared.Instance = literal(r.instance)
 	} else {
 		declared.Port = literal(r.port)
+	}
+	if err := asks(declared, r.responseEncoding); err != nil {
+		return res, err
 	}
 	src := &project.Source{Name: "cube", Type: project.SourceSSAS, SSAS: declared}
 	lookup := func(string) (string, bool) { return "", false }

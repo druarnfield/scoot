@@ -46,14 +46,14 @@ func TestTheBuildThatMeasuresSaysWhereTheTimeWent(t *testing.T) {
 		t.Fatalf("the split is %+v", s)
 	}
 	var parts, duck int64
-	for _, name := range []string{"wire", "unseal", "decompress", "xml", "values", "batch", "handing", "other"} {
+	for _, name := range []string{"wire", "unseal", "decompress", "xml", "tokens", "values", "batch", "handing", "other"} {
 		n, ok := s.Parts[name]
 		if !ok {
 			t.Errorf("no part %q", name)
 		}
 		parts += n
 	}
-	if parts != s.Samples || len(s.Parts) != 8 {
+	if parts != s.Samples || len(s.Parts) != 9 {
 		t.Errorf("the parts are %v, which come to %d of %d samples", s.Parts, parts, s.Samples)
 	}
 	if wire := s.Parts["wire"]; wire*2 < s.Samples {

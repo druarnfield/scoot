@@ -45,6 +45,7 @@ var partNames = map[uint32]string{
 	uint32(xmla.PartDecompress): "decompress",
 	uint32(xmla.PartXML):        "xml",
 	uint32(xmla.PartValue):      "values",
+	uint32(xmla.PartBinary):     "tokens",
 	uint32(ssas.PartBatch):      "batch",
 	uint32(ssas.PartHanding):    "handing",
 }
