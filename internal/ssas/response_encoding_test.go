@@ -18,8 +18,17 @@ import (
 // binary is how to reach the fake with each statement asked as binary XML.
 func binary(srv *xmlatest.Server) ssas.Config {
 	cfg := config(srv)
-	cfg.Binary = true
+	cfg.ResponseEncoding = ssas.ResponseBinary
 	return cfg
+}
+
+// The two values are named, and text is what a Config that says nothing
+// asks for.
+func TestTheResponseEncodingsAreNamedAsASourceFileWritesThem(t *testing.T) {
+	var unsaid ssas.ResponseEncoding
+	if unsaid != ssas.ResponseText || ssas.ResponseText.String() != "text" || ssas.ResponseBinary.String() != "binary" {
+		t.Errorf("unsaid is %s; the two are %s and %s", unsaid, ssas.ResponseText, ssas.ResponseBinary)
+	}
 }
 
 func openAs(t *testing.T, cfg ssas.Config) *ssas.Connection {

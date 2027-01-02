@@ -69,9 +69,18 @@ func ssasConfig(cfg project.ResolvedSSASSource, trace *xmlaTrace) ssas.Config {
 	}
 	return ssas.Config{
 		Host: cfg.Host, Port: cfg.Port, Instance: cfg.Instance, Database: cfg.Database, User: cfg.User, Password: cfg.Password,
-		Binary: cfg.ResponseEncoding == project.ResponseBinary,
-		Trace:  hook,
+		ResponseEncoding: responseEncoding(cfg),
+		Trace:            hook,
 	}
+}
+
+// responseEncoding is the resolved source's response encoding as the SSAS
+// reader takes it.
+func responseEncoding(cfg project.ResolvedSSASSource) ssas.ResponseEncoding {
+	if cfg.ResponseEncoding == project.ResponseBinary {
+		return ssas.ResponseBinary
+	}
+	return ssas.ResponseText
 }
 
 // ssasFailure puts an SSAS error under the name it has in common. A lost
@@ -242,7 +251,7 @@ func (q *ssasQuery) extract(ctx context.Context, duckTable string) (int64, error
 		return 0, err
 	}
 	how := ssas.Staging{Names: names, Readings: readings(columns, names, q.query.Overrides)}
-	if q.source.cfg.ResponseEncoding == project.ResponseBinary {
+	if responseEncoding(q.source.cfg) == ssas.ResponseBinary {
 		if err := printedUnderBinary(names, how.Readings, q.query.Overrides); err != nil {
 			return 0, err
 		}
