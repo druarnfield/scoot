@@ -219,7 +219,9 @@ func dateTime(days int32, ticks uint32) (time.Time, bool) {
 // for: a Response error, as a cell that does not fit is, so that it is never
 // retried and never worded as a lost connection. It names the column, what
 // it declares and what the cell was sent as, and the way out, and never
-// holds the cell's value. The words are fixed (spec #581, section 10).
+// holds the cell's value. The words are fixed, and are section 10's exactly
+// (spec #581; the owner's ruling of 2 January 2027): the column's name as it
+// is, and no row in the words. The row is the error's Row.
 func (r *Rows) noEntry(i int, sent binxml.Type) error {
 	declares := "is declared `" + r.cols[i].XSDType + "`"
 	if r.cols[i].XSDType == "" {
@@ -227,7 +229,7 @@ func (r *Rows) noEntry(i int, sent binxml.Type) error {
 	}
 	return &Error{
 		Kind: Response, Column: r.cols[i].Name, Row: r.n,
-		text: "row " + strconv.Itoa(r.n) + ": column " + strconv.Quote(r.cols[i].Name) + " " + declares +
+		text: "column " + r.cols[i].Name + " " + declares +
 			" and a cell of it was sent as `" + sent.String() + "`, which scoot does not read from binary XML: " +
 			"set `response_encoding: text` on the source to read it as text",
 	}

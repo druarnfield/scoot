@@ -207,7 +207,7 @@ func TestEachTypePairOfTheTableIsRead(t *testing.T) {
 
 // refusalOf is the fixed words of the refusal of a type pair (section 10).
 func refusalOf(column, declares string, sent xmlatest.BinaryType) string {
-	return "xmla: row 1: column " + column + " " + declares + " and a cell of it was sent as `" + sent.String() +
+	return "xmla: column " + column + " " + declares + " and a cell of it was sent as `" + sent.String() +
 		"`, which scoot does not read from binary XML: set `response_encoding: text` on the source to read it as text"
 }
 
@@ -232,18 +232,20 @@ func wantRefusedPair(t *testing.T, got readOf, words string) {
 }
 
 // The words of the refusal, pinned: what an operator reads, and what the
-// operating page of an SSAS source quotes.
+// operating page of an SSAS source quotes. They are the spec's sentence
+// exactly (section 10): the column's name as it is, with no quotes, and no
+// row in front. The row is in the error's field.
 func TestTheWordsOfTheRefusalOfATypePair(t *testing.T) {
 	_, binary := inBoth(t, oneCellOf("xsd:long", "7"), xmlatest.BinaryOptions{
 		SendAs: func(string, int) xmlatest.BinaryType { return xmlatest.SQLInt },
 	})
-	wantRefusedPair(t, binary, "xmla: row 1: column \"t[c]\" is declared `xsd:long` and a cell of it was sent as `SQL-INT`, "+
+	wantRefusedPair(t, binary, "xmla: column t[c] is declared `xsd:long` and a cell of it was sent as `SQL-INT`, "+
 		"which scoot does not read from binary XML: set `response_encoding: text` on the source to read it as text")
 
 	_, binary = inBoth(t, oneCellOf("", "7"), xmlatest.BinaryOptions{
 		SendAs: func(string, int) xmlatest.BinaryType { return xmlatest.SQLTinyInt },
 	})
-	wantRefusedPair(t, binary, "xmla: row 1: column \"t[c]\" declares no type and a cell of it was sent as `SQL-TINYINT`, "+
+	wantRefusedPair(t, binary, "xmla: column t[c] declares no type and a cell of it was sent as `SQL-TINYINT`, "+
 		"which scoot does not read from binary XML: set `response_encoding: text` on the source to read it as text")
 }
 
@@ -264,7 +266,7 @@ func TestAPairIsExact(t *testing.T) {
 				}})
 				srv.Reply("EVALUATE t", oneCellOf(declared.declared, sent.printed))
 				binary := readAs(t, srv, xmla.Binary)
-				wantRefusedPair(t, binary, refusalOf(`"t[c]"`, "is declared `"+declared.declared+"`", sent.sentAs))
+				wantRefusedPair(t, binary, refusalOf("t[c]", "is declared `"+declared.declared+"`", sent.sentAs))
 				if strings.Contains(binary.err.Error(), sent.printed) {
 					t.Errorf("the refusal holds the cell's value: %v", binary.err)
 				}
@@ -281,7 +283,7 @@ func TestADeclaredTypeOutsideTheTableHasNoEntry(t *testing.T) {
 		_, binary := inBoth(t, oneCellOf("xsd:unsignedLong", "7"), xmlatest.BinaryOptions{
 			SendAs: func(string, int) xmlatest.BinaryType { return sent },
 		})
-		wantRefusedPair(t, binary, refusalOf(`"t[c]"`, "is declared `xsd:unsignedLong`", sent))
+		wantRefusedPair(t, binary, refusalOf("t[c]", "is declared `xsd:unsignedLong`", sent))
 	}
 }
 
