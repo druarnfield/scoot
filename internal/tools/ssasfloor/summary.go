@@ -11,15 +11,23 @@ import (
 
 // floor measures the lines and gives the job's summary. It fails when a
 // statement could not be read or its arms landed different rows, for no line
-// that WSL 2 could not give (notMeasured), and for no time: the job holds nothing until the reader it is for is scoot's default
-// (the SSAS reader spec, section 11). It stops where the server's CPU cannot
-// be read.
+// that WSL 2 could not give (notMeasured), and for no time: the job holds
+// nothing until the reader it is for is scoot's default (the SSAS reader spec,
+// section 11). It stops where the server's CPU cannot be read, and at the
+// limit. The log says what is read before it is, for a job that ends there.
 func floor(of []line, read reader, processor string, log io.Writer) (summary string, err error) {
 	if len(of) == 0 {
 		return "", errors.New("no statement was measured")
 	}
 	versions := map[arm]string{}
+	round := map[string]int{} // the counted reads of each arm begun, in the line that is read
 	logged := func(l line, a arm, digest bool) (reading, error) {
+		which := "the read that is not counted"
+		if !digest {
+			round[a.name]++
+			which = fmt.Sprintf("round %d", round[a.name])
+		}
+		fmt.Fprintf(log, "%s, %s: %s starts\n", l.title(), a.name, which)
 		r, err := read(l, a, digest)
 		if err != nil {
 			fmt.Fprintf(log, "%s, %s: %v\n", l.title(), a.name, err)
@@ -36,13 +44,15 @@ func floor(of []line, read reader, processor string, log io.Writer) (summary str
 	var failed []error
 	for _, l := range of {
 		began := time.Now()
+		clear(round)
+		fmt.Fprintf(log, "%s starts\n", l.title())
 		o := measure(l, logged)
 		fmt.Fprintf(log, "%s took %.0f s\n", l.title(), time.Since(began).Seconds())
 		done = append(done, o)
 		if why := notMeasured(""); o.err != nil && !errors.As(o.err, &why) {
 			failed = append(failed, fmt.Errorf("%s: %w", l.title(), o.err))
 		}
-		if errors.Is(o.err, errNoCPU) {
+		if errors.Is(o.err, errNoCPU) || errors.Is(o.err, errLimit) {
 			break
 		}
 	}

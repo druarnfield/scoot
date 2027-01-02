@@ -11,11 +11,11 @@ import (
 // reach the server at the machine's address as Linux has it, by its port.
 func TestALinuxBuildIsStartedUnderWSL(t *testing.T) {
 	t.Setenv("SCOOT_TEST_SSAS_WSL_HOST", "172.24.48.1")
-	at, err := fromLinux(server{host: "localhost", port: "2383"})
+	at, err := fromLinux(t.Context(), server{host: "localhost", port: "2383"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := command("builds", at, line{statement: tabularDense}, releasedLinux, true)
+	cmd := command(t.Context(), "builds", at, line{statement: tabularDense}, releasedLinux, true)
 	want := []string{"wsl", "--distribution", "scoot", "--exec", "/opt/ssas-read-floor/read-0.3.2",
 		"-host", "172.24.48.1", "-database", "bench", "-language", "mdx", "-port", "2383", "-digest"}
 	if !slices.Equal(cmd.Args, want) {
@@ -37,7 +37,7 @@ func TestALineThatWSLCannotReadIsNotMeasuredAndFailsNothing(t *testing.T) {
 		"": "scripts/ssas-runner/wsl.ps1 did not set up WSL 2",
 	} {
 		t.Setenv("SCOOT_TEST_SSAS_WSL_FAILED", reason)
-		f, under := slow(), process("builds", server{host: "localhost", port: "2383"})
+		f, under := slow(), process(t.Context(), "builds", server{host: "localhost", port: "2383"})
 		text, err := floor([]line{linux, grid}, func(l line, a arm, digest bool) (reading, error) {
 			if a.kind == wsl {
 				return under(l, a, digest)

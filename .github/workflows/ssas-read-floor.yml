@@ -51,7 +51,9 @@ jobs:
     # Pinned, as the live suite is (ssas.yml): SSAS 2022 is tried on Windows
     # Server 2022 only.
     runs-on: windows-2022
-    # Room for a slow processor, where any_processor lets a job have one.
+    # Room for a slow processor, where any_processor lets a job have one. The
+    # measuring stops itself before this (limit, in
+    # internal/tools/ssasfloor/main.go): a job stopped here can leave no log.
     timeout-minutes: 60
     strategy:
       fail-fast: false

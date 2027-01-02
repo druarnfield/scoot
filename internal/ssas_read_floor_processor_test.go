@@ -90,6 +90,9 @@ func TestTheSSASReadFloorLooksAtItsProcessorFirst(t *testing.T) {
 	if job.TimeoutMinutes != 60 {
 		t.Errorf("a job is stopped after %d minutes, want 60", job.TimeoutMinutes)
 	}
+	// The measuring ends before the job is stopped, with room for what comes
+	// before it: a job that is stopped can leave no log.
+	holds(t, "internal/tools/ssasfloor/main.go", readDoc(t, "internal/tools/ssasfloor/main.go"), "const limit = 45 * time.Minute")
 	// The script, and its list, come with the checkout.
 	if len(job.Steps) < 2 || !strings.HasPrefix(job.Steps[0].Uses, "actions/checkout@") {
 		t.Fatalf("the job's first step is not the checkout: %+v", job.Steps)

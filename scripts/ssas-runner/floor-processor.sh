@@ -7,7 +7,7 @@
 # listed here. With ANY_PROCESSOR=true it only says which one it is.
 set -euo pipefail
 
-# The slow processors, a part of the name of each. This is the one place they
+# The processors that read slowly, a part of the name of each. This is the one place they
 # are listed.
 slow=("AMD EPYC 7763")
 
@@ -18,7 +18,7 @@ echo "This runner's processor is $name."
 for s in "${slow[@]}"; do
   case $name in
     *"$s"*)
-      echo "::error::This job drew a slow processor, $name, and nothing was measured. Once the run's other jobs have ended, start it again on another runner: gh run rerun ${GITHUB_RUN_ID:-<id>} --failed"
+      echo "::error::This job drew a processor that reads slowly, $name, and nothing was measured. Once the run's other jobs have ended, start it again on another runner: gh run rerun ${GITHUB_RUN_ID:-<id>} --failed"
       exit 1
       ;;
   esac

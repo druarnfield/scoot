@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -77,7 +79,7 @@ func TestABuildReadsTheServerOrTheRelayBeforeIt(t *testing.T) {
 		}
 	}()
 	host, port, _ := net.SplitHostPort(listener.Addr().String())
-	read := process(programs, server{host: host, port: port})
+	read := process(t.Context(), programs, server{host: host, port: port})
 	for _, c := range []struct {
 		line    line
 		asks    string
@@ -110,12 +112,48 @@ func TestTheDriverIsStartedThroughItsScript(t *testing.T) {
 		{server{host: "localhost", port: "2383"}, "localhost:2383"},
 		{server{host: "localhost", instance: "SCOOTMD"}, `localhost\SCOOTMD`},
 	} {
-		got := command("builds", c.at, line{statement: cubeDense}, driver, true).Args
+		got := command(t.Context(), "builds", c.at, line{statement: cubeDense}, driver, true).Args
 		if want := []string{"-File", "scripts/ssas-runner/floor-driver.ps1", "-Server", c.named, "-Database", "benchmd"}; !slices.Equal(got[len(got)-len(want):], want) {
 			t.Errorf("the driver is started by %q, want it to end in %q", got, want)
 		}
 	}
 	if _, err := os.Stat("../../../scripts/ssas-runner/floor-driver.ps1"); err != nil {
 		t.Error(err)
+	}
+}
+
+// A read that is still going at the limit is stopped, and its error says so:
+// what GitHub stops in the middle of a step leaves no log to say where it was.
+func TestAReadThatNeverEndsIsStoppedAtTheLimit(t *testing.T) {
+	t.Setenv(standsForRead, "1")
+	self, err := os.ReadFile(os.Args[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	programs := t.TempDir()
+	name := released.program
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	if err := os.WriteFile(filepath.Join(programs, name), self, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	ctx, stop := context.WithCancelCause(t.Context())
+	go func() {
+		// Connected, and never answered.
+		if conn, err := listener.Accept(); err == nil {
+			defer conn.Close()
+			stop(errLimit)
+			<-t.Context().Done()
+		}
+	}()
+	host, port, _ := net.SplitHostPort(listener.Addr().String())
+	if _, err := process(ctx, programs, server{host: host, port: port})(line{statement: tabularDense}, released, false); !errors.Is(err, errLimit) {
+		t.Errorf("the read ended with %v, want %v", err, errLimit)
 	}
 }
