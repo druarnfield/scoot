@@ -108,81 +108,92 @@ func TestACutDuringTheLoginIsARefusalOnlyOnTheFirstReadAfterAuthenticate(t *test
 // of a block until the whole of it has arrived: in one block, as three rows
 // are by default, every cut but the last byte's is met before the schema.
 func TestACutInsideAReplyIsALostConnectionWhereverItFalls(t *testing.T) {
-	for name, opts := range map[string]xmlatest.Options{
-		// Blocks smaller than a row, and frames smaller than a block or a row.
-		"compressed": {BlockBytes: 30, FrameBytes: 20, RecordBytes: 50},
-		"plain":      {NoCompression: true, FrameBytes: 20, RecordBytes: 50},
-	} {
-		t.Run(name, func(t *testing.T) {
-			srv := xmlatest.Start(t, opts)
-			srv.Reply("good", threeRows())
-			conn, whole, err := openCut(srv, 0, 0, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, _, err := failure(conn, "good"); err != nil {
-				t.Fatal(err)
-			}
-			size := whole.got
-			_ = conn.Close()
-			if compressed := srv.Stats().CompressedReplies > 0; compressed != (name == "compressed") {
-				t.Fatalf("the server compressed its replies: %v", compressed)
-			}
+	inBothEncodings(t, func(t *testing.T, as *encoding) {
+		for name, opts := range map[string]xmlatest.Options{
+			// Blocks smaller than a row, and frames smaller than a block or a row.
+			"compressed": {BlockBytes: 30, FrameBytes: 20, RecordBytes: 50},
+			"plain":      {NoCompression: true, FrameBytes: 20, RecordBytes: 50},
+		} {
+			t.Run(name, func(t *testing.T) {
+				srv := xmlatest.Start(t, opts)
+				srv.Reply("good", threeRows())
+				conn, whole, err := openCut(srv, 0, 0, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, _, err := as.failure(t, conn, "good"); err != nil {
+					t.Fatal(err)
+				}
+				size := whole.got
+				_ = conn.Close()
+				if compressed := srv.Stats().CompressedReplies > 0; compressed != (name == "compressed") {
+					t.Fatalf("the server compressed its replies: %v", compressed)
+				}
 
-			const step = 7 // prime to every size on the path
-			var offsets []int
-			for at := 0; at < size; at += step {
-				offsets = append(offsets, at)
-			}
-			// The last byte is cut too, and is left out of what the counts
-			// below must show: every row has been read by then.
-			last := len(offsets)
-			offsets = append(offsets, size-1)
-			var fromQuery, fromRows, amongRows atomic.Int64
-			// The group returns when its parallel parts have.
-			t.Run("cuts", func(t *testing.T) {
-				const parts = 4
-				for how, cutWith := range cuts {
-					for part := range parts {
-						t.Run(fmt.Sprintf("%s, part %d", how, part+1), func(t *testing.T) {
-							t.Parallel()
-							for i := part; i < len(offsets); i += parts {
-								rows, inQuery := cutInStatement(t, srv, offsets[i], cutWith)
-								switch {
-								case i == last:
-								case inQuery:
-									fromQuery.Add(1)
-								default:
-									fromRows.Add(1)
-									if rows > 0 && rows < 3 {
-										amongRows.Add(1)
+				const step = 7 // prime to every size on the path
+				var offsets []int
+				for at := 0; at < size; at += step {
+					offsets = append(offsets, at)
+				}
+				// The last byte is cut too, and is left out of what the counts
+				// below must show: every row has been read by then.
+				last := len(offsets)
+				offsets = append(offsets, size-1)
+				var fromQuery, fromRows, amongRows atomic.Int64
+				// The group returns when its parallel parts have.
+				t.Run("cuts", func(t *testing.T) {
+					const parts = 4
+					for how, cutWith := range cuts {
+						for part := range parts {
+							t.Run(fmt.Sprintf("%s, part %d", how, part+1), func(t *testing.T) {
+								t.Parallel()
+								for i := part; i < len(offsets); i += parts {
+									rows, inQuery := cutInStatement(t, as, srv, offsets[i], cutWith)
+									switch {
+									case i == last:
+									case inQuery:
+										fromQuery.Add(1)
+									default:
+										fromRows.Add(1)
+										if rows > 0 && rows < 3 {
+											amongRows.Add(1)
+										}
 									}
 								}
-							}
-						})
+							})
+						}
 					}
+				})
+				if q, r, among := fromQuery.Load(), fromRows.Load(), amongRows.Load(); q == 0 || r == 0 || among == 0 {
+					t.Errorf("%d cuts were met by Query and %d by Rows, %d of them with one or two of the three rows read; want some of each", q, r, among)
+				} else {
+					t.Logf("%d cuts were met by Query and %d by Rows, %d of them with one or two of the three rows read", q, r, among)
 				}
 			})
-			if q, r, among := fromQuery.Load(), fromRows.Load(), amongRows.Load(); q == 0 || r == 0 || among == 0 {
-				t.Errorf("%d cuts were met by Query and %d by Rows, %d of them with one or two of the three rows read; want some of each", q, r, among)
-			} else {
-				t.Logf("%d cuts were met by Query and %d by Rows, %d of them with one or two of the three rows read", q, r, among)
-			}
-		})
-	}
+		}
+	})
 }
 
-// cutInStatement cuts the reply to a connection's first statement after at
-// bytes and checks the error. It reports how many rows were read before it,
+// cutInStatement cuts the reply to a connection's first statement, asked in
+// the run's encoding, after at bytes and checks the error. It reports how many rows were read before it,
 // and whether Query gave it, not Rows.
-func cutInStatement(t *testing.T, srv *xmlatest.Server, at int, cutWith error) (rows int, fromQuery bool) {
+func cutInStatement(t *testing.T, as *encoding, srv *xmlatest.Server, at int, cutWith error) (rows int, fromQuery bool) {
 	t.Helper()
 	conn, _, err := openCut(srv, toFirstStatement, at, cutWith)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = conn.Close() }()
-	n, fromQuery, err := failure(conn, "good")
+	// Not through as.failure: where a cut falls is each encoding's own, so
+	// the two runs are not told the same.
+	n := 0
+	reply, err := as.send(context.Background(), conn, "good")
+	if fromQuery = err != nil; !fromQuery {
+		for reply.Next() {
+			n++
+		}
+		err = reply.Err()
+	}
 	what := fmt.Sprintf("after %d bytes, %d rows read", at, n)
 	var xe *xmla.Error
 	if !errors.As(err, &xe) || xe.Kind != xmla.Connection || xe.Transient {
@@ -191,39 +202,43 @@ func cutInStatement(t *testing.T, srv *xmlatest.Server, at int, cutWith error) (
 	if cutWith == reset && !errors.Is(err, syscall.ECONNRESET) {
 		t.Errorf("%s: the error does not carry the reset: %v", what, err)
 	}
-	if _, err := conn.Query(context.Background(), "good"); !errors.Is(err, xmla.ErrBroken) {
+	if _, err := as.send(context.Background(), conn, "good"); !errors.Is(err, xmla.ErrBroken) {
 		t.Errorf("%s: the next Query gave %v, want ErrBroken", what, err)
 	}
 	return n, fromQuery
 }
 
 func TestACutBetweenResponsesIsALostConnection(t *testing.T) {
-	for how, cutWith := range cuts {
-		t.Run(how, func(t *testing.T) {
-			srv := xmlatest.Start(t, xmlatest.Options{})
-			srv.Reply("good", threeRows())
-			conn, _, err := openCut(srv, toSecondStatement, 0, cutWith)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer func() { _ = conn.Close() }()
-			if n, _, err := failure(conn, "good"); err != nil || n != 3 {
-				t.Fatalf("the first statement read %d rows and gave %v", n, err)
-			}
-			_, err = conn.Query(context.Background(), "good")
-			wantKind(t, err, xmla.Connection)
-			wantBroken(t, conn)
-		})
-	}
+	inBothEncodings(t, func(t *testing.T, as *encoding) {
+		for how, cutWith := range cuts {
+			t.Run(how, func(t *testing.T) {
+				srv := xmlatest.Start(t, xmlatest.Options{})
+				srv.Reply("good", threeRows())
+				conn, _, err := openCut(srv, toSecondStatement, 0, cutWith)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer func() { _ = conn.Close() }()
+				if n, _, err := as.failure(t, conn, "good"); err != nil || n != 3 {
+					t.Fatalf("the first statement read %d rows and gave %v", n, err)
+				}
+				_, err = as.send(context.Background(), conn, "good")
+				wantKind(t, err, xmla.Connection)
+				wantBroken(t, conn)
+			})
+		}
+	})
 }
 
 // A server that goes away for real, with nothing injected.
 func TestAServerThatGoesAwayBetweenResponsesIsALostConnection(t *testing.T) {
-	srv := xmlatest.Start(t, xmlatest.Options{})
-	conn := open(t, srv)
-	srv.DropConnections()
+	inBothEncodings(t, func(t *testing.T, as *encoding) {
+		srv := xmlatest.Start(t, xmlatest.Options{})
+		conn := open(t, srv)
+		srv.DropConnections()
 
-	_, err := conn.Query(context.Background(), "good")
-	wantKind(t, err, xmla.Connection)
-	wantBroken(t, conn)
+		_, err := as.send(context.Background(), conn, "good")
+		wantKind(t, err, xmla.Connection)
+		wantBroken(t, conn)
+	})
 }
