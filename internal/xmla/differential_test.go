@@ -186,6 +186,9 @@ type compared struct {
 	// skip is set when the statement is skipped, with why.
 	skip  string
 	cells int
+	// said is what each read came to, for the log: the rows and columns, a
+	// failure's words, and the cell of a statement of one cell.
+	said string
 	// met counts the cells compared by the column's declared type, or
 	// "undeclared", and the kind handed on.
 	met map[string]int
@@ -224,6 +227,10 @@ func compareStatement(cfg xmla.Config, st diffStatement) (out compared) {
 			return fmt.Sprintf("failed after %d rows: %v", len(r.rows), r.err)
 		}
 		return fmt.Sprintf("read %d rows of %d columns", len(r.rows), len(r.columns))
+	}
+	out.said = "the text read " + describe(text) + "; the binary read " + describe(binary)
+	if len(text.rows) == 1 && len(text.columns) == 1 && len(binary.rows) == 1 && len(binary.columns) == 1 {
+		out.said += "; the cell: " + showCell(text.rows[0][0]) + " and " + showCell(binary.rows[0][0])
 	}
 	unexpected := func(want string) {
 		wrong("want %s; the text read %s; the binary read %s", want, describe(text), describe(binary))
@@ -299,6 +306,7 @@ func TestLiveTheTwoReadersHandOnTheSameValues(t *testing.T) {
 				for k, n := range got.met {
 					met[k] += n
 				}
+				t.Log(got.said)
 				for _, w := range got.wrong {
 					t.Error(w)
 				}
@@ -337,6 +345,8 @@ func coverageMet(xmlatest.ServerKind) []string {
 	return []string{
 		"xsd:long as int", "xsd:double as float", "xsd:decimal as decimal", "xsd:dateTime as time", "xsd:boolean as bool", "xsd:string as string",
 		"xsd:long as null", "xsd:double as null", "xsd:string as null",
-		"undeclared as int", "undeclared as float", "undeclared as time", "undeclared as bool", "undeclared as string", "undeclared as null",
+		// A column that declares itself a 4-byte real.
+		"xsd:float as float",
+		"undeclared as int", "undeclared as float", "undeclared as decimal", "undeclared as time", "undeclared as bool", "undeclared as string", "undeclared as null",
 	}
 }

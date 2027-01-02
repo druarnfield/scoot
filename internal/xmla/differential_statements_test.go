@@ -246,11 +246,14 @@ func differentialStatements(mode xmlatest.ServerKind, cube string) []diffStateme
 	}
 	for _, c := range daxAlone {
 		st := diffStatement{name: "dax-alone-" + c.name, text: daxRow(c)}
-		switch c.name {
-		case "s_ctl":
-			st = cannotCarry(st, "[s_ctl]", "a\x01b")
-		case "s_fffe":
-			st = cannotCarry(st, "[s_fffe]", "a\uFFFEb")
+		switch {
+		// DAX will not make a string XML cannot carry: the server refuses
+		// the statement.
+		case c.name == "s_ctl" || c.name == "s_fffe":
+			st.outcome = bothFail
+		// Multidimensional refuses a string this long, with a memory error.
+		case c.name == "s_long" && mode == xmlatest.Multidimensional:
+			st.outcome = bothFail
 		}
 		all = append(all, st)
 	}
@@ -260,20 +263,26 @@ func differentialStatements(mode xmlatest.ServerKind, cube string) []diffStateme
 		case "p_ctl":
 			st = cannotCarry(st, "[Measures].[p_ctl]", "a\x01b")
 		case "p_err":
-			st.outcome = bothFail
+			// A string divided by a number is an error on Tabular, and a
+			// value on Multidimensional.
+			if mode == xmlatest.Tabular {
+				st.outcome = bothFail
+			}
 		}
 		all = append(all, st)
 	}
 
 	// A column whose cells change type down the rows, and an error in a
 	// cell after rows: an MDX statement's fault after rows.
-	hierarchy := "[Date].[Calendar Year]"
+	hierarchy, lateError := "[Date].[Calendar Year]", bothRead
 	if mode == xmlatest.Tabular {
-		hierarchy = "[t].[id]"
+		// On Tabular the cell is an error, and fails the read after the
+		// rows before it. On Multidimensional it is a value.
+		hierarchy, lateError = "[t].[id]", failAfterRows
 	}
 	all = append(all,
 		diffStatement{name: "mdx-mixed-made", text: mdxColumn(cube, hierarchy, mixedCases...)},
-		diffStatement{name: "mdx-late-cell-error", outcome: failAfterRows,
+		diffStatement{name: "mdx-late-cell-error", outcome: lateError,
 			text: mdxColumn(cube, hierarchy, typeCase{"x_one", `1`}, typeCase{"x_two", `"two"`}, typeCase{"x_err", `"a" / 2`}, typeCase{"x_four", `4`})},
 	)
 
@@ -281,13 +290,18 @@ func differentialStatements(mode xmlatest.ServerKind, cube string) []diffStateme
 		// The model's own table: stored columns of each type, and a row of
 		// nulls; then each column's members, with their keys and values.
 		all = append(all, diffStatement{name: "dax-stored", text: `EVALUATE t ORDER BY t[id]`})
-		all = append(all, diffStatement{name: "mdx-stored", outcome: needsStage5, why: typedInAString,
+		all = append(all, diffStatement{name: "mdx-stored",
 			text: `WITH MEMBER [Measures].[one] AS 1 SELECT {[Measures].[one]} ON COLUMNS, [t].[name].[name].ALLMEMBERS DIMENSION PROPERTIES MEMBER_CAPTION, MEMBER_UNIQUE_NAME ON ROWS FROM [` + cube + `]`})
 		for _, column := range []string{"id", "name", "amount", "ratio", "at", "ok"} {
-			all = append(all, diffStatement{name: "mdx-key-t-" + column, outcome: needsStage5, why: typedInAString,
+			st := diffStatement{name: "mdx-key-t-" + column, outcome: needsStage5, why: typedInAString,
 				text: `WITH MEMBER [Measures].[one] AS 1 SELECT {[Measures].[one]} ON COLUMNS,
   [t].[` + column + `].[` + column + `].MEMBERS DIMENSION PROPERTIES MEMBER_KEY, MEMBER_VALUE, MEMBER_CAPTION ON ROWS
-FROM [` + cube + `]`})
+FROM [` + cube + `]`}
+			// A string's key and value are strings.
+			if column == "name" {
+				st.outcome, st.why = bothRead, ""
+			}
+			all = append(all, st)
 		}
 		return all
 	}
@@ -316,7 +330,7 @@ FROM [` + cube + `]`},
 	)
 	property := func(dimension, p string) {
 		all = append(all, diffStatement{
-			name: "mdx-property-" + strings.ToLower(dimension) + "-" + strings.ReplaceAll(strings.ToLower(p), " ", "-"), outcome: needsStage5, why: typedInAString,
+			name: "mdx-property-" + strings.ToLower(dimension) + "-" + strings.ReplaceAll(strings.ToLower(p), " ", "-"),
 			text: fmt.Sprintf(`SELECT {[Measures].[Internet Sales Amount]} ON COLUMNS,
   HEAD([%[1]s].[%[1]s].[%[1]s].MEMBERS, 40) DIMENSION PROPERTIES MEMBER_KEY, MEMBER_VALUE, [%[1]s].[%[1]s].[%[2]s] ON ROWS
 FROM [%[3]s]`, dimension, p, cube)})
@@ -329,11 +343,16 @@ FROM [%[3]s]`, dimension, p, cube)})
 	}
 	for _, attribute := range keyedAttributes {
 		level := attribute[strings.LastIndex(attribute, "."):]
-		all = append(all, diffStatement{
+		st := diffStatement{
 			name: "mdx-key-" + strings.NewReplacer("[", "", "]", "", ".", "-", " ", "-").Replace(strings.ToLower(attribute)), outcome: needsStage5, why: typedInAString,
 			text: `SELECT {[Measures].[Internet Sales Amount]} ON COLUMNS,
   HEAD(` + attribute + level + `.MEMBERS, 40) DIMENSION PROPERTIES MEMBER_KEY, MEMBER_VALUE, MEMBER_CAPTION ON ROWS
-FROM [` + cube + `]`})
+FROM [` + cube + `]`}
+		// This attribute's keys and values are strings.
+		if attribute == "[Customer].[Yearly Income]" {
+			st.outcome, st.why = bothRead, ""
+		}
+		all = append(all, st)
 	}
 	return all
 }

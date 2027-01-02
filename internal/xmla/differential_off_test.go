@@ -176,3 +176,34 @@ func TestLiveTheComparisonFailsWithTheRulingsSwitchedOff(t *testing.T) {
 		t.Logf("with the rulings switched off %d statements differ", differ)
 	})
 }
+
+// The coverage names each statement once in each server mode, says why a
+// statement waits for stage 5 and which cell XML cannot carry, and holds
+// every statement the rulings reach.
+func TestTheCoverageNamesEachStatementOnce(t *testing.T) {
+	for _, mode := range xmlatest.ServerKinds {
+		t.Run(string(mode), func(t *testing.T) {
+			seen := map[string]bool{}
+			for _, st := range differentialStatements(mode, "Model") {
+				if seen[st.name] {
+					t.Errorf("%s is there twice", st.name)
+				}
+				seen[st.name] = true
+				if (st.outcome == needsStage5) != (st.why != "") {
+					t.Errorf("%s: a statement says why it waits for stage 5 exactly when it does", st.name)
+				}
+				if (st.outcome == xmlCannotCarry) != (st.column != "" && st.carried != "") {
+					t.Errorf("%s: a statement names the cell XML cannot carry exactly when it has one", st.name)
+				}
+				if !strings.Contains(st.text, "Model") && strings.Contains(st.text, "FROM [") {
+					t.Errorf("%s does not read the cube it was given:\n%s", st.name, st.text)
+				}
+			}
+			for name := range ruledStatements {
+				if !seen[name] {
+					t.Errorf("the coverage has no statement %s, which the rulings reach", name)
+				}
+			}
+		})
+	}
+}
