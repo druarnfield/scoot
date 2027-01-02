@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Tests for land.sh and integration.sh against a throwaway repository, a bare origin and stub
-# gh / herdr commands. Run: scripts/agents/land_test.sh
+# Tests for land.sh, integration.sh, launch.sh and wait-any.sh against a throwaway repository,
+# a bare origin and stub gh / herdr commands. Run: scripts/agents/land_test.sh
 # Each check is given the status of the command or condition just before it,
 # on purpose: the $? that SC2319 and SC2181 flag is what the check reads.
 # shellcheck disable=SC2319,SC2181
@@ -36,12 +36,17 @@ esac
 GH
   cat >"$T/bin/herdr" <<'H'
 #!/usr/bin/env bash
-echo '{"result":{"agents":[]}}'
+echo "herdr $*" >>"$FAKE_LOG"
+case "$1 $2" in
+  "worktree create") echo '{"result":{"root_pane":{"pane_id":"w1:p1"}}}' ;;
+  "agent get") echo '{"result":{"agent":{"agent_status":"working"}}}' ;;
+  "agent list") printf '{"result":{"agents":%s}}\n' "${FAKE_AGENTS:-[]}" ;;
+esac
 H
   chmod +x "$T/bin/gh" "$T/bin/herdr"
   export FAKE_LOG="$T/log" PATH="$T/bin:$PATH" AGENT_STATE="$T/state" \
     INTEGRATION_BRANCH=feat/int LAND_POLL=0
-  unset FAKE_CONCLUSION FAKE_RUN_RESULT FAKE_RUN_ID FAKE_PASSED_RUN FAKE_FAILED_RUNS FAKE_GH_DOWN LEDGER_FILE
+  unset FAKE_CONCLUSION FAKE_RUN_RESULT FAKE_RUN_ID FAKE_PASSED_RUN FAKE_FAILED_RUNS FAKE_GH_DOWN FAKE_AGENTS LEDGER_FILE KEEP_TABS
   : >"$FAKE_LOG"
   git init -q --bare "$T/origin.git"
   git init -q -b feat/int "$T/main"
@@ -246,5 +251,65 @@ git -C "$T/integ" fetch -q origin main; git -C "$T/integ" merge -q --no-edit ori
 "$here/integration.sh" --wait >/dev/null 2>&1; check "main merged in: passes" $?
 out=$(BASE_BRANCH=nowhere "$here/integration.sh" --wait 2>&1); rc=$?
 [ $rc -ne 0 ]; check "a base that is not there is not a base that has not moved" $?
+
+# 13. launch.sh refuses a name that Herdr gives no agent, before it makes a
+# worktree: a name with a capital letter did not start, and nothing said so.
+setup
+# In a folder of its own: $T/bin stays on the PATH of the cases after it.
+mkdir "$T/fast"; printf '#!/usr/bin/env bash\n' >"$T/fast/sleep"; chmod +x "$T/fast/sleep"
+for bad in Fix 'fix it' fix.1 "$(printf 'a%.0s' {1..32})" ""; do
+  out=$(PATH="$T/fast:$PATH" "$here/launch.sh" "$bad" x "" "the task" 2>&1); rc=$?
+  [ $rc -eq 2 ]; check "launch '$bad': exits 2" $?
+  grep -q 'lowercase letters, digits' <<<"$out"; check "launch '$bad': says what a name may hold" $?
+done
+[ ! -s "$FAKE_LOG" ]; check "a refused name: nothing asked of Herdr" $?
+for good in 615 fix-2_b "$(printf 'a%.0s' {1..31})"; do
+  out=$(PATH="$T/fast:$PATH" "$here/launch.sh" "$good" x "" "the task" 2>&1); rc=$?
+  check "launch '$good': exits 0" $rc
+  grep -q "^herdr agent start t$good " "$FAKE_LOG"; check "launch '$good': its agent is started" $?
+done
+
+# 14. wait-any.sh returns a report that is there when it starts. A request
+# that is there has most likely been answered: it is passed over, and said.
+setup
+printf 'x\n' >"$AGENT_STATE/reports/8-ready.md"; touch -d '1 hour ago' "$AGENT_STATE/reports/8-ready.md"
+out=$(WAIT_SECONDS=0 "$here/wait-any.sh" 8 7 2>&1); rc=$?
+check "a report there at the start: exits 0" $rc
+grep -qx "REPORT $AGENT_STATE/reports/7.md" <<<"$out"; check "a report there at the start: returned" $?
+out=$(WAIT_SECONDS=0 "$here/wait-any.sh" 8 2>&1); rc=$?
+[ $rc -ne 0 ]; check "a request there at the start: not returned" $?
+grep -q "passed over.*$AGENT_STATE/reports/8-ready.md" <<<"$out"; check "a request there at the start: said" $?
+# What comes while it waits: the stand-in for sleep writes it.
+mkdir "$T/later"
+cat >"$T/later/sleep" <<'S'
+#!/usr/bin/env bash
+echo "DONE #8" >"$AGENT_STATE/reports/8.md"
+echo new >"$AGENT_STATE/reports/9-ready.md"
+S
+chmod +x "$T/later/sleep"
+echo 'a draft' >"$AGENT_STATE/reports/8.md"
+out=$(PATH="$T/later:$PATH" WAIT_SECONDS=20 timeout 20 "$here/wait-any.sh" 8 2>/dev/null); rc=$?
+check "a report begun before the start and finished after: returned" $rc
+echo old >"$AGENT_STATE/reports/9-ready.md"; touch -d '1 hour ago' "$AGENT_STATE/reports/9-ready.md"
+out=$(PATH="$T/later:$PATH" WAIT_SECONDS=20 timeout 20 "$here/wait-any.sh" 9 2>/dev/null); rc=$?
+[ $rc -eq 0 ] && [ "$out" = "READY $AGENT_STATE/reports/9-ready.md
+new" ]; check "a request rewritten after the start: returned" $?
+
+# 15. A landing removes the agent's Herdr workspace, unless it is told to keep
+# it for an agent that still has a side job.
+setup
+commit_on "$T/tk" f
+export FAKE_AGENTS='[{"name":"t7","workspace_id":"w9"},{"name":"t70","workspace_id":"w10"}]'
+out=$("$here/land.sh" 7 2>&1); rc=$?
+check "a landing with an agent: exits 0" $rc
+[ "$(grep '^herdr worktree remove' "$FAKE_LOG")" = 'herdr worktree remove --workspace w9' ]; check "a landing with an agent: its workspace is removed" $?
+setup
+commit_on "$T/tk" f
+export FAKE_AGENTS='[{"name":"t7","workspace_id":"w9"}]'
+out=$(KEEP_TABS=1 "$here/land.sh" 7 2>&1); rc=$?
+check "KEEP_TABS=1: exits 0" $rc
+grep -q '^herdr worktree remove' "$FAKE_LOG"; [ $? -ne 0 ]; check "KEEP_TABS=1: the workspace stays" $?
+grep -q 'issue close 7' "$FAKE_LOG"; check "KEEP_TABS=1: the ticket is closed all the same" $?
+grep -q 'kept.*herdr worktree remove --workspace w9' <<<"$out"; check "KEEP_TABS=1: says how to remove it later" $?
 
 echo; if [ "$fails" -eq 0 ]; then echo "all passed"; else echo "$fails failed"; exit 1; fi

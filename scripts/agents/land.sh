@@ -24,18 +24,21 @@
 #      amendments", "For the merge" and "Still owed" sections, with the run
 #      ids, appends the second and the fourth of those to
 #      $AGENT_STATE/calls.md under the ticket's number, and removes its
-#      Herdr workspace. Work launched
-#      under a name and not a ticket number has no ticket to close
+#      Herdr workspace. With KEEP_TABS=1 the workspaces of this landing stay,
+#      for an agent that still has a side job, and the command that removes
+#      each is printed. Work launched under a name and not a ticket number has
+#      no ticket to close
 #
 # Environment: AGENT_STATE, INTEGRATION_BRANCH and INTEG_WORKTREE (required),
-# SCOOT_REPO, LEDGER_FILE, LAND_POLL (seconds between run lookups, default 6).
+# SCOOT_REPO, LEDGER_FILE, LAND_POLL (seconds between run lookups, default 6),
+# KEEP_TABS (1 keeps the agents' Herdr workspaces).
 set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=lib.sh
 . "$here/lib.sh"
 : "${INTEG_WORKTREE:?set INTEG_WORKTREE to the integration worktree path}"
 : "${INTEGRATION_BRANCH:?set INTEGRATION_BRANCH}"
-[ $# -ge 1 ] || { sed -n '2,26p' "$0"; exit 2; }
+[ $# -ge 1 ] || { sed -n '2,34p' "$0"; exit 2; }
 poll=${LAND_POLL:-6}
 die() { echo "STOP $*" >&2; exit 1; }
 
@@ -130,6 +133,10 @@ for n in "${tickets[@]}"; do
     *) gh issue close "$n" --comment "$comment" || die "closing ticket $n failed" ;;
   esac
   ws=$(herdr agent list | jq -r --arg a "t$n" '.result.agents[] | select(.name==$a) | .workspace_id')
-  if [ -n "$ws" ]; then herdr worktree remove --workspace "$ws" >/dev/null || true; fi
+  if [ -n "$ws" ] && [ "${KEEP_TABS:-}" = 1 ]; then
+    echo "kept t$n's workspace; when it is done: herdr worktree remove --workspace $ws"
+  elif [ -n "$ws" ]; then
+    herdr worktree remove --workspace "$ws" >/dev/null || true
+  fi
   echo "LANDED #$n on $INTEGRATION_BRANCH; $runs"
 done
