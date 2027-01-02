@@ -122,7 +122,8 @@ func TestDocsSayWhatEachReaderNeeds(t *testing.T) {
 			"pruning":    {"loads an `append` pipeline that reads a table or a query again"},
 		}},
 		{"docs/how-to/upgrade-scoot.md", map[string][]string{
-			"upgrading": {"Do not upgrade while a run is in progress", "checks the state schema's version only when a run starts", "no way back", "builds indexes on scoot's records", "pick a quiet time"},
+			"upgrading":       {"Do not upgrade while a run is in progress", "checks the state schema's version only when a run starts", "no way back", "builds indexes on scoot's records", "pick a quiet time"},
+			"a real in a key": {"never stops to ask for a full refresh because of an upgrade", "a `merge` whose `key`, or a `group_replace` whose `group_by`, holds a 4-byte real from an SSAS source", "releases up to 0.3", "once with `--full-refresh`", "stay beside the new ones, with no error", "](../reference/ssas-types.md)"},
 		}},
 		{"docs/reference/state-schema.md", map[string][]string{
 			"upgrading":       {"holds it to the commit", "names the migration", "no later pipeline is started"},
