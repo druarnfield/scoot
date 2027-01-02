@@ -294,7 +294,7 @@ func (c *Conn) receive() (io.Reader, error) {
 	case typeTextXML:
 		return r, nil
 	case typeCompressedXML:
-		c.blocks.r, c.blocks.n, c.blocks.rest = r, 0, nil
+		c.blocks.reset(r)
 		c.blocks.traced, c.blocks.seen = c.traced, blockSeen
 		return &c.blocks, nil
 	}

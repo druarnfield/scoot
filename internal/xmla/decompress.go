@@ -58,10 +58,14 @@ const (
 // gives their original bytes, holding one block at a time.
 //
 // A block it cannot read is a Response error that names the block, counted
-// from 1. An error from r that is not io.EOF is passed on as it came.
+// from 1. An error from r that is not io.EOF is passed on as it came. The
+// first error is the end of the message: every later Read gives it again,
+// and none goes on to the block after, which nothing on the wire would show
+// to be out of place.
 type blockReader struct {
-	r io.Reader
-	n int // blocks read so far
+	r   io.Reader
+	n   int   // blocks read so far
+	err error // what ended the message
 
 	in   []byte // the block's data
 	out  []byte // its original bytes
@@ -83,10 +87,19 @@ type readBlock struct {
 	Plain    []byte // what it was read as
 }
 
+// reset starts the reader on the next message, whose data below compression
+// is r.
+func (b *blockReader) reset(r io.Reader) {
+	b.r, b.n, b.rest, b.err = r, 0, nil, nil
+}
+
 func (b *blockReader) Read(p []byte) (int, error) {
 	for len(b.rest) == 0 {
-		if err := b.next(); err != nil {
-			return 0, err
+		if b.err == nil {
+			b.err = b.next()
+		}
+		if b.err != nil {
+			return 0, b.err
 		}
 	}
 	n := copy(p, b.rest)
