@@ -20,9 +20,9 @@ package xmlatest
 //   - An attribute with no text is left out, though its name is declared,
 //     and an element with none has no value.
 //
-// A reply made so is the server's byte for byte, but for a value its text does
-// not tell whole: a negative zero and the bits of a NaN. The type of the
-// login's token is a guess (value, below).
+// A reply made so is the server's byte for byte, but for a negative zero,
+// which the text prints as 0. Two things are guesses: the bits of a 4-byte NaN
+// (appendValue), and the type of the login's token (value, below).
 //
 // It is made from the text so that a test writes one reply and has both. It
 // imports nothing of scoot's, so that it shares no mistake with the decoder.

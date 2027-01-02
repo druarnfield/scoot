@@ -40,13 +40,12 @@ func binary(t *testing.T, document string, o xmlatest.BinaryOptions) []byte {
 // SSAS 2022 answered the same statement once as text and once as binary XML
 // (the replies of ../testdata/binary, whose statements are listed in
 // ../binxml/real_replies_test.go), and the fake makes the one from the other.
-// The replies in differ part in one value, which the text does not tell
-// whole: it prints a negative zero as 0, and a NaN without its bits.
+// The replies in differ part in one value, a negative zero, which the text
+// prints as 0.
 func TestABinaryReplyIsTheServersByteForByte(t *testing.T) {
 	differ := map[string]struct{ server, fake string }{
 		"tabular-dax-negative-zero": {"04 0000000000000080", "04 0000000000000000"},
 		"md-dax-negative-zero":      {"04 0000000000000080", "04 0000000000000000"},
-		"tabular-dax-nan":           {"04 000000000000F8FF", "04 010000000000F87F"},
 	}
 	files, err := filepath.Glob("../testdata/binary/*.binxml")
 	if err != nil || len(files) < 14 {
