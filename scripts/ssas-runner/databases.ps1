@@ -3,7 +3,8 @@
 # spec, #123, section 2). Run by setup.ps1, as the administrator account.
 param(
     [Parameter(Mandatory)][ValidateSet('tabular', 'multidimensional')][string]$Mode,
-    [Parameter(Mandatory)][string]$Reader
+    [Parameter(Mandatory)][string]$Reader,
+    [Parameter(Mandatory)][ValidateSet('2022', '2019')][string]$Release
 )
 
 $ErrorActionPreference = 'Stop'
@@ -19,6 +20,8 @@ function Send-Command([string]$Server, [string]$Query) {
 
 function New-TabularDatabases {
     $model = Get-Content "$PSScriptRoot\model.tmsl.json" -Raw
+    # 2019 refuses the model's own level, 1600.
+    if ($Release -eq '2019') { $model = $model -replace '"compatibilityLevel": 1600', '"compatibilityLevel": 1500' }
     foreach ($name in 'scoot', 'scoot_norole') {
         Send-Command 'localhost' ($model -replace '"scoot"', "`"$name`"")
         # A calculated table is empty until a refresh.
