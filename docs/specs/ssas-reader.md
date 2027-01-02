@@ -389,6 +389,7 @@ The allocation ceilings of `internal/xmla/alloc_test.go` gain the binary reader'
 | A large result read from Linux | 4 or 6 |
 | The finished reader's speed, landed, and what printing costs it | 6 |
 | That the response encoding can change between statements of any size | 5 |
+| What the text reader does with a string that holds an unpaired surrogate, which the binary reader refuses (the owner's ruling of 2 January 2027) | 5; if no statement can make one, untested |
 
 **Prior art.** The CSV read floor and its workflow are the model for section 11; the Oracle floor for a ratio against another reader in one job. The Excel format reader's tests (a tokenizer and `encoding/xml` that must agree, cut at every byte) are the model for the binary decoder's. The harnesses of `ssas-readers/550` and `ssas-readers/578` hold the floor's statements, the arms, the relay and the server's CPU probe.
 
