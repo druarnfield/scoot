@@ -14,12 +14,24 @@
 # `make databases` fills from internal/testdb/testdata/ first. A path inside
 # the tree would differ from tree to tree, and compose would recreate the
 # shared containers each time another worktree started them.
+#
+# Each health check polls fast only while its service starts: every
+# start_interval until it is healthy, for start_period at most, and every
+# interval from then on. A poll is a `docker exec` and the containers run for
+# days: polled every 2 to 5 seconds throughout, one set kept dockerd at about
+# 40% of a core. start_interval needs Docker Engine 25. start_period is longer
+# than the service's slowest start; after it, or once healthy, retries polls in
+# a row must fail before the service is unhealthy, which is about three minutes
+# for a database: a busy one misses a few.
 name: scoot-test
 
 services:
   # SQL Server 2019: the target of every environment under test, and a source.
   mssql2019:
     image: mcr.microsoft.com/mssql/server:2019-latest
+    # SQL Server reaps no child that is not its own: without an init, a health
+    # check's sqlcmd that timed out stays a zombie.
+    init: true
     environment:
       ACCEPT_EULA: "Y"
       MSSQL_PID: Developer
@@ -31,16 +43,18 @@ services:
       - "127.0.0.1:${SCOOT_TEST_MSSQL_PORT:-11433}:1433"
     healthcheck:
       test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -Q 'SELECT 1' -b -o /dev/null"]
-      interval: 5s
+      start_period: 5m
+      start_interval: 5s
+      interval: 30s
       timeout: 5s
-      retries: 36
-      start_period: 20s
+      retries: 6
 
   # SQL Server 2017: a source only. It presents a certificate with names, from
   # the tests' fixtures, signed by a CA made for them; mssql2019 keeps the
   # nameless one SQL Server makes for itself.
   mssql2017:
     image: mcr.microsoft.com/mssql/server:2017-latest
+    init: true # as mssql2019
     environment:
       ACCEPT_EULA: "Y"
       MSSQL_PID: Developer
@@ -53,10 +67,11 @@ services:
       - ${SCOOT_TEST_FIXTURES:-${HOME}/.cache/scoot-test}/mssql-tls/mssql.conf:/var/opt/mssql/mssql.conf:ro
     healthcheck:
       test: ["CMD-SHELL", "/opt/mssql-tools/bin/sqlcmd -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -Q 'SELECT 1' -b -o /dev/null"]
-      interval: 5s
+      start_period: 5m
+      start_interval: 5s
+      interval: 30s
       timeout: 5s
-      retries: 36
-      start_period: 20s
+      retries: 6
 
   # Oracle XE 21c: the closest free match to production's 19c. A source only.
   # Its listener has a TCPS address beside the TCP one: an init script adds it
@@ -75,10 +90,13 @@ services:
       - ${SCOOT_TEST_FIXTURES:-${HOME}/.cache/scoot-test}/oracle-tcps/listener.sh:/container-entrypoint-initdb.d/listener.sh:ro
     healthcheck:
       test: ["CMD-SHELL", "healthcheck.sh && lsnrctl status > /tmp/listener.txt && grep -q 'PORT=2484' /tmp/listener.txt && grep -qi 'service \"xepdb1\"' /tmp/listener.txt"]
-      interval: 5s
+      # The first start of a set makes the database, which took just over five
+      # minutes on a busy disk.
+      start_period: 10m
+      start_interval: 5s
+      interval: 30s
       timeout: 5s
-      retries: 60
-      start_period: 20s
+      retries: 6
 
   # An SFTP server, OpenSSH itself: a file source of type sftp. Its user,
   # drop, logs in with the password or with a key of the tests' fixtures, and
@@ -99,10 +117,11 @@ services:
       - ${SCOOT_TEST_FIXTURES:-${HOME}/.cache/scoot-test}/sftp/no-penalties.conf:/etc/ssh/sshd_config.d/no-penalties.conf:ro
     healthcheck:
       test: ["CMD-SHELL", "nc -z 127.0.0.1 22"]
-      interval: 2s
+      start_period: 1m
+      start_interval: 2s
+      interval: 30s
       timeout: 5s
-      retries: 30
-      start_period: 2s
+      retries: 3
 
   # An FTP server, vsftpd, as three services: explicit FTPS, implicit FTPS and
   # plain FTP, each a file source of type ftp. It demands that a data
@@ -135,10 +154,11 @@ services:
       - ${SCOOT_TEST_FIXTURES:-${HOME}/.cache/scoot-test}/mssql-tls/server:/tls:ro
     healthcheck:
       test: ["CMD-SHELL", "nc -z 127.0.0.1 21"]
-      interval: 2s
+      start_period: 1m
+      start_interval: 2s
+      interval: 30s
       timeout: 5s
-      retries: 30
-      start_period: 2s
+      retries: 3
 
   ftp-implicit:
     <<: *ftp
@@ -198,10 +218,11 @@ services:
       - ${SCOOT_TEST_FIXTURES:-${HOME}/.cache/scoot-test}/mssql-tls/server:/tls:ro
     healthcheck:
       test: ["CMD-SHELL", "grep -q ':0015 .* 0A ' /proc/net/tcp /proc/net/tcp6"]
-      interval: 2s
+      start_period: 1m
+      start_interval: 2s
+      interval: 30s
       timeout: 5s
-      retries: 30
-      start_period: 2s
+      retries: 3
 
   # An S3-compatible store, the Versity gateway over a folder of its own: a
   # file source of type s3, over HTTP here and over HTTPS in s3-tls. It checks
@@ -222,10 +243,11 @@ services:
       - "127.0.0.1:${SCOOT_TEST_S3_PORT:-11370}:7070"
     healthcheck:
       test: ["CMD-SHELL", "nc -z 127.0.0.1 7070"]
-      interval: 2s
+      start_period: 1m
+      start_interval: 2s
+      interval: 30s
       timeout: 5s
-      retries: 30
-      start_period: 2s
+      retries: 3
 
   # The same store over HTTPS. It presents the certificate of the SQL Server
   # 2017 service, which names localhost, 127.0.0.1 and ::1 and is signed by
@@ -245,10 +267,11 @@ services:
       - ${SCOOT_TEST_FIXTURES:-${HOME}/.cache/scoot-test}/mssql-tls/server:/tls:ro
     healthcheck:
       test: ["CMD-SHELL", "nc -z 127.0.0.1 7070"]
-      interval: 2s
+      start_period: 1m
+      start_interval: 2s
+      interval: 30s
       timeout: 5s
-      retries: 30
-      start_period: 2s
+      retries: 3
 
   # Oracle Free 26ai with a database character set that is not UTF-8, for the
   # code-page cases: the `oracle` service's database is built into its image
@@ -273,10 +296,11 @@ services:
     stop_grace_period: 2m
     healthcheck:
       test: ["CMD-SHELL", "\"$$ORACLE_BASE/$$CHECK_DB_FILE\" >/dev/null || exit 1"]
-      interval: 10s
+      start_period: 30m
+      start_interval: 5s
+      interval: 30s
       timeout: 30s
-      retries: 180
-      start_period: 60s
+      retries: 6
 
 volumes:
   oracle-codepage-data:

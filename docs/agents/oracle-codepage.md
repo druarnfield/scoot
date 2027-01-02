@@ -18,8 +18,11 @@ User `system`, with the same throwaway password as the other compose databases (
 
 ```
 make database-codepage        # start it and wait until it answers
-make database-codepage-stop   # stop it and keep its data
+make database-codepage-stop   # stop it and keep its container and data
+make database-codepage-down   # remove its container and delete its data: the owner's yes first
 ```
+
+The container and the volume (about 5 GB) stay after a stop, and after the container exits by itself, on purpose: the next start then takes seconds and not two minutes. `make database-codepage-down` removes both, and no other service's. On the shared set it deletes the volume, so ask the owner first; on a set of your own (`DATABASE_SET`) it is how you clean up.
 
 The first start on an empty volume converts the pluggable database to the character set and takes about two minutes. Compose can report the container healthy a little before that finishes: if a login is refused just after a first start, wait for `DATABASE IS READY TO USE!` in `docker logs scoot-test-oracle-codepage-1`. Stop it when your task is done: it holds about 2.5 GB of memory while it runs.
 
@@ -33,7 +36,7 @@ This is `make test-one` with the Oracle tests reading this database in place of 
 
 ## Changing the character set
 
-The character set is read once, on the first start with an empty volume. To get another, the volume has to be deleted and the service started again with `SCOOT_TEST_ORACLE_CODEPAGE_CHARSET` set. Ask the owner first: deleting the volume is theirs to approve.
+The character set is read once, on the first start with an empty volume. To get another, the volume has to be deleted (`make database-codepage-down`) and the service started again with `SCOOT_TEST_ORACLE_CODEPAGE_CHARSET` set. Ask the owner first: deleting the volume is theirs to approve.
 
 ## Why not Oracle's XE 21c image
 

@@ -69,7 +69,7 @@ GOLANGCI_LINT_PLATFORM := $(shell go env GOOS)_$(shell go env GOARCH)
 GOLANGCI_LINT_ARCHIVE   = golangci-lint-$(GOLANGCI_LINT_VERSION)-$(subst _,-,$(GOLANGCI_LINT_PLATFORM))
 GOLANGCI_LINT           = $(CURDIR)/.cache/bin/golangci-lint-$(GOLANGCI_LINT_VERSION)
 
-.PHONY: check lint lint-workflows lint-shell test-lint test-databases test-agents test-documents-only test-set-version set-version test-dev-servers test-cold-read test-dataset third-party schemas licences test databases databases-fixtures databases-guard databases-logs databases-down database-codepage database-codepage-stop test-integration test-crash test-race test-one test-one-codepage test-one-usage save-records test-oracle-floor test-mssql-write-floor test-csv-read-floor test-excel-read-floor test-ssas-floor measure-run-record measure-merge measure-sweep measure-sweep-large measure-sweep-far measure-sweep-dev-servers measure-oracle-fetch measure-oracle-fetch-dev-servers image test-image test-upgrade test-ssas test-ssas-large test-ssas-dropped test-ssas-parity test-xmla-documents bench-ssas bench-ssas-compare bench-ssas-profile proof-workbooks
+.PHONY: check lint lint-workflows lint-shell test-lint test-databases test-agents test-documents-only test-set-version set-version test-dev-servers test-cold-read test-dataset third-party schemas licences test databases databases-fixtures databases-guard databases-logs databases-down database-codepage database-codepage-stop database-codepage-down test-integration test-crash test-race test-one test-one-codepage test-one-usage save-records test-oracle-floor test-mssql-write-floor test-csv-read-floor test-excel-read-floor test-ssas-floor measure-run-record measure-merge measure-sweep measure-sweep-large measure-sweep-far measure-sweep-dev-servers measure-oracle-fetch measure-oracle-fetch-dev-servers image test-image test-upgrade test-ssas test-ssas-large test-ssas-dropped test-ssas-parity test-xmla-documents bench-ssas bench-ssas-compare bench-ssas-profile proof-workbooks
 
 # The build tag that puts the crash-safety tests' stage points into scoot.
 # Nothing that is released is built with it.
@@ -274,6 +274,10 @@ database-codepage:
 ## database-codepage-stop: stop the opt-in Oracle and keep its data
 database-codepage-stop:
 	$(COMPOSE) --profile oracle-codepage stop oracle-codepage
+
+## database-codepage-down: remove the opt-in Oracle's container and delete its data, which on the shared set is the owner's to approve (docs/agents/oracle-codepage.md)
+database-codepage-down:
+	$(COMPOSE) --profile oracle-codepage down --volumes oracle-codepage
 
 # The variables that point the tests at the databases of compose.yaml.
 DATABASE_ENV = SCOOT_TEST_REQUIRE_DATABASES=1 \
