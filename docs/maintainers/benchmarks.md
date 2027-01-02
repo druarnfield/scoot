@@ -182,9 +182,9 @@ At earlier commits of the same work:
 An SSAS source is read by scoot's own XMLA client. Its floor (the SSAS reader spec, `docs/specs/ssas-reader.md`, section 11) is a ratio against an older scoot: each of four MDX statements is to land in no more than 0.75 of the time the 0.3.2 release takes to land it. **The job holds nothing yet.** It reports the four figures, and a figure over 0.75 does not fail it. It holds 0.75 from the change that makes compressed binary XML the default.
 
 - It is measured on a GitHub runner, not a development machine, by the workflow `SSAS read floor`, which is started by hand (`gh workflow run "SSAS read floor"`). No pull request runs it. Before its file is on `main`, push a branch named `ssas-floor/<name>`.
-- It has two jobs for each server mode, one for the floor's own statements and one for [what is reported beside them](#what-is-reported-beside-them), on `windows-2022`, with the server on `localhost`. `scripts/ssas-runner/setup.ps1` installs the server, as it does for the live suite, and `floor-databases.ps1` beside it makes the floor's database. Every value is made from its row's number. Nothing is stored in the repository or in a release.
+- It has two jobs for each server mode, one for the floor's own statements, with [the headroom of each](#the-headroom-and-where-a-reads-time-goes), and one for [what is reported beside them](#what-is-reported-beside-them), on `windows-2022`, with the server on `localhost`. `scripts/ssas-runner/setup.ps1` installs the server, as it does for the live suite, and `floor-databases.ps1` beside it makes the floor's database. Every value is made from its row's number. Nothing is stored in the repository or in a release.
 - The measurement is `internal/tools/ssasfloor`, run by `make test-ssas-floor MODE=tabular`, or `MODE=multidimensional`. `PART=floor`, or `PART=reported`, measures one of the two parts. `STATEMENT=dense` measures one line alone, by its name in the summary.
-- Both sides are scoot builds of the one small program `internal/tools/ssasfloor/read`, built in the job by `scripts/ssas-runner/floor-build.sh`: one from this checkout, one from the tag `v0.3.2` with the program laid over it. The released `scoot.exe` is not used, since it cannot stop at the extract stage. The program may therefore use only what both versions have of the packages it imports.
+- Both sides are scoot builds of the one small program `internal/tools/ssasfloor/read`, built in the job by `scripts/ssas-runner/floor-build.sh`: one from this checkout, one from the tag `v0.3.2` with the program laid over it. A third build, `read-split`, is no side of a ratio: it [says where a read's time goes](#the-headroom-and-where-a-reads-time-goes). The released `scoot.exe` is not used, since it cannot stop at the extract stage. The program may therefore use only what both versions have of the packages it imports.
 - What is timed is the extract stage as a pipeline runs it with no key set: from opening the connection to the last row in the extract table. Each read is a process of its own. Starting it and opening DuckDB are left out, for both sides alike.
 - Each statement is read once by each side, not counted, and then five times by each, the side that goes first changing every round. The figure is the middle one of the five rounds' ratios, this build's time over 0.3.2's.
 - On the read that is not counted the two extract tables must give the same digest, which is of the columns, their types and the rows in any order. Where they do not, or where a statement lands another number of rows than it should, or a read fails or is tried again, the job fails whatever the times. It fails for the same reasons on a line that is only reported.
@@ -227,6 +227,40 @@ The workflow also measures these lines, in a job of their own for each server mo
 - **The server's CPU** is what its process, `msmdsrv`, used over each read. Where that cannot be read, or has not moved over a read, the job stops the timing and fails.
 
 What is measured is declared in `internal/tools/ssasfloor/lines.go`.
+
+### The headroom, and where a read's time goes
+
+The ratio against 0.3.2 says that this build is faster than the last release. It does not say whether scoot or the server limits a read. Two figures do (#618). The job of the floor's own statements reports both for each of the four statements, after the ratios, in lines named `dense beside its playback` and `mostly empty beside its playback`. They are held to nothing, and the owner has set no mark for them.
+
+**The headroom** is the time this build takes to land the statement from the server, over the time it takes to land the same reply from a sender that has nothing to work out. At 1 scoot is the limit: the server could be infinitely fast and the read would take as long. At 3 the server and the wire are: scoot could land three times the rows in the time.
+
+- **The sender** is the test suite's fake server (`internal/xmla/xmlatest`), in the floor's own process on the same runner. It logs the reader in as SSAS does, and answers the statement with a recording of the server's own reply.
+- **The recording** is what one read of the statement heard below the seal: the plaintext of each sealed frame, which is the compression blocks as the server wrote them, and the size of each DIME record. The sender seals each frame anew, since the keys of a seal are each login's own, and sends it in records of the same sizes, as fast as the reader takes them. It compresses nothing and builds no XML.
+- **That the playback is the server's bytes is checked in the job.** The frames recorded are the ones whose tokens the client checked against the server's seal. The read that records and a read from the playback each give the SHA-256 of what they heard below the seal, frames and record sizes together, and the line fails unless the two are the same. All four arms of the line must land the same digest of the extract table, as the two sides of a ratio must.
+- **Both times are of the build the ratio is of,** `read-this-build`, in three counted rounds after a read that is not counted, the arms in turns. The headroom is the middle one of the rounds' own figures.
+- **What a playback leaves out** is the server's silence before its first byte, its work between the bytes, and the processor it takes from the reader on a runner of four cores.
+
+**Where the time goes** is counted by a third build of the program, `read-split`: this checkout built with the Go build tag `scoot_readsplit`. With the tag, the client, the SSAS reader and the table function each mark which part of the read they are in, in one number that is written when a part begins and put back when it ends. A goroutine of the program looks at that number about every millisecond, from opening the connection to the last row landed, and counts what it finds. So a part is told from another by where the reading goroutine was when it was looked at, and a part that waits counts as one that works does.
+
+| Part | What the reading goroutine is doing | Where it is marked |
+|---|---|---|
+| Waiting for bytes | A read of the socket: the server's silence before its first byte, and each wait after | `socketReader.Read`, `internal/xmla` |
+| Unsealing | A sealed frame read and unsealed, its DIME records with it | `frameReader.Read` |
+| Decompression | A compression block read and decompressed | `blockReader.Read` |
+| XML | A row's tags found, its cells' text checked and unescaped | Around `Rows.Next`, in `internal/ssas` |
+| Values | A cell's text read into its value | Around `parseValue`, in `Rows.cell` |
+| Batches | A row's values set into the batch's columns | The rest of the reader's loop, `internal/ssas` |
+| Waiting for DuckDB | A batch handed over. The reader waits here while the queue between it and DuckDB is full, and after its last row until the extract table is written | Where the reader returns its batch |
+| The rest | What no part names: the login's own work, the statement sent, the head of the reply read | No mark |
+
+- **The parts are the whole.** Every sample is in exactly one part, so the shares add up to 100% with nothing left unexplained but the rest, which is itself counted. The line fails if a sample is in a part with no name.
+- **A share is as exact as its samples are many.** The summary gives them. With 10,000 samples a share is good to about half a point.
+- **DuckDB works beside the reader,** on its own threads, so its work is no part of that table. A second table gives the table function's side of the hand-off over the extract alone: waiting for the reader's next batch, copying a batch into DuckDB's chunk, and DuckDB's own work, which is writing the extract table. Where the reader's "waiting for DuckDB" is near nothing, DuckDB limits nothing, and this table says how far it is from doing so.
+- **What the measuring costs is in the summary:** the time of `read-split` over the time of `read-this-build`, from the server and from the playback, round by round. Each cell costs two writes of the number, and each row two more.
+- **No ratio and no headroom is of the build that measures.** The builds a ratio is of are made without the tag, where every mark is an empty function that the compiler leaves nothing of. On Linux the fourteen functions that hold a mark compile to the same instructions as on the commit before, but for `Rows.cell`, where two instructions changed places. The lines beside a playback are read after the four statements' ratios, so no read of a ratio follows one of them.
+- **Nothing that is released is built with the tag.** `make check` vets and lints the code with it, and `make test` runs the tests of the packages it changes with it.
+
+**Stage 4's binary reader** gets both figures from the same job without a change to the tool, once it marks its own parts: the recording is taken below the decode stage, so it holds a binary reply as it holds a text one, and the sender plays back whatever TYPE the server answered with.
 
 ### What it has measured
 
