@@ -103,7 +103,6 @@ func (m *dimeMessage) header(first bool) error {
 	typeLen := int(binary.BigEndian.Uint16(h[6:]))
 	m.remain = binary.BigEndian.Uint32(h[8:])
 	m.pad = dimePadding(int(m.remain % 4))
-	heardRecord(first, m.remain)
 
 	if err := m.skip(optionsLen + dimePadding(optionsLen) + idLen + dimePadding(idLen)); err != nil {
 		return err
@@ -116,6 +115,7 @@ func (m *dimeMessage) header(first bool) error {
 	if first {
 		m.Type = string(typ[:typeLen])
 	}
+	heardRecord(first, m)
 	return nil
 }
 

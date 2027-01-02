@@ -324,10 +324,10 @@ const refusalMark = "scoot refusal #%d#: "
 // undeclared column the row. The rows ending in error fail it too, said
 // with how many had arrived.
 func (a *attempt) Read(b *tablefunc.Batch) (bool, error) {
-	defer markHanding()
 	for !b.Full() {
 		markReading()
 		if !a.rows.Next() {
+			markHanding()
 			if err := a.rows.Err(); err != nil {
 				return false, a.conn.rowsFailure(err, a.arrived)
 			}
@@ -349,6 +349,7 @@ func (a *attempt) Read(b *tablefunc.Batch) (bool, error) {
 		}
 		b.Add()
 	}
+	markHanding()
 	return true, nil
 }
 

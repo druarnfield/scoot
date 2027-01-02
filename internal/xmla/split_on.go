@@ -50,20 +50,20 @@ type BelowEvent struct {
 // stage. It runs on the goroutine that reads.
 var Below func(BelowEvent)
 
-func heardRecord(first bool, data uint32) {
+func heardRecord(first bool, m *dimeMessage) {
 	if Below != nil {
-		Below(BelowEvent{Kind: BelowRecord, Begins: first, Record: data})
+		Below(BelowEvent{Kind: BelowRecord, Begins: first, Record: m.remain})
 	}
 }
 
-func heardMessage(a Activity, contentType string) {
+func heardMessage(c *Conn, m *dimeMessage) {
 	if Below != nil {
-		Below(BelowEvent{Kind: BelowMessage, Activity: a, Type: contentType})
+		Below(BelowEvent{Kind: BelowMessage, Activity: c.activity, Type: m.Type})
 	}
 }
 
-func heardFrame(plain, token []byte) {
+func heardFrame(plain []byte, token int) {
 	if Below != nil {
-		Below(BelowEvent{Kind: BelowFrame, Frame: plain, Token: len(token)})
+		Below(BelowEvent{Kind: BelowFrame, Frame: plain, Token: token})
 	}
 }

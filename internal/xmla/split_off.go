@@ -10,8 +10,8 @@ func enter(Part) Part { return PartOther }
 
 func leave(Part) {}
 
-func heardRecord(first bool, data uint32) {}
+func heardRecord(first bool, m *dimeMessage) {}
 
-func heardMessage(Activity, string) {}
+func heardMessage(*Conn, *dimeMessage) {}
 
-func heardFrame(plain, token []byte) {}
+func heardFrame(plain []byte, token int) {}
