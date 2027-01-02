@@ -140,14 +140,14 @@ The decoder also refuses a block for its size and for what is left in it, each t
 Binary XML ([MS-BINXML], with [MS-SSAS] 2.1.5) as SSAS 2022 sends it (**run**, #572: two decoders written apart read 96 statements in both modes, and #578: Microsoft's native provider handed over the same cells from the same bytes, but for dates, which the provider rounds to the millisecond).
 
 - **As documented.** Version 1, UTF-16, an XML declaration first. No extension token, nested document, CDATA or unpaired surrogate was met. One row of Microsoft's table is the wrong way round against the wire: `xsd:double` is `SQL-FLOAT`, 8 bytes, and `xsd:float` is `SQL-REAL`.
-- **Column names are ordinal.** A cell's element is `C0`, `C1` and so on, and the schema block's `name` says the same. `sql:field` holds the real name, so the columns a caller sees are the text reply's.
+- **Column names are ordinal.** A cell's element is `C0`, `C1` and so on, and the schema block's `name` says the same. The number is padded with zeros to as many digits as the number of columns has: `C0` to `C8` for nine columns, `C00` to `C09` for ten. (The owner's ruling of 2 January 2027, which records it. It is known from the length of a reply alone, #591's writer against the captures of #572: no name was read from a capture, and no reply of nine columns was compared.) `sql:field` holds the real name, so the columns a caller sees are the text reply's.
 - **The schema block arrives as in text,** element for element, with the same declared types.
 - **A cell carries no `xsi:type`.** The value's own type says what the attribute says in text.
 - **A null is an absent element, an empty string an element with no value, an empty result the schema block with no rows,** all as in text.
 - **A fault is the same SOAP fault,** before the first row or after rows have begun, with the text reply's kind, code and words (**run** under compression, in both encodings, from a DAX statement). A fault after rows in plain binary was seen once, on the throwaway decoder, from a DAX statement (**run**, #572). **Not established:** a fault after rows from an MDX statement.
 - **An error cell** is absent on Multidimensional, and the row reads; on Tabular the statement fails whole. The same in both encodings.
 
-**The reader is strict.** It refuses any byte outside the grammar, a nested document and a DOCTYPE, naming where. It accepts a name declared anywhere in a reply: in the rowsets read, every name came at the start, but a cellset reply declared one 85 MB in, so a late declaration happens on this server (**not established** for a rowset; slice 3 proves it from the fake server).
+**The reader is strict.** It refuses any byte outside the grammar, a nested document and a DOCTYPE, naming where. It accepts a name declared anywhere in a reply: in the rowsets read, every column's name came at the start, but a cellset reply declared one 85 MB in, and a fault after 299,998 rows declares its own names (`Exception`, `Messages` and the rest) after those rows, so a late declaration happens on this server, in a rowset too, for a fault's names (**run**: #578 recorded a definition at byte 4,507,736 of that reply's 4,507,750, and #591's writer, which declares them there, gives the reply #572's length). It is **not established** for a column's name; slice 3 proves that from the fake server. (The owner's ruling of 2 January 2027, which replaces "not established for a rowset".)
 
 **It is one `Rows`.** The binary rowset reader, the head of a reply and the reading of faults and messages among rows sit behind the `Rows` the text reader gives, with the text reader's error kinds, its time limit and its cancelling. A caller cannot tell which reader it has but by the two differences of section 6.
 
@@ -384,7 +384,7 @@ The allocation ceilings of `internal/xmla/alloc_test.go` gain the binary reader'
 | What | Slice |
 |---|---|
 | A fault after rows from an MDX statement | 4; if the server will not make one, untested |
-| A name declared late in a rowset | 3, from the fake server only |
+| A column's name declared late in a rowset (a fault's names are established: section 5) | 3, from the fake server only |
 | A date off midnight in a column declared a string | 5 |
 | A large result read from Linux | 4 or 6 |
 | The finished reader's speed, landed, and what printing costs it | 6 |
