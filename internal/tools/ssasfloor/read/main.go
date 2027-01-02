@@ -1,0 +1,156 @@
+// Read is one read of the SSAS read floor (docs/maintainers/benchmarks.md):
+// the statement on its standard input, through scoot's extract stage, in a
+// process of its own. It prints what the read took and what landed as a line
+// of JSON.
+//
+// The same source is built twice: in this checkout, and laid over a checkout
+// of the release the floor is measured against (scripts/ssas-runner/
+// floor-build.sh). So it may use only what both have of the packages it
+// imports, and it asks for nothing: each build reads on its own default path.
+//
+// The account is SCOOT_TEST_SSAS_USER and SCOOT_TEST_SSAS_PASSWORD, as the
+// live suite's is.
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"sync/atomic"
+	"time"
+
+	"github.com/druarnfield/scoot/internal/duck"
+	"github.com/druarnfield/scoot/internal/extract"
+	"github.com/druarnfield/scoot/internal/project"
+)
+
+// commit is the commit of scoot this was built from, set by the build with
+// -X main.commit.
+var commit = "not recorded"
+
+// request is one read: the server, the statement and whether what landed is
+// summed up after the clock has stopped.
+type request struct {
+	host               string
+	port               int    // or
+	instance           string // which the SQL Server Browser gives the port of
+	database           string
+	user, password     string
+	statement          string
+	language           string // dax or mdx
+	digest             bool
+	temporaryDirectory string // DuckDB's
+}
+
+// result is what the floor's program reads back (ssasfloor.reading).
+type result struct {
+	Commit  string  `json:"commit"`
+	DuckDB  string  `json:"duckdb"`
+	Rows    int64   `json:"rows"`
+	Columns int     `json:"columns"`
+	Seconds float64 `json:"seconds"` // from opening the connection to the last row landed
+	Digest  string  `json:"digest,omitempty"`
+}
+
+func main() {
+	r := request{user: os.Getenv("SCOOT_TEST_SSAS_USER"), password: os.Getenv("SCOOT_TEST_SSAS_PASSWORD")}
+	flag.StringVar(&r.host, "host", "localhost", "the server")
+	flag.IntVar(&r.port, "port", 0, "its port, or")
+	flag.StringVar(&r.instance, "instance", "", "its instance")
+	flag.StringVar(&r.database, "database", "", "the database")
+	flag.StringVar(&r.language, "language", "mdx", "the statement's language, mdx or dax")
+	flag.BoolVar(&r.digest, "digest", false, "sum up the extract table, after the clock has stopped")
+	flag.Parse()
+	if err := run(r); err != nil {
+		fmt.Fprintln(os.Stderr, "read:", err)
+		os.Exit(1)
+	}
+}
+
+func run(r request) error {
+	statement, err := io.ReadAll(os.Stdin)
+	if err != nil {
+		return err
+	}
+	r.statement = string(statement)
+	if r.temporaryDirectory, err = os.MkdirTemp("", "ssas-floor-"); err != nil {
+		return err
+	}
+	defer os.RemoveAll(r.temporaryDirectory)
+	res, err := read(context.Background(), r)
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(os.Stdout).Encode(res)
+}
+
+// read does what a run's extract stage does with an SSAS statement: connect,
+// open the statement, and stage its rows in the extract table of a DuckDB
+// opened as a run opens one. An attempt that is tried again fails the read:
+// its time would be of two.
+func read(ctx context.Context, r request) (result, error) {
+	res := result{Commit: commit}
+	db, err := duck.Open(ctx, duck.Options{TempDir: r.temporaryDirectory})
+	if err != nil {
+		return res, err
+	}
+	defer db.Close()
+	res.DuckDB = db.Version
+
+	declared := &project.SSASSource{
+		Host: literal(r.host), Database: literal(r.database), User: literal(r.user), Password: literal(r.password),
+		ChunkConnections: 4, TimeLimitMinutes: 30,
+	}
+	if r.instance != "" {
+		declared.Instance = literal(r.instance)
+	} else {
+		declared.Port = literal(r.port)
+	}
+	src := &project.Source{Name: "cube", Type: project.SourceSSAS, SSAS: declared}
+	lookup := func(string) (string, bool) { return "", false }
+	var retried atomic.Pointer[extract.Retry] // told from any goroutine of the read
+	progress := extract.Progress{Retried: func(again extract.Retry) { retried.Store(&again) }}
+
+	started := time.Now()
+	conn, err := extract.Connect(ctx, db, src, lookup, extract.ConnectOptions{Retry: true, Progress: progress})
+	if err != nil {
+		return res, err
+	}
+	defer conn.Close()
+	query, err := conn.Open(ctx, extract.Query{Statement: r.statement, Language: r.language}, extract.Options{Progress: progress})
+	if err != nil {
+		return res, err
+	}
+	res.Columns = len(query.Columns())
+	res.Rows, err = query.Extract(ctx, "extract")
+	res.Seconds = time.Since(started).Seconds()
+	if err != nil {
+		return res, err
+	}
+	if again := retried.Load(); again != nil {
+		return res, fmt.Errorf("an attempt was tried again, so the time is not of one read: %w", again.Err)
+	}
+	if r.digest {
+		res.Digest, err = digest(ctx, db)
+	}
+	return res, err
+}
+
+// digest sums up the extract table: its columns and their types, its rows,
+// and each row's MD5 as text, added up, so that the order the rows landed in
+// does not count. MD5 and not DuckDB's own hash, which another version of
+// DuckDB may compute otherwise.
+func digest(ctx context.Context, db *duck.DB) (string, error) {
+	var d string
+	err := db.QueryRowContext(ctx, `SELECT md5(string_agg(column_name || ' ' || data_type, ', ' ORDER BY column_index)) || ' ' ||
+			(SELECT count(*)::VARCHAR || ' ' || coalesce(sum(md5_number_lower(e::VARCHAR)), 0)::VARCHAR FROM "extract" AS e)
+		FROM duckdb_columns() WHERE table_name = 'extract'`).Scan(&d)
+	return d, err
+}
+
+func literal[T string | int](v T) project.Value[T] {
+	return project.Value[T]{Literal: v, Pos: project.Pos{Line: 1}}
+}

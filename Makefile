@@ -69,7 +69,7 @@ GOLANGCI_LINT_PLATFORM := $(shell go env GOOS)_$(shell go env GOARCH)
 GOLANGCI_LINT_ARCHIVE   = golangci-lint-$(GOLANGCI_LINT_VERSION)-$(subst _,-,$(GOLANGCI_LINT_PLATFORM))
 GOLANGCI_LINT           = $(CURDIR)/.cache/bin/golangci-lint-$(GOLANGCI_LINT_VERSION)
 
-.PHONY: check lint lint-workflows lint-shell test-lint test-databases test-agents test-documents-only test-set-version set-version test-dev-servers test-cold-read test-dataset third-party schemas licences test databases databases-fixtures databases-guard databases-logs databases-down database-codepage database-codepage-stop test-integration test-crash test-race test-one test-one-codepage test-one-usage save-records test-oracle-floor test-mssql-write-floor test-csv-read-floor test-excel-read-floor measure-run-record measure-merge measure-sweep measure-sweep-large measure-sweep-far measure-sweep-dev-servers measure-oracle-fetch measure-oracle-fetch-dev-servers image test-image test-upgrade test-ssas test-ssas-large test-ssas-dropped test-ssas-parity bench-ssas bench-ssas-compare bench-ssas-profile proof-workbooks
+.PHONY: check lint lint-workflows lint-shell test-lint test-databases test-agents test-documents-only test-set-version set-version test-dev-servers test-cold-read test-dataset third-party schemas licences test databases databases-fixtures databases-guard databases-logs databases-down database-codepage database-codepage-stop test-integration test-crash test-race test-one test-one-codepage test-one-usage save-records test-oracle-floor test-mssql-write-floor test-csv-read-floor test-excel-read-floor test-ssas-floor measure-run-record measure-merge measure-sweep measure-sweep-large measure-sweep-far measure-sweep-dev-servers measure-oracle-fetch measure-oracle-fetch-dev-servers image test-image test-upgrade test-ssas test-ssas-large test-ssas-dropped test-ssas-parity bench-ssas bench-ssas-compare bench-ssas-profile proof-workbooks
 
 # The build tag that puts the crash-safety tests' stage points into scoot.
 # Nothing that is released is built with it.
@@ -327,6 +327,10 @@ test-excel-read-floor: ROWS = 400000
 test-excel-read-floor:
 	cd internal/fileread/testdata/messy-workbooks && go run . -large -rows $(ROWS) -out '$(EXCEL_FLOOR_LEDGER)'
 	SCOOT_EXCEL_FLOOR_LEDGER='$(EXCEL_FLOOR_LEDGER)' SCOOT_EXCEL_FLOOR_ROWS=$(ROWS) go test -count=1 -v -timeout 15m -run '^TestExcelReadFloor$$' ./internal/extract
+
+## test-ssas-floor: the SSAS read floor, four MDX statements through this build and through the 0.3.2 release (docs/maintainers/benchmarks.md), on a runner that scripts/ssas-runner/ set up. MODE is the server mode, tabular or multidimensional, and STATEMENT one statement alone, dense or mostly empty: make test-ssas-floor MODE=tabular STATEMENT=dense. Both sides are built first, into .cache/ssas-read-floor
+test-ssas-floor:
+	scripts/ssas-runner/floor.sh '$(MODE)' '$(STATEMENT)'
 
 ## measure-run-record: what the run record's queries and its migration take on a large run record (docs/maintainers/run-record-indexes.md); RUNS is the runs it holds and MEASURE one of the two, Queries or Migration: make measure-run-record RUNS=300000 MEASURE=Migration
 RUNS    ?= 100000

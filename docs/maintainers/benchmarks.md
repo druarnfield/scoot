@@ -42,7 +42,7 @@ Leave the fake's functions out when you read a profile: `go tool pprof -ignore '
 
 ## Running a floor before a driver upgrade merges
 
-A workflow with only `workflow_dispatch` cannot be started until its file is on `main`, so each floor workflow also starts on a push to a branch of its own name, and on no other push: `oracle-floor/<name>`, `mssql-floor/<name>`, `csv-floor/<name>` and `excel-floor/<name>`. A push for one starts no other. To measure a floor before a driver upgrade merges, here Oracle's: push the branch as `oracle-floor/<name>` (`git push origin HEAD:oracle-floor/<name>`), run it twice (push again, or re-run the workflow), and delete the branch (`git push origin --delete oracle-floor/<name>`). Ratios compare within a job only, so the two runs are two attempts, not one result.
+A workflow with only `workflow_dispatch` cannot be started until its file is on `main`, so each floor workflow also starts on a push to a branch of its own name, and on no other push: `oracle-floor/<name>`, `mssql-floor/<name>`, `csv-floor/<name>`, `excel-floor/<name>` and `ssas-floor/<name>`. A push for one starts no other. To measure a floor before a driver upgrade merges, here Oracle's: push the branch as `oracle-floor/<name>` (`git push origin HEAD:oracle-floor/<name>`), run it twice (push again, or re-run the workflow), and delete the branch (`git push origin --delete oracle-floor/<name>`). Ratios compare within a job only, so the two runs are two attempts, not one result.
 
 ## The Oracle read floor
 
@@ -176,3 +176,24 @@ At earlier commits of the same work:
 - **On one chip the fixes changed nothing that can be told apart.** On the Xeon 6975P-C, `fd103f3`, `f817403` and `ea8dff6` are within 0.07 s of each other. `4e7988e` did not draw that chip. On the Xeon Platinum 8370C it took 7.00 s against `f817403`'s 6.63 s, and the two ranges meet at 6.86 to 6.89 s.
 - **Between chips the time differs by nearly half.** One commit, `f817403`, took 4.77 to 6.71 s, and all the figures above run from 4.77 to 7.00 s.
 - **So the floor is 9 seconds,** 29% over the slowest seen. The price is on the fast chips: from 4.77 s a read may grow by almost nine tenths before it fails. #455 is the issue for a measure that does not move with the chip.
+
+## The SSAS read floor
+
+An SSAS source is read by scoot's own XMLA client. Its floor (the SSAS reader spec, `docs/specs/ssas-reader.md`, section 11) is a ratio against an older scoot: each of four MDX statements is to land in no more than 0.75 of the time the 0.3.2 release takes to land it. **The job holds nothing yet.** It reports the four figures, and a figure over 0.75 does not fail it. It holds 0.75 from the change that makes compressed binary XML the default.
+
+- It is measured on a GitHub runner, not a development machine, by the workflow `SSAS read floor`, which is started by hand (`gh workflow run "SSAS read floor"`). No pull request runs it. Before its file is on `main`, push a branch named `ssas-floor/<name>`.
+- It has one job for each server mode, on `windows-2022`, with the server on `localhost`. `scripts/ssas-runner/setup.ps1` installs the server, as it does for the live suite, and `floor-databases.ps1` beside it makes the floor's database. Every value is made from its row's number. Nothing is stored in the repository or in a release.
+- The measurement is `internal/tools/ssasfloor`, run by `make test-ssas-floor MODE=tabular`, or `MODE=multidimensional`. `STATEMENT=dense`, or `STATEMENT='mostly empty'`, reads one statement alone.
+- Both sides are scoot builds of the one small program `internal/tools/ssasfloor/read`, built in the job by `scripts/ssas-runner/floor-build.sh`: one from this checkout, one from the tag `v0.3.2` with the program laid over it. The released `scoot.exe` is not used, since it cannot stop at the extract stage. The program may therefore use only what both versions have of the packages it imports.
+- What is timed is the extract stage as a pipeline runs it with no key set: from opening the connection to the last row in the extract table. Each read is a process of its own. Starting it and opening DuckDB are left out, for both sides alike.
+- Each statement is read once by each side, not counted, and then five times by each, the side that goes first changing every round. The figure is the middle one of the five rounds' ratios, this build's time over 0.3.2's.
+- On the read that is not counted the two extract tables must give the same digest, which is of the columns, their types and the rows in any order. Where they do not, or where a statement lands another number of rows than it should, or a read fails or is tried again, the job fails whatever the times.
+- The summary names the runner's processor, and the two jobs often draw different ones. The times move with it. Compare ratios, and within a job.
+- A change to the XMLA client, to either reader, to the decoder or to the table function, or a move of Go or DuckDB, is a reason to measure it again. A move of Go changes both sides, since one Go builds both. A move of DuckDB changes this build's alone.
+
+| Mode | Data | Statement | Rows |
+|---|---|---|---|
+| Tabular | The database `bench`: a fact table of 5,000,000 rows | `dense`: customers by days, every cell filled | 1,000,000 |
+| Tabular | The same | `mostly empty`: customers by days, the measures blank for three customers in four | 1,000,000 |
+| Multidimensional | The cube `Bench` in the database `benchmd`: four dimensions and three measures over a fact table of 2,000,000 rows | `dense`: customers by days, empty rows left out | 2,000,000 |
+| Multidimensional | The same | `mostly empty`: products by channels by days, empty rows kept, three in four of them empty | 2,000,000 |
