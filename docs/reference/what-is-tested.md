@@ -13,9 +13,11 @@ Of [Encrypting a SQL Server connection](sqlserver-encryption.md):
 Of [An SSAS source](ssas-source.md):
 
 - It was tested against SSAS 2022 only.
-- **Compressed replies.** Against real SSAS 2022, in both server modes and at the compression setting its installer leaves: every reply of the client's tests against a server is asked for compressed and read, the login's and the session's included, and the compression blocks of replies of one row, of 150,000 rows and of text that does not compress are each read to the same bytes by a second decompressor.
-- Against a stand-in for the server only: a server with compression switched off, a reply whose blocks are cut anywhere by the layers below, and a compressed reply that is damaged.
-- Not tested: a compression setting other than the installer's, a real network, and real data. Every large result read was generated.
+- **Compressed replies.** Against real SSAS 2022, in both server modes and at the compression setting its installer leaves: every reply of the client's tests against a server is asked for compressed and read, the login's and the session's included.
+- The blocks of some of those replies were read a second way too: replies of one row, and a long one of 150,000 rows on Tabular and 44,734 on Multidimensional. In both server modes every compressed block of them was read to the same bytes by a second decompressor. A block the server sent as it was, because its text does not shrink, is held to its own bytes.
+- **Across a network, by hand.** On 2 January 2027, from a Linux machine to SSAS 2022, Tabular, on a virtual machine on Azure: a result of 2,415,920 rows, 3.40 GB as text, was read to its end, and a chunked run whose connection was cut among the rows recovered and loaded every row once. Neither test checks that the replies came compressed.
+- Against a stand-in for the server only: a server with compression switched off, a reply whose blocks are cut anywhere by the layers below, a compressed reply that is damaged, and a reply before the first statement that is longer than its limit.
+- Not tested: a compression setting other than the installer's, your own network, and real data. Every large result read was made for a test: generated, or a sample database's rows repeated.
 
 ## The number as shown
 

@@ -1,6 +1,6 @@
 # Where SSAS departs from its documents
 
-For the maintainer of the SSAS reader: each place where a real SSAS server does not do what Microsoft's published documents say, or where the documents allow something scoot refuses on purpose, and how such a ruling is recorded.
+For the maintainer of the SSAS reader: each place where a real SSAS server does not do what Microsoft's published documents say, where the documents allow something scoot refuses on purpose, or where two of the documents disagree, and how such a ruling is recorded.
 
 Scoot reads an SSAS server's replies from three of Microsoft's documents: [MS-SSAS], [MS-BINXML] and [MS-XCA]. Where a document and the server disagree, scoot reads the server (ADR 0030). This page is the list of those places, so that nobody takes one for a bug and "corrects" it from the document.
 
@@ -46,12 +46,40 @@ A departure known before any case met it is recorded the same way, without a cas
 
 ## Refused by design
 
-None yet.
+### Data left in a block after its original size is reached
+
+- **The document.** The algorithm of [MS-SSAS] section 3.2.5 stops when it has made as many bytes as the block's original size, and does not look at what is left of the block's data.
+- **What scoot refuses.** A compressed block with data left then, by the block's number. One ending is read: exactly four bytes, where every flag of the last flag word read has been used. What those four hold is not looked at.
+- **The reason.** A block has no checksum. One that gives a lower original size than its data holds would be read short, and its rows would come out wrong or missing with no error.
+- **What the server sends.** SSAS 2022 leaves nothing, or four bytes of ones after a flag word that is used up. `TestLiveTheCompressedBlocksAreRecorded` holds every compressed block of its replies to that, in both server modes, and in Actions run 53251899206 the whole live suite was read with the refusal in place.
+- **The cases.** `trailing-bytes-after-last-item`, whose block holds five bytes more than the algorithm reads, and `block-after-trailing-bytes`. The owner ruled on 2 January 2027.
+
+### A block of more than 16 MiB
+
+- **The document.** [MS-SSAS] section 2.1.4 gives the original size and the compressed size 32 bits each, and no limit.
+- **What scoot refuses.** A block that says more than 16 MiB of original data, or more than twice that compressed, by its number.
+- **The reason.** A block is held in memory whole, and no size read from the wire is trusted that far. SSAS 2022 was never seen to put more than 65,535 bytes of original data in a block.
+- **The case.** None: the largest block of the cases holds 200,000 bytes. The owner kept the limit on 2 January 2027.
+
+## Where two documents disagree
+
+### A 16-bit length below 22
+
+A match too long for the shorter forms has its length in 16 bits. From 22 up, [MS-SSAS] and [MS-XCA] read the same length from them. Below 22 they do not:
+
+| The 16 bits | [MS-SSAS] section 3.2.5 | [MS-XCA] section 2.4.4 |
+|---|---|---|
+| 1 to 21 | The length is the 16 bits plus 3 | An error |
+| 0 | The length is 3 | A 32-bit length follows |
+
+- **What scoot does.** It follows [MS-SSAS], which is the document of this protocol.
+- **The second decoder of the tests,** `klauspost/compress/xpress`, follows [MS-XCA]. The two are therefore compared on blocks that a server or the fake server wrote, and not on any bytes at all.
+- **The server.** Neither value was found in a block from SSAS 2022: the two decoders read every compressed block of `TestLiveTheCompressedBlocksAreRecorded`'s replies to the same bytes, in both server modes.
+- **The cases.** `match-length-24-in-16-bits`, `match-length-11-in-16-bits` and `match-length-3-in-16-bits` hold scoot to its reading.
 
 ## Where the documents are silent
 
 Not rulings: the documents say nothing, and scoot does what SSAS 2022 was seen to do (the spec of the SSAS reader, section 4; the run of #549 on branch `research/ssas-compressed-capture`, and the blocks under `internal/xmla/testdata/blocks/`, recorded again from a server). A case of the documents' that meets one of these is raised and ruled on like any other.
 
-- **A block ends where its compressed size says.** The algorithm of section 3.2.5 stops when the output is whole. The server's last flag word has ones in its unused bits, and when the last flag word is used up exactly, four more bytes of ones follow it inside the compressed size. Scoot finds the next block by the compressed size, and does not look at what the algorithm left unread.
+- **A block ends where its compressed size says.** The algorithm of section 3.2.5 stops when the output is whole. The server's last flag word has ones in its unused bits, and when the last flag word is used up exactly, four more bytes of ones follow it inside the compressed size. Scoot finds the next block by the compressed size. What else may be left inside it is [refused](#data-left-in-a-block-after-its-original-size-is-reached).
 - **A block larger compressed than original** was never seen from a server, which stores a block that would grow. The documents make it compressed data like any other, and scoot reads it so: the owner ruled scoot wrong to refuse it, when 50 of the documents' cases held one.
-- **The size of a block.** The documents give the original size 32 bits and no limit. The server was never seen to put more than 65,535 bytes of original data in a block. Scoot reads a block of up to 16 MiB of original data, and of up to twice that compressed, and refuses a larger one by its number.

@@ -90,10 +90,10 @@ Settled by the owner. Each slice is at least one ticket, cut from this spec afte
 | 1 | **Compression.** Asked for from the first record and decoded; the text reader untouched. The floor's job and workflow, which report and hold nothing yet, with every line of section 11 that does not need the binary reader. It may go out in a release by itself, and may be cut into two tickets, compression and then the job, both before slice 2 | The live suite passes in both modes with every reply compressed. The decoder agrees with a second decoder on every block of the captured replies and is fuzzed. The floor's job has run twice, and its figures are in the pull request. The independent harness's result for the decompressor (Testing Decisions) |
 | 2 | **The text reader's rulings** of section 6: a 4-byte real widened, a plain NaN, negative zero as `0`. This changes what the text reader lands | A table of cases for the three rulings, and the text of the release note |
 | 3 | **The binary decoder, alone,** as a package behind one interface, and the fake server's binary writer | Every reply the fake server can write, read back to the same tree as its text twin. A reply cut at every byte. Hand-made lengths. Fuzzed. The independent harness's result for the decoder (Testing Decisions) |
-| 4 | **The binary rowset reader** behind the one `Rows`, the refusal by name of a type pair with no entry, and the key `response_encoding`, whose default is still `text`. `doctor`'s statement follows the key from here. The floor's job gains its lines under `binary`. The differential test first runs here | The differential test passes in both modes by value over the whole type coverage, with the statements that need slice 5 (a typed value in a string column) skipped by name in the test, and fails with the rulings switched off. The Linux trial of the Testing Decisions |
+| 4 | **The binary rowset reader** behind the one `Rows`, the refusal by name of a type pair with no entry, and the key `response_encoding`, whose default is still `text`. `doctor`'s statement follows the key from here. The floor's job gains its lines under `binary`, and reports the server's CPU under `binary` over 0.3.2's and beside the .NET driver's. The differential test first runs here | The differential test passes in both modes by value over the whole type coverage, with the statements that need slice 5 (a typed value in a string column) skipped by name in the test, and fails with the rulings switched off. The Linux trial of the Testing Decisions |
 | 5 | **What the rulings need:** the entries and the printing for a typed value in a string column, which slice 4 refuses, the statement read as text with its `plan` warning, the values statement | Every skip of slice 4 removed from the differential test, and its landed half. A statement read as text and the next as binary on one connection. The refusal shown by a type pair the fake server makes, with its words |
-| 6 | **The default becomes `binary`.** What `doctor` and the log say, the docs, the release note. The floor is held at 0.75 from here | The floor's two attempts, under 0.75 on all four statements. A server with binary XML switched off, and one with compression switched off, read, and named by `doctor` and the log; against the one with compression switched off, the differential test's whole type coverage once, which is the test of plain binary. On the runner the two are `Network\Responses\EnableBinaryXML` and `EnableCompression` set to 0 in `msmdsrv.ini`, one at a time and both, as #578 set them |
-| 7 | **Tightening.** The owner sets the mark once, by hand (section 11) | The two attempts it is set from, recorded in the maintainers' benchmarks page |
+| 6 | **The default becomes `binary`.** What `doctor` and the log say, the docs, the release note. The floor is held at 0.75 from here. The server's CPU is held at 0.75 on the four statements from here too | The floor's two attempts, under 0.75 on all four statements. A server with binary XML switched off, and one with compression switched off, read, and named by `doctor` and the log; against the one with compression switched off, the differential test's whole type coverage once, which is the test of plain binary. On the runner the two are `Network\Responses\EnableBinaryXML` and `EnableCompression` set to 0 in `msmdsrv.ini`, one at a time and both, as #578 set them |
+| 7 | **Tightening.** The owner sets the mark once, by hand (section 11), and with it the mark for the server's CPU | The two attempts it is set from, recorded in the maintainers' benchmarks page |
 
 - **The key arrives in slice 4,** with both its values, and its default is `text` until slice 6. Before slice 4 there is no such key, and `validate` refuses it as it refuses any key it does not know.
 - **The floor's job only reports until slice 6.** Compressed text, landed on `localhost`, sits at 0.57 to 0.74 of 0.3.2 (**run**, #578, one run), with the mostly empty Tabular statement at 0.74: held from slice 1 the mark would fail on noise for a reader it was not set for.
@@ -128,7 +128,12 @@ What a compressed reply is, as real SSAS 2022 sends it (**run**, #549, two runs 
 
 The decode stage sits where the client already chooses by a message's TYPE (the SSAS source spec's compression seam). The decoder copies a match in runs and not byte by byte: on a client of two cores that took a further 0.19 and 0.21 off the ratio on the larger cube's two statements, 0.76 to 0.57 and 0.69 to 0.48 (**run**, #550, on Azure). It adds no dependency.
 
-A block of equal sizes is always read as stored: the decoder cannot tell another case, and none was seen. **Not established:** a block with a compressed size above its original; an empty block; any compression level but the installer's 9. The decoder reads a block with a compressed size above its original as compressed data, by the algorithm of [MS-SSAS] 3.2.5, as the documents have it: a real server never sends one. (The owner's ruling of 2 January 2027 on the documents' cases, which replaces "refuses it, naming the block, and does not guess".)
+A block of equal sizes is always read as stored: the decoder cannot tell another case, and none was seen. **Not established:** a block with a compressed size above its original; an empty block; any compression level but the installer's 9. The decoder reads a block with a compressed size above its original as compressed data, by the algorithm of [MS-SSAS] 3.2.5, as the documents have it: one was never seen from a server. (The owner's ruling of 2 January 2027 on the documents' cases, which replaces "refuses it, naming the block, and does not guess".)
+
+The decoder also refuses a block for its size and for what is left in it, each the owner's ruling of 2 January 2027:
+
+- **Its size.** A block of more than 16 MiB of original data, or of more than twice that compressed, is refused by its number. The figure is **set in the build**.
+- **What is left in it.** A compressed block with data left after its original size is reached is refused by its number, but for exactly four bytes after a flag word that is used up. Otherwise a block that said too low an original size would be read short, with no error.
 
 ### 5. The binary reader
 
@@ -255,8 +260,10 @@ The names below become a contract once released (ADR 0007).
 **Where and how it is measured.**
 
 - By the workflow `SSAS read floor`, on a `windows-2022` runner, two jobs for each server mode, one for the four statements of the floor and one for what is reported, started by hand (`gh workflow run "SSAS read floor"`) or by a push to a branch named `ssas-floor/<name>`. No pull request runs it. The measurement is run by `make test-ssas-floor`. It is recorded in `docs/maintainers/benchmarks.md`, as the other floors are.
+- **A slow processor ends a job at once.** Before SSAS is installed, a job that drew a processor on the repository's list of slow ones (`scripts/ssas-runner/floor-processor.sh`) stops, having measured nothing, and is started again. The workflow's input `any_processor` switches the check off for one run. (The owner's idea, 2 January 2027.)
+- The measuring of a job stops itself after 45 minutes and names the line and the read it was in, because GitHub keeps no log of a job that it forces to end inside a step. (The owner's ruling of 2 January 2027.)
 - No self-hosted runner and no Azure machine. Both sides are scoot builds on one machine in one job, and the ratios across a network on Azure were close to those on `localhost` (**run**, #550).
-- **The 0.3.2 side** is built in the job from the tag `v0.3.2`, with the floor's small harness program laid over that checkout. Not the released `scoot.exe`, which cannot stop at the extract stage.
+- **The 0.3.2 side** is built in the job from the tag `v0.3.2`, with the floor's small harness program laid over that checkout. Not the released `scoot.exe`, which cannot stop at the extract stage. The Linux binaries of both sides are built in a job of their own (the owner's ruling of 2 January 2027).
 - **What is timed** is the extract stage on scoot's default path: a process for each read, the clock from opening the connection to the last row landed in the extract table. Process start and opening DuckDB are left out, for every arm alike.
 - **Rounds.** For each statement, one read by each arm that is not counted, then five counted rounds, the arms moving on by one each round. A statement's figure is the middle of its five rounds' ratios, the new build's time over 0.3.2's.
 - **Values.** On the read that is not counted, the extract tables of the arms must give the same digest, or the job fails whatever the times.
@@ -278,6 +285,12 @@ The names below become a contract once released (ADR 0007).
 
 **Tightening.** After the finished reader's first two attempts the owner tightens the mark once, by hand: the worst statement's middle ratio over both attempts, plus 0.10, one mark for all four statements, and never looser than 0.75. On the one run so far (**run**, #578, the throwaway reader: 0.46, 0.61, 0.38, 0.39) that gives 0.71, set by the mostly empty Tabular statement. The price is on the larger cube: from 0.38 its read could lose much of its speed before the floor fails.
 
+**The server's CPU.** It joins the floor in steps, on the four statements alone (the owner's ruling of 2 January 2027):
+
+- From slice 4 the job reports, for each of the four, the server's CPU under `binary` over 0.3.2's, and beside the .NET driver's.
+- From slice 6 it holds a mark of 0.75 on that CPU over 0.3.2's, judged as the time is: one job is one attempt, and a statement fails when it is over the mark in both of two.
+- At slice 7 the owner tightens it once, by the same rule as the time's mark.
+
 **Reported in the same workflow and held to nothing.** Three counted rounds each. Slice 1's job carries every line below that does not need the binary reader, which is all of them but the lines under `binary`; slice 4 adds those.
 
 - The four statements under each value of the key the build accepts. From slice 4 that is `binary` and `text`, so the finished reader's first landed figures exist before it becomes the default; after slice 6 the line is `text`, the way back.
@@ -286,7 +299,7 @@ The names below become a contract once released (ADR 0007).
 - **DAX:** the fact table of `bench` in Tabular and the customers table in Multidimensional.
 - **The sample cube's two statements,** on the Adventure Works database `awmd` that `scripts/ssas-runner/setup.ps1` already restores on the runner. Most of their time is the server working out the statement, which no response encoding shortens: on the mostly empty one compressed binary took 0.83 to 0.87 of the text reader's time, rows dropped (**run**, #572, #573).
 - **Peak memory** of each arm's process, which takes in DuckDB's table.
-- **The server's CPU** over each read, as `msmdsrv` used it. The probe stops the timing if it cannot read the figure: a silent `0.00` was once taken for a reading.
+- **The server's CPU** over each read, as `msmdsrv` used it. The probe stops the timing if it cannot read the figure: a silent `0.00` was once taken for a reading. On the four statements it is held from slice 6, as above.
 - **The Linux binary's ratio,** on the dense statement of each mode, under WSL 2 on the same runner. If WSL cannot reach the runner's server, the line says it was not measured and the job does not fail. (**Run**, #578: the Linux build logged in and read one and three rows on Tabular this way. Nothing large.)
 - The summary names each job's processor. The two modes have drawn different processors in every run so far.
 
@@ -388,7 +401,7 @@ The allocation ceilings of `internal/xmla/alloc_test.go` gain the binary reader'
 - **A key for compression,** and a compression level.
 - **A cellset.**
 - **A floor against the old reader or against Microsoft's .NET driver.** The old reader's time followed the processor, and the driver's ratio moved with it too. The reference program of #548 stays on its throwaway branch.
-- **A floor for DAX, for memory or for the server's CPU.** They are reported.
+- **A floor for DAX or for memory.** They are reported.
 - **A self-hosted runner in Azure.**
 - **Reading a statement again as text by itself** after the binary reader refuses a cell.
 

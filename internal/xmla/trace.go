@@ -44,7 +44,10 @@ func (a Activity) String() string {
 // most 64 KiB.
 //
 // A compressed reply is given as the bytes it decompresses to, a compression
-// block at a time, whether or not it is sealed: the trace is of plaintext.
+// block at a time, whether or not it is sealed: the trace is of plaintext. A
+// block that does not arrive whole, or that does not decompress, is no event:
+// the error of the second names it by its number, and nothing in the trace
+// says that it came.
 //
 // Nothing is redacted: the bytes hold the statement, the column names and
 // every cell, and during the login the handshake tokens. The password is
