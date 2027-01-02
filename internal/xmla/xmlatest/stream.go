@@ -185,8 +185,11 @@ type Turn struct {
 	Document string
 	// Cut closes the socket in place of ending the response, as a
 	// connection lost mid-reply would. The client is sent the document
-	// but for its last frames, each of SSASFrameBytes: a short document
-	// is not seen at all.
+	// but for what the fake still holds: the compression block it is
+	// filling, of up to SSASBlockBytes of the text, when the reply is
+	// compressed, and the last frames, each of SSASFrameBytes. A short
+	// document is not seen at all, and of a compressed reply whose text
+	// fits one block nothing is.
 	Cut bool
 	// Before, when set, is called as the statement arrives.
 	Before func()
