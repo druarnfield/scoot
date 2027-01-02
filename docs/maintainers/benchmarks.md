@@ -219,9 +219,39 @@ The workflow also measures these lines, in a job of their own for each server mo
 
 What is measured is declared in `internal/tools/ssasfloor/lines.go`.
 
-A job of the four statements alone took about 14 minutes, and the jobs run side by side (Actions run 53221927955).
+### What it has measured
 
-That run measured a build whose reader was still 0.3.2's own, so its ratios show how far two equal sides can stand apart (#584, at `9c93b0c`, the middle of five rounds):
+The four jobs run side by side. A job of the floor's statements took 9 to 14 minutes, and one of what is reported 19 to 23.
+
+Compressed text, read by the text reader (#585, at `0659f38`, Actions runs 53232357494 and 53232358220, the middle of the rounds):
+
+| The floor's statements | Attempt | Processor | 0.3.2 | That build | Ratio, middle (least to most) |
+|---|---|---|---|---|---|
+| Tabular, `dense` | 1 | AMD EPYC 9V45 | 11.67 s | 7.67 s | 0.65 (0.63 to 0.66) |
+| | 2 | AMD EPYC 9V45 | 12.23 s | 8.21 s | 0.66 (0.66 to 0.67) |
+| Tabular, `mostly empty` | 1 | AMD EPYC 9V45 | 10.44 s | 7.76 s | 0.74 (0.73 to 0.74) |
+| | 2 | AMD EPYC 9V45 | 10.74 s | 7.96 s | 0.74 (0.74 to 0.75) |
+| Multidimensional, `dense` | 1 | AMD EPYC 9V74 | 16.09 s | 10.78 s | 0.67 (0.66 to 0.68) |
+| | 2 | AMD EPYC 9V74 | 16.04 s | 10.78 s | 0.67 (0.66 to 0.68) |
+| Multidimensional, `mostly empty` | 1 | AMD EPYC 9V74 | 13.29 s | 7.76 s | 0.58 (0.58 to 0.61) |
+| | 2 | AMD EPYC 9V74 | 13.12 s | 7.75 s | 0.59 (0.58 to 0.60) |
+
+| Reported, and held to nothing | The other arm | Ratio, attempt 1 | Ratio, attempt 2 |
+|---|---|---|---|
+| Tabular, `dense at 100 Mbit/s` | 0.3.2 | 0.22 | 0.17 |
+| Tabular, `dense beside the .NET driver` | ADOMD.NET | 1.04 | 0.97 |
+| Tabular, `mostly empty beside the .NET driver` | ADOMD.NET | 1.01 | 0.98 |
+| Tabular, `DAX fact table` | 0.3.2 | 0.69 | 0.74 |
+| Multidimensional, `dense at 100 Mbit/s` | 0.3.2 | 0.10 | 0.10 |
+| Multidimensional, `dense beside the .NET driver` | ADOMD.NET | 0.64 | 0.63 |
+| Multidimensional, `mostly empty beside the .NET driver` | ADOMD.NET | 0.66 | 0.61 |
+| Multidimensional, `sample cube sales` | 0.3.2 | 0.86 | 0.83 |
+| Multidimensional, `sample cube mostly empty` | 0.3.2 | 0.92 | 0.91 |
+| Multidimensional, `DAX customers table` | 0.3.2 | 0.59 | 0.61 |
+
+The reported jobs drew an Intel Xeon Platinum 8573C in attempt 1. In attempt 2 they drew an AMD EPYC 9V74 (Tabular) and a 9V45 (Multidimensional).
+
+An earlier run, 53221927955, measured a build whose reader was still 0.3.2's own, so its ratios show how far two equal sides can stand apart (#584, at `9c93b0c`, the middle of five rounds):
 
 | Statement | Processor | 0.3.2 | That build | Ratio, middle (least to most) |
 |---|---|---|---|---|
