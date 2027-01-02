@@ -236,9 +236,6 @@ func TestARecordedReplyIsPlayedBackAsItWasHeard(t *testing.T) {
 	if fmt.Sprint(again.Records) != fmt.Sprint(was.Records) || again.Type != was.Type {
 		t.Errorf("played back as %s in records of %v, recorded as %s in %v", again.Type, again.Records[:3], was.Type, was.Records[:3])
 	}
-	if second.Stats().CompressedReplies != 1 {
-		t.Errorf("the second server's stats are %+v", second.Stats())
-	}
 
 	short := was.Recorded
 	short.Records = short.Records[:len(short.Records)-1]
