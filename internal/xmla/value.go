@@ -218,6 +218,10 @@ func parseFloat(s string, bits int) (float64, bool) {
 	if strings.ContainsAny(s, "xXpPiInN_") {
 		return 0, false
 	}
+	if rulingsOff {
+		f, err := strconv.ParseFloat(s, 64)
+		return f, err == nil
+	}
 	f, err := strconv.ParseFloat(s, bits)
 	if f == 0 {
 		return 0, err == nil
