@@ -1,0 +1,7 @@
+﻿<Envelope xmlns="http://schemas.xmlsoap.org/soap/envelope/">
+  <Body>
+    <Authenticate xmlns="http://schemas.microsoft.com/analysisservices/2003/ext">
+      <SspiHandshake>TlRMTVNTUAABAAAAB7IIogcABwAxAAAACQAJACgAAAAFAs4OAAAAD1ZBTEVSSUswM1JFRE1PTkQ=</SspiHandshake>
+    </Authenticate>
+  </Body>
+</Envelope>
