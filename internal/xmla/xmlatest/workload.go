@@ -2,6 +2,7 @@ package xmlatest
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"math"
 	"math/rand/v2"
@@ -275,7 +276,13 @@ func (d Document) Binary() (Document, error) {
 		if i == 0 {
 			// The name "row" is declared right before the first row, and the
 			// rows are repeated: the declaration goes with the head.
-			at := strings.IndexByte(row, tokenElement)
+			if w.err != nil {
+				return Document{}, w.err
+			}
+			if w.firstRow == 0 {
+				return Document{}, errors.New("xmlatest: the document's first row has no row element of a rowset")
+			}
+			at := w.firstRow - len(twin.head)
 			twin.head, row = twin.head+row[:at], row[at:]
 		}
 		twin.block = append(twin.block, row...)

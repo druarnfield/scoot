@@ -122,6 +122,9 @@ type BinaryWriter struct {
 	out []byte // tokens not yet written on
 	err error
 
+	written  int // the bytes written on
+	firstRow int // where among all the bytes the first row's element begins, or 0
+
 	begun, raw bool   // the first text has been seen; it was not XML
 	in         []byte // text not yet whole
 
@@ -209,6 +212,7 @@ func (b *BinaryWriter) Close() error {
 func (b *BinaryWriter) flush() error {
 	if len(b.out) > 0 && b.err == nil {
 		_, b.err = b.w.Write(b.out)
+		b.written += len(b.out)
 		b.out = b.out[:0]
 	}
 	return b.err
@@ -580,6 +584,9 @@ func (b *BinaryWriter) before() {
 func (b *BinaryWriter) writeStart(name qname, attributes []attribute) {
 	n := b.qnameNumber(name)
 	b.before()
+	if b.row == 1 && b.firstRow == 0 {
+		b.firstRow = b.written + len(b.out)
+	}
 	b.out = appendMB32(append(b.out, tokenElement), n)
 	open := false
 	for _, a := range attributes {
