@@ -153,6 +153,9 @@ func (b *binaryRows) value(r *Rows, i int, it *binxml.Item) error {
 // ruledFloat is a number as both readers hand it on: negative zero is 0,
 // and a NaN is Go's one NaN whatever bits the server sent.
 func ruledFloat(f float64) float64 {
+	if rulingsOff {
+		return f
+	}
 	switch {
 	case f == 0:
 		return 0
