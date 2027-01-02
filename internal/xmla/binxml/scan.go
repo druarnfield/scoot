@@ -3,6 +3,7 @@ package binxml
 import (
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -16,6 +17,10 @@ const (
 	// maxDepth bounds how deep elements nest: an element inside 256 open
 	// ones is refused.
 	maxDepth = 256
+	// maxNames bounds how many names and qnames a document defines, the
+	// two counted together, between two flushes: both tables are kept
+	// until a flush or the document's end, whatever is read meanwhile.
+	maxNames = 1 << 16
 )
 
 // The tokens of the grammar that are no atomic type.
@@ -117,13 +122,19 @@ const (
 // attribute, value, comment or the like, and holds the document to the
 // grammar and the rules of section 2 as it goes. It keeps the two tables of
 // names, how deep it is and where in the grammar, and nothing of what it
-// has handed over: what it needs is in proportion to the names defined and
-// not to the document.
+// has handed over: what it needs is in proportion to the names defined,
+// which maxNames bounds in number, and not to the document.
 //
 // It is what a reader of a reply as it arrives would stand on, in place of
 // the tree (the SSAS reader spec #581, section 5).
+//
+// Its first error is its last word: header and next give that same error to
+// every later call and read no more of the document. A value's bytes are
+// taken before its rule is held, so a scanner that read on after a refusal
+// would hand over an element with no value.
 type scanner struct {
 	in      input
+	err     error // the first error, which every later call returns
 	version int
 	xmlDecl *XMLDecl
 
@@ -150,6 +161,13 @@ type attribute struct {
 // header reads the signature, the version, the encoding and the XML
 // declaration if there is one (2.1.1, 2.1.2).
 func (s *scanner) header() error {
+	if s.err == nil {
+		s.err = s.readHeader()
+	}
+	return s.err
+}
+
+func (s *scanner) readHeader() error {
 	for i, want := range [2]byte{0xDF, 0xFF} {
 		b, err := s.in.byte("the signature")
 		if err != nil {
@@ -209,6 +227,15 @@ func (s *scanner) header() error {
 
 // next reads up to the next item and returns it.
 func (s *scanner) next() (event, error) {
+	if s.err != nil {
+		return event{}, s.err
+	}
+	ev, err := s.read()
+	s.err = err
+	return ev, err
+}
+
+func (s *scanner) read() (event, error) {
 	for {
 		if !s.in.more() {
 			return s.end()
@@ -241,9 +268,15 @@ func (s *scanner) next() (event, error) {
 // they stand.
 func (s *scanner) metadata(b byte, at int) (bool, error) {
 	switch b {
-	case tokNameDef:
-		return true, s.nameDef()
-	case tokQNameDef:
+	case tokNameDef, tokQNameDef:
+		// The definition past the bound is refused at its token, before
+		// any of it is read.
+		if len(s.names)+len(s.qnames) >= maxNames {
+			return false, refuse(at, "%s after %d definitions: at most %d names and qnames together are defined between two flushes", tokenName(b), maxNames, maxNames)
+		}
+		if b == tokNameDef {
+			return true, s.nameDef()
+		}
 		return true, s.qnameDef()
 	case tokFlush:
 		// 2.2: both tables are emptied. What was read of them is held by
@@ -368,7 +401,7 @@ func (s *scanner) startElement(at int) (event, error) {
 		return event{}, err
 	}
 	if name.Prefix != "" && name.URI == "" {
-		return event{}, refuse(at, "an element's prefix %q is mapped to the empty namespace", name.Prefix)
+		return event{}, refuse(at, "an element's prefix %s is mapped to the empty namespace", quotePrefix(name.Prefix))
 	}
 	if s.depth == maxDepth {
 		return event{}, refuse(at, "an element inside %d open ones: elements nest %d deep at most", maxDepth, maxDepth)
@@ -420,17 +453,17 @@ func (s *scanner) attribute(at int) (event, error) {
 	case isNamespaceDeclaration(name):
 		s.attr.namespace = true
 		if name.Local != "" {
-			return event{}, refuse(at, "a namespace declaration with a local name: its prefix is %q, and its local name is empty", name.Prefix)
+			return event{}, refuse(at, "a namespace declaration with a local name: its prefix is %s, and its local name is empty", quotePrefix(name.Prefix))
 		}
 		if name.URI != "" {
-			return event{}, refuse(at, "a namespace declaration with a namespace URI: its prefix is %q, and its namespace URI is empty", name.Prefix)
+			return event{}, refuse(at, "a namespace declaration with a namespace URI: its prefix is %s, and its namespace URI is empty", quotePrefix(name.Prefix))
 		}
 	case name.Prefix == "":
 		if name.URI != "" {
 			return event{}, refuse(at, "an attribute with no prefix is in a namespace")
 		}
 	case name.URI == "":
-		return event{}, refuse(at, "an attribute's prefix %q is mapped to the empty namespace", name.Prefix)
+		return event{}, refuse(at, "an attribute's prefix %s is mapped to the empty namespace", quotePrefix(name.Prefix))
 	default:
 		if err := s.mapPrefix(at, name.Prefix, name.URI); err != nil {
 			return event{}, err
@@ -477,7 +510,7 @@ func (s *scanner) endAttribute() error {
 		return nil
 	}
 	if a.text == "" {
-		return refuse(a.at, "a namespace declaration maps the prefix %q to the empty namespace", prefix)
+		return refuse(a.at, "a namespace declaration maps the prefix %s to the empty namespace", quotePrefix(prefix))
 	}
 	return s.mapPrefix(a.at, prefix, a.text)
 }
@@ -486,7 +519,7 @@ func (s *scanner) endAttribute() error {
 // the attribute that maps it.
 func (s *scanner) mapPrefix(at int, prefix, uri string) error {
 	if have, ok := s.prefixes[prefix]; ok && have != uri {
-		return refuse(at, "the prefix %q is mapped to two namespaces within one element", prefix)
+		return refuse(at, "the prefix %s is mapped to two namespaces within one element", quotePrefix(prefix))
 	}
 	s.prefixes[prefix] = uri
 	return nil
@@ -680,4 +713,21 @@ func utf16Text(p []byte) (string, int) {
 		b.WriteRune(c)
 	}
 	return b.String(), -1
+}
+
+// quotedPrefixRunes is how many characters of a prefix a refusal quotes.
+const quotedPrefixRunes = 32
+
+// quotePrefix is a prefix as a refusal names it: quoted as Go quotes a
+// string, so no control character reaches the words. A prefix is a name and
+// may be 1 MiB, so of a long one the start is quoted and its length said.
+func quotePrefix(prefix string) string {
+	runes := 0
+	for i := range prefix {
+		if runes == quotedPrefixRunes {
+			return fmt.Sprintf("%q (the first %d of its %d characters)", prefix[:i], quotedPrefixRunes, utf8.RuneCountInString(prefix))
+		}
+		runes++
+	}
+	return strconv.Quote(prefix)
 }

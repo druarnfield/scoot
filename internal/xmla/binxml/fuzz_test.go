@@ -3,6 +3,7 @@ package binxml
 import (
 	"bytes"
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -23,6 +24,8 @@ func fuzzSeeds(t testing.TB) [][]byte {
 		bin(t, header, "FC", td("root")),
 		bin(t, header, "EC", header, "EB"),
 		nested(t, 300),
+		// A refusal that names a prefix longer than it quotes.
+		bin(t, header, nameDef(strings.Repeat("\x01", 600)), nameDef("e"), "EF 00 01 02", "F8 01", "F7"),
 	}
 	for version, values := range map[string][]valueCase{"01": valuesOfVersion1, "02": valuesOfVersion2} {
 		for _, c := range values {
@@ -34,7 +37,9 @@ func fuzzSeeds(t testing.TB) [][]byte {
 
 // checkDecode holds one call of Decode to the interface, whatever the
 // bytes: a tree or an *Error that names a byte of the document, never both
-// and never a panic; a tree the cases' form can write, so one whose every
+// and never a panic; a refusal in words of a bounded length, which the
+// scanner under Decode gives again to every later call; a tree the cases'
+// form can write, so one whose every
 // value is of its type's Go type and whose every string is text; the same
 // result a second time; and a tree that shares nothing with the bytes it
 // was read from.
@@ -56,6 +61,17 @@ func checkDecode(t *testing.T, document []byte) {
 			t.Fatalf("a document of %d bytes is refused at byte %d: %v", len(document), refused.Offset, err)
 		case refused.Reason == "":
 			t.Fatalf("a refusal at byte %d gives no reason", refused.Offset)
+		case len(refused.Reason) > maxReasonBytes:
+			t.Fatalf("a refusal at byte %d is %d bytes long, want %d at most: it begins %q", refused.Offset, len(refused.Reason), maxReasonBytes, refused.Reason[:maxReasonBytes])
+		}
+		s, first := scanToRefusal(t, document)
+		if first == nil || first.Error() != err.Error() {
+			t.Fatalf("Decode refused as %q, and the scanner as %v", err, first)
+		}
+		for range 2 {
+			if ev, later := s.next(); later != first || ev != (event{}) {
+				t.Fatalf("after the refusal %q, the scanner gave an item of kind %d and the error %v", first, ev.kind, later)
+			}
 		}
 		if _, again := Decode(document); again == nil || again.Error() != err.Error() {
 			t.Fatalf("refused as %q, and a second time as %v", err, again)

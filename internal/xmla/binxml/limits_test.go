@@ -2,8 +2,9 @@ package binxml
 
 // The decoder's limits (the SSAS reader spec #581, section 5): no length
 // read from a document is trusted for an allocation ahead of the bytes
-// that are there, a name is at most 1 MiB, a value has no bound, and
-// elements nest 256 deep at most.
+// that are there, a name is at most 1 MiB, a value has no bound, elements
+// nest 256 deep at most, and at most 65,536 names and qnames together are
+// defined between two flushes.
 
 import (
 	"bytes"
@@ -188,5 +189,96 @@ func TestADocumentOfManySmallItemsIsReadInProportion(t *testing.T) {
 	}
 	if got := allocated(func() { _, _ = Decode(document) }); got > uint64(64*len(document)) {
 		t.Errorf("%d bytes were allocated to read a document of %d bytes", got, len(document))
+	}
+}
+
+// definitions is n definitions one after another, each a qname of no name
+// where qname is true (QNAMEDEF-TOKEN 0 0 0, four bytes) and an empty name
+// where it is not (NAMEDEF-TOKEN 0, two bytes).
+func definitions(n int, qname bool) []byte {
+	one := []byte{0xF0, 0x00}
+	if qname {
+		one = []byte{0xEF, 0x00, 0x00, 0x00}
+	}
+	return bytes.Repeat(one, n)
+}
+
+// A document defines 65,536 names at most between two flushes, names and
+// qnames counted together. The definition after them is refused at its
+// token, by the limit's figure, whichever of the two it is and whatever it
+// holds; a flush begins the count again.
+func TestTheNamesOfADocumentAreBoundedAt65536(t *testing.T) {
+	const most = 65536
+	const words = "at most 65536 names and qnames together are defined between two flushes"
+	// As many as the limit are read, of either kind and of both.
+	for what, defs := range map[string][]byte{
+		"65,536 names":                   definitions(most, false),
+		"65,536 qnames":                  definitions(most, true),
+		"40,000 names and 25,536 qnames": append(definitions(40000, false), definitions(25536, true)...),
+	} {
+		document := bin(t, header, defs, "F8 01 F7")
+		if what == "65,536 names" {
+			// No qname is defined, so no element can be: content alone.
+			document = bin(t, header, defs, "F3", td("c"))
+		}
+		if _, err := Decode(document); err != nil {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+	// One more is refused at its token, which is at byte 5 and what the
+	// definitions before it take.
+	for _, c := range []struct {
+		what   string
+		defs   []byte
+		more   string
+		phrase string
+	}{
+		{"a name after 65,536 names", definitions(most, false), "F0 00", "NAMEDEF-TOKEN after 65536 definitions: " + words},
+		{"a qname after 65,536 names", definitions(most, false), "EF 00 00 00", "QNAMEDEF-TOKEN after 65536 definitions: " + words},
+		{"a name after 65,536 qnames", definitions(most, true), "F0 00", "NAMEDEF-TOKEN after 65536 definitions: " + words},
+		{"a qname after 65,536 qnames", definitions(most, true), "EF 00 00 00", "QNAMEDEF-TOKEN after 65536 definitions: " + words},
+		{"a name after 40,000 names and 25,536 qnames", append(definitions(40000, false), definitions(25536, true)...), "F0 00", "NAMEDEF-TOKEN after 65536 definitions: " + words},
+		{"a qname after 1 name and 65,535 qnames", append(definitions(1, false), definitions(most-1, true)...), "EF 00 00 00", "QNAMEDEF-TOKEN after 65536 definitions: " + words},
+		// It is refused for being one more, before anything of it is read:
+		// a name longer than a name may be, and a definition cut short.
+		{"a name too long after 65,536 names", definitions(most, false), "F0 81 80 20", "NAMEDEF-TOKEN after 65536 definitions"},
+		{"a name's token alone after 65,536 qnames", definitions(most, true), "F0", "NAMEDEF-TOKEN after 65536 definitions"},
+		{"a qname of names not defined after 65,536 qnames", definitions(most, true), "EF 09 09 09", "QNAMEDEF-TOKEN after 65536 definitions"},
+	} {
+		t.Run(c.what, func(t *testing.T) {
+			refuses(t, bin(t, header, c.defs, c.more, "F3", td("c")), 5+len(c.defs), c.phrase)
+		})
+	}
+	// A flush empties both tables, and the count begins again: 65,536
+	// before it and 65,536 after it are read, and one more after it is
+	// refused.
+	flushed := bin(t, header, definitions(most, true), "E9", definitions(40000, false), definitions(25536, true))
+	if _, err := Decode(bin(t, flushed, "F8 01 F7")); err != nil {
+		t.Errorf("65,536 definitions, a flush and 65,536 more: %v", err)
+	}
+	refuses(t, bin(t, flushed, "F0 00"), len(flushed), "NAMEDEF-TOKEN after 65536 definitions: "+words)
+	// A definition that is refused for itself does not count: the name
+	// after 65,535 and one too long is not there to be one more.
+	refuses(t, bin(t, header, definitions(most-1, false), "F0 81 80 20"), 5+2*(most-1)+1, "1 MiB")
+}
+
+// A document that goes on defining names is refused at the limit, and what
+// is made for it is the table of 65,536 qnames as it grew, about 17 MiB,
+// and nothing in proportion to the document: hand-made documents of 16 MiB
+// and of 64 MiB, four million and sixteen million qnames, are refused for
+// the same memory.
+func TestADocumentOfNothingButNamesIsRefusedWithoutItsSizeInMemory(t *testing.T) {
+	const most = 65536
+	allocations := map[int]uint64{}
+	for _, mib := range []int{16, 64} {
+		document := bin(t, header, definitions(mib<<20/4, true))
+		refuses(t, document, 5+4*most, "QNAMEDEF-TOKEN after 65536 definitions")
+		allocations[mib] = allocated(func() { _, _ = Decode(document) })
+		if allocations[mib] > 24<<20 {
+			t.Errorf("%d bytes were allocated to refuse a document of %d MiB of qnames", allocations[mib], mib)
+		}
+	}
+	if small, large := allocations[16], allocations[64]; large > small+small/4 {
+		t.Errorf("%d bytes were allocated for 64 MiB of qnames and %d for 16 MiB: what is kept grows with the document", large, small)
 	}
 }
