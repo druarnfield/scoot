@@ -239,6 +239,14 @@ var allowed = map[string][]string{
 	// imports the standard library only.
 	"internal/tools/pack": {},
 
+	// The program that measures the SSAS read floor (the SSAS reader spec
+	// #581, section 11) imports the standard library only. read is one read
+	// of it, in a process of its own: a pipeline's extract stage over an SSAS
+	// source. It is built a second time over a checkout of the release the
+	// floor is measured against.
+	"internal/tools/ssasfloor":      {},
+	"internal/tools/ssasfloor/read": in("project", "duck", "extract"),
+
 	// "sqltext and numtext import the standard library only."
 	"internal/sqltext": {},
 	"internal/numtext": {},

@@ -1,0 +1,51 @@
+name: SSAS read floor
+
+# The measurement of the SSAS read floor (docs/maintainers/benchmarks.md):
+# four MDX statements through the extract stage of this build and of the 0.3.2
+# release, on one runner, a job for each server mode. Started by hand, before
+# a change to the SSAS client or its readers is merged; no pull request runs
+# it. A push to a branch named ssas-floor/** starts it too, since a workflow
+# cannot be dispatched before its file is on main, and starts no other floor.
+on:
+  push:
+    branches: ["ssas-floor/**"]
+  workflow_dispatch:
+    inputs:
+      statement:
+        description: One statement alone, dense or mostly empty, for a short trial; empty reads both
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  floor:
+    name: SSAS read floor (${{ matrix.mode }})
+    # Pinned, as the live suite is (ssas.yml): SSAS 2022 is tried on Windows
+    # Server 2022 only.
+    runs-on: windows-2022
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [tabular, multidimensional]
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Install SSAS, its databases and its accounts
+        run: ./scripts/ssas-runner/setup.ps1 -Mode ${{ matrix.mode }}
+      - name: Make the floor's database
+        run: ./scripts/ssas-runner/floor-databases.ps1 -Mode ${{ matrix.mode }}
+      # Each statement's figure and the processor are in the job's summary.
+      # The job fails when a statement cannot be read or the two builds land
+      # different rows, and for no figure: it holds nothing yet.
+      - name: Read each statement with 0.3.2 and with this build
+        shell: bash
+        env:
+          STATEMENT: ${{ inputs.statement }}
+        run: make test-ssas-floor MODE=${{ matrix.mode }} STATEMENT="$STATEMENT"

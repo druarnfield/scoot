@@ -267,7 +267,7 @@ The names below become a contract once released (ADR 0007).
 | Tabular | Database `bench`: a fact table of 5,000,000 rows | **Dense:** the grid (not the grid by channel) | 1,000,000, 5 columns |
 | Tabular | The same | **Mostly empty:** measures that are blank for three customers in four | 1,000,000 |
 | Multidimensional | The larger cube: cube `Bench` in database `benchmd`, four dimensions and three measures over a fact table of 2,000,000 rows, one partition | **Dense:** customers by days, empty rows left out | 2,000,000, 5 columns |
-| Multidimensional | The same | **Mostly empty:** products by channels by days, empty rows kept, three in four empty | 2,000,000, 5 columns |
+| Multidimensional | The same | **Mostly empty:** products by channels by days, empty rows kept, three in four empty | 2,000,000, 6 columns |
 
 **How the larger cube reaches the runner.** It is built in the job each time: a SQL Server Express installed on the runner, the generated fact table, the cube defined by a script and processed (about 6 s, **run**, #550). Nothing is stored in the repo or in a release.
 
