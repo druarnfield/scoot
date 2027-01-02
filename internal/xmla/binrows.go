@@ -87,7 +87,9 @@ func (b *binaryRows) failure(err error, row int) error {
 
 // more is Rows.More: whether another row follows, with none of it read.
 func (b *binaryRows) more(r *Rows) bool {
+	was := enter(PartBinary)
 	it, err := b.element(r, false)
+	leave(was)
 	b.hold(it, err)
 	return err == nil && b.isRow(&it)
 }
@@ -127,8 +129,18 @@ func (b *binaryRows) element(r *Rows, inRow bool) (binxml.Item, error) {
 	}
 }
 
-// next reads one row into r.row, or the document's end.
+// next reads one row into r.row, or the document's end. In a build that
+// measures, the read is in the part of the binary tokens meanwhile
+// (PartBinary), and in the part of the values where a cell's value is made.
 func (b *binaryRows) next(r *Rows) (bool, error) {
+	was := enter(PartBinary)
+	more, err := b.readRow(r)
+	leave(was)
+	return more, err
+}
+
+// readRow is next, less its mark.
+func (b *binaryRows) readRow(r *Rows) (bool, error) {
 	it, err := b.element(r, false)
 	if err != nil {
 		return false, err
