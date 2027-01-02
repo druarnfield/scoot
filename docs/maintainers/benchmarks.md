@@ -183,11 +183,11 @@ An SSAS source is read by scoot's own XMLA client. Its floor (the SSAS reader sp
 
 - It is measured on a GitHub runner, not a development machine, by the workflow `SSAS read floor`, which is started by hand (`gh workflow run "SSAS read floor"`). No pull request runs it. Before its file is on `main`, push a branch named `ssas-floor/<name>`.
 - It has one job for each server mode, on `windows-2022`, with the server on `localhost`. `scripts/ssas-runner/setup.ps1` installs the server, as it does for the live suite, and `floor-databases.ps1` beside it makes the floor's database. Every value is made from its row's number. Nothing is stored in the repository or in a release.
-- The measurement is `internal/tools/ssasfloor`, run by `make test-ssas-floor MODE=tabular`, or `MODE=multidimensional`. `STATEMENT=dense`, or `STATEMENT='mostly empty'`, reads one statement alone.
+- The measurement is `internal/tools/ssasfloor`, run by `make test-ssas-floor MODE=tabular`, or `MODE=multidimensional`. `STATEMENT=dense` measures one line alone, by its name in the summary.
 - Both sides are scoot builds of the one small program `internal/tools/ssasfloor/read`, built in the job by `scripts/ssas-runner/floor-build.sh`: one from this checkout, one from the tag `v0.3.2` with the program laid over it. The released `scoot.exe` is not used, since it cannot stop at the extract stage. The program may therefore use only what both versions have of the packages it imports.
 - What is timed is the extract stage as a pipeline runs it with no key set: from opening the connection to the last row in the extract table. Each read is a process of its own. Starting it and opening DuckDB are left out, for both sides alike.
 - Each statement is read once by each side, not counted, and then five times by each, the side that goes first changing every round. The figure is the middle one of the five rounds' ratios, this build's time over 0.3.2's.
-- On the read that is not counted the two extract tables must give the same digest, which is of the columns, their types and the rows in any order. Where they do not, or where a statement lands another number of rows than it should, or a read fails or is tried again, the job fails whatever the times.
+- On the read that is not counted the two extract tables must give the same digest, which is of the columns, their types and the rows in any order. Where they do not, or where a statement lands another number of rows than it should, or a read fails or is tried again, the job fails whatever the times. It fails for the same reasons on a line that is only reported.
 - The summary names the runner's processor, and the two jobs often draw different ones. The times move with it. Compare ratios, and within a job.
 - A change to the XMLA client, to either reader, to the decoder or to the table function, or a move of Go or DuckDB, is a reason to measure it again. A move of Go changes both sides, since one Go builds both. A move of DuckDB changes this build's alone.
 
@@ -198,7 +198,28 @@ An SSAS source is read by scoot's own XMLA client. Its floor (the SSAS reader sp
 | Multidimensional | The cube `Bench` in the database `benchmd`: four dimensions and three measures over a fact table of 2,000,000 rows | `dense`: customers by days, empty rows left out | 2,000,000 |
 | Multidimensional | The same | `mostly empty`: products by channels by days, empty rows kept, three in four of them empty | 2,000,000 |
 
-A job takes about 14 minutes, and the two jobs run side by side (Actions run 53221927955).
+### What is reported beside them
+
+The same job also measures these lines, each in three counted rounds after the read that is not counted. They are held to nothing, now and when the floor holds. Each is this build's time over the other arm's.
+
+| Mode | Line | The other arm | What is read |
+|---|---|---|---|
+| Both | `dense at 100 Mbit/s` | 0.3.2 | The dense statement, both builds through a relay that holds what it forwards to the rate |
+| Both | `dense beside the .NET driver`, `mostly empty beside the .NET driver` | ADOMD.NET on .NET 8 | The floor's four statements |
+| Tabular | `DAX fact table` | 0.3.2 | The fact table of `bench` whole: 5,000,000 rows |
+| Multidimensional | `DAX customers table` | 0.3.2 | The customers of the sample cube, the Adventure Works database `awmd` that `setup.ps1` restores: 18,484 rows |
+| Multidimensional | `sample cube sales` | 0.3.2 | Sales by customer, date and product: 60,391 rows |
+| Multidimensional | `sample cube mostly empty` | 0.3.2 | Customers by product subcategories, empty rows kept: 683,908 rows |
+
+- **The relay** is a part of `internal/tools/ssasfloor` and runs on the same runner. Neither build knows of it. It holds bandwidth only, with no latency and no loss. The summary says how much it carried for each build.
+- **The .NET driver** is read by `internal/tools/ssasfloor/adomdread`, through a data reader, in a process that logs in as the same account. It takes every cell to its value and drops its rows while scoot lands them, so it does less than scoot does. Each process of it pays over a second for its start, so it is read on no statement that takes it under about 4 seconds.
+- **The sample cube's statements** are mostly the server's own work, which a faster reader does not shorten.
+- **Each arm's peak memory** is its process's own peak working set, until the last row. For scoot it takes in DuckDB's table.
+- **The server's CPU** is what its process, `msmdsrv`, used over each read. Where that cannot be read, or has not moved over a read, the job stops the timing and fails.
+
+What is measured is declared in `internal/tools/ssasfloor/lines.go`.
+
+A job of the four statements alone took about 14 minutes, and the two jobs run side by side (Actions run 53221927955).
 
 That run measured a build whose reader was still 0.3.2's own, so its ratios show how far two equal sides can stand apart (#584, at `9c93b0c`, the middle of five rounds):
 
