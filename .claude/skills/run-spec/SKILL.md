@@ -45,6 +45,7 @@ Repeat until no ticket is open.
 2. `What an author or operator meets` is read for calls the owner would overturn: those go to the owner now too. `land.sh` appends the section to `calls.md`.
 3. Each request under `Rule amendments` goes to the owner (`docs/agents/amending-rules.md`).
 4. Each "not run" is weighed: `ci.sh <n>` before landing when the ticket adds a container, has code that differs on Windows, is a checkpoint, or lists a test it did not run.
+5. `What the pages now say` is read before the landing.
 
 **Conflicts.** `git merge-tree --write-tree` between the tip and each reported branch, and between reported branches, tells you before `land.sh` does. A branch that conflicts is merged with a named tip, once, by its own implementer, who then marks the report's second line `MERGED <tip>`. A merger agent on the strongest model does it only when the implementer is gone, and reads the whole diff of each shared package, since a merge that applies cleanly can still be wrong.
 
