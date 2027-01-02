@@ -9,10 +9,15 @@ package xmla_test
 //
 // A test that stays text only says so, with its reason, through textOnly:
 // the binary run is then skipped by name, so `go test -v` lists every one.
-// There are two reasons. Text that no server prints is sent by the fake as a
-// string, which in a typed column is a type pair with no entry. And text that
-// is not well formed has no binary twin: binary XML has no name on an end,
-// no reference and no quote to get wrong.
+// The reasons are the constants at the end of this file. The two that
+// matter most: text that no server prints is sent by the fake as a string,
+// which in a typed column is a type pair with no entry; and text that is not
+// well formed has no binary twin, since binary XML has no name on an end, no
+// reference and no quote to get wrong.
+//
+// Where the two readers refuse the same thing in words of their own, the
+// test says so through ownWords or ownPlace, with the reason, and the rest
+// is still compared.
 
 import (
 	"context"
