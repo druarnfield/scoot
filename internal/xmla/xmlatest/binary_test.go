@@ -40,13 +40,12 @@ func binary(t *testing.T, document string, o xmlatest.BinaryOptions) []byte {
 // SSAS 2022 answered the same statement once as text and once as binary XML
 // (the replies of ../testdata/binary, whose statements are listed in
 // ../binxml/real_replies_test.go), and the fake makes the one from the other.
-// The replies in differ part in one value, which the text does not tell
-// whole: it prints a negative zero as 0, and a NaN without its bits.
+// The replies in differ part in one value, a negative zero, which the text
+// prints as 0.
 func TestABinaryReplyIsTheServersByteForByte(t *testing.T) {
 	differ := map[string]struct{ server, fake string }{
 		"tabular-dax-negative-zero": {"04 0000000000000080", "04 0000000000000000"},
 		"md-dax-negative-zero":      {"04 0000000000000080", "04 0000000000000000"},
-		"tabular-dax-nan":           {"04 000000000000F8FF", "04 010000000000F87F"},
 	}
 	files, err := filepath.Glob("../testdata/binary/*.binxml")
 	if err != nil || len(files) < 14 {
@@ -307,16 +306,30 @@ func TestANameIsDeclaredWhereATestAsksForIt(t *testing.T) {
 	document := xmlatest.Rowset([]xmlatest.Field{{Name: "[a]", Type: "xsd:long"}, {Name: "[b]", Type: "xsd:long"}},
 		cellOf("a", "1"), cellOf("a", "2"), cellOf("b", "3"))
 	declaration := "\xF0\x02" + utf16le("C1")
-	// Rows one and two are 5 tokens each, and the third begins with one.
-	const tokens = 11
+	// Rows one and two are 5 tokens each, and the third begins with one: a
+	// place before each, and one before the name's first use.
+	const tokens = 12
 	last := 0
 	for after := range tokens + 1 {
 		got := string(binary(t, document, xmlatest.BinaryOptions{DeclareAfter: after}))
 		at := strings.Index(got, declaration)
 		if at <= last {
-			t.Errorf("after %d tokens the name is declared at byte %d, and after %d at byte %d", after, at, after-1, last)
+			t.Errorf("with DeclareAfter %d the name is declared at byte %d, and with %d at byte %d", after, at, after-1, last)
 		}
 		last = at
+
+		// The first two places are to each side of the schema block.
+		schema := strings.Index(got, "\xF0\x06"+utf16le("schema"))
+		columns := strings.LastIndex(got, utf16le("[b]"))
+		row := columns + strings.IndexByte(got[columns:], 0xF8)
+		switch {
+		case after == 0 && at > schema:
+			t.Errorf("by default the name is declared at byte %d, and the schema block begins at byte %d", at, schema)
+		case after == 1 && (at < columns || at > row):
+			t.Errorf("after the schema block the name is declared at byte %d, want it between the last column at %d and the first row at %d", at, columns, row)
+		case after == 2 && at < row:
+			t.Errorf("in the first row the name is declared at byte %d, and the row begins at byte %d", at, row)
+		}
 	}
 	if got := strings.Index(string(binary(t, document, xmlatest.BinaryOptions{DeclareAfter: 1 << 30})), declaration); got != last {
 		t.Errorf("as late as it can be is byte %d, and the name's first use is right after byte %d", got, last)

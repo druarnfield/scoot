@@ -139,11 +139,17 @@ func appendValue(out []byte, t BinaryType, text string) ([]byte, bool) {
 	case SQLNVarChar, SQLNChar:
 		return appendText(with, text), true
 	case SQLReal:
+		// A NaN is Go's: no reply was seen that shows the server's bits for a
+		// 4-byte one.
 		f, ok := number(trimmed, 32)
 		return binary.LittleEndian.AppendUint32(with, math.Float32bits(float32(f))), ok
 	case SQLFloat:
 		f, ok := number(trimmed, 64)
-		return binary.LittleEndian.AppendUint64(with, math.Float64bits(f)), ok
+		bits := math.Float64bits(f)
+		if math.IsNaN(f) {
+			bits = serverNaN
+		}
+		return binary.LittleEndian.AppendUint64(with, bits), ok
 	case SQLMoney:
 		units, places, ok := scaled(trimmed)
 		if !ok || places > 4 {
@@ -174,6 +180,10 @@ func appendValue(out []byte, t BinaryType, text string) ([]byte, bool) {
 	}
 	return out, false
 }
+
+// serverNaN is the bits of the NaN that SSAS 2022 sent for 0 / 0, the reply
+// tabular-dax-nan of ../testdata/binary. Go's own is another.
+const serverNaN = 0xFFF8000000000000
 
 // number reads an xsd:double or an xsd:float.
 func number(text string, bits int) (float64, bool) {

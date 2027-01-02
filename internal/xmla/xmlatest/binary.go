@@ -20,9 +20,9 @@ package xmlatest
 //   - An attribute with no text is left out, though its name is declared,
 //     and an element with none has no value.
 //
-// A reply made so is the server's byte for byte, but for a value its text does
-// not tell whole: a negative zero and the bits of a NaN. The type of the
-// login's token is a guess (value, below).
+// A reply made so is the server's byte for byte, but for a negative zero,
+// which the text prints as 0. Two things are guesses: the bits of a 4-byte NaN
+// (appendValue), and the type of the login's token (value, below).
 //
 // It is made from the text so that a test writes one reply and has both. It
 // imports nothing of scoot's, so that it shares no mistake with the decoder.
@@ -87,11 +87,12 @@ type BinaryOptions struct {
 	// the type SSAS sends. A cell with no text has no value, whatever this
 	// says.
 	SendAs func(column string, row int) BinaryType
-	// DeclareAfter puts the declaration of the columns' names that many
-	// tokens after the end of the schema block: 1 is inside the first row. A
-	// name that is used sooner is declared right before its first use, so a
-	// number past the reply's end declares every name as late as it can be.
-	// Zero is before the schema block, as SSAS does.
+	// DeclareAfter puts the declaration of the columns' names after the end of
+	// the schema block, right before the token of that number there: 1 is
+	// before the first row, and 2 inside it. A name that is used sooner is
+	// declared right before its first use, so a number past the reply's end
+	// declares every name as late as it can be. Zero is before the schema
+	// block, as SSAS does.
 	DeclareAfter int
 }
 
@@ -140,7 +141,7 @@ type BinaryWriter struct {
 	attributesOpen bool // an attribute was written, and its list's end was not
 
 	late   bool // the columns' names are still to be declared
-	tokens int  // tokens since the schema block ended
+	tokens int  // the next token's number since the schema block ended, from 1
 }
 
 // qname is a qname's three names (2.2.3).
@@ -446,7 +447,7 @@ func (b *BinaryWriter) end() {
 			items := b.schema
 			b.schema = nil
 			b.writeSchema(items)
-			b.late = b.o.DeclareAfter > 0
+			b.late, b.tokens = b.o.DeclareAfter > 0, 1
 		}
 		return
 	}
