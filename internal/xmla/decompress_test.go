@@ -7,10 +7,12 @@ package xmla_test
 import (
 	"bytes"
 	"encoding/binary"
+	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/druarnfield/scoot/internal/xmla"
+	"github.com/druarnfield/scoot/internal/xmla/xmlatest"
 )
 
 // block is one compression data block of [MS-SSAS] 2.1.4.
@@ -167,5 +169,66 @@ func TestDecompressRefusesWhatItCannotRead(t *testing.T) {
 				t.Errorf("the error is %q, want it to hold %q", err, c.want)
 			}
 		})
+	}
+}
+
+// The fake server's compressor and the decompressor are each other's
+// inverse, over text that compresses, bytes that do not, and every size
+// about a flag word's end.
+func TestWhatTheFakeServerCompressesIsReadBack(t *testing.T) {
+	noise := make([]byte, 200_000)
+	state := uint32(582)
+	for i := range noise {
+		state = state*1664525 + 1013904223
+		noise[i] = byte(state >> 24)
+	}
+	var rows bytes.Buffer
+	if err := xmlatest.WideMixed.Document(1, 3000).Write(&rows); err != nil {
+		t.Fatal(err)
+	}
+	plain := map[string][]byte{
+		"a recorded reply":     []byte(fixture(t, "tabular-dax-table.xml")),
+		"a workload's rows":    rows.Bytes(),
+		"noise":                noise,
+		"one byte, many times": bytes.Repeat([]byte{'a'}, 150_000),
+		"text and then noise":  append([]byte(strings.Repeat("<row><C0>1</C0></row>", 5000)), noise...),
+	}
+	for n := range 80 {
+		plain[fmt.Sprintf("%d bytes of a phrase", n)] = []byte(strings.Repeat("abcab", 16)[:n])
+	}
+	for name, want := range plain {
+		for _, blockBytes := range []int{0, 1000, 33} {
+			compressed := xmlatest.Compress(want, blockBytes)
+			got, err := xmla.Decompress(compressed)
+			if err != nil {
+				t.Fatalf("%s, blocks of %d: %v", name, blockBytes, err)
+			}
+			if !bytes.Equal(got, want) {
+				t.Fatalf("%s, blocks of %d: %d bytes came back as %d, and first differ at %d", name, blockBytes, len(want), len(got), firstDifference(got, want))
+			}
+		}
+	}
+	// Text compresses, and noise is stored: a block of it has equal sizes.
+	if text := plain["a workload's rows"]; len(xmlatest.Compress(text, 0)) > len(text)/4 {
+		t.Errorf("%d bytes of rows compressed to %d", len(text), len(xmlatest.Compress(text, 0)))
+	}
+	if got := xmlatest.Compress(noise[:1000], 0); len(got) != 8+1000 || !bytes.Equal(got[8:], noise[:1000]) {
+		t.Errorf("1000 bytes of noise compressed to %d, want them stored", len(got))
+	}
+}
+
+// A block whose last item fills its flag word ends with four bytes of ones,
+// as SSAS 2022 was seen to end it, and the block after it is still found.
+func TestTheFakeServerEndsAFullFlagWordWithFourBytesOfOnes(t *testing.T) {
+	// A literal and 31 matches of three bytes would be 94; one long match
+	// is what the fake writes, so take 32 literals: 32 different bytes, and
+	// then the same again so that the block is smaller compressed.
+	plain := []byte("abcdefghijklmnopqrstuvwxyzABCDE" + "abcdefghijklmnopqrstuvwxyzABCDE")
+	got := xmlatest.Compress(plain, 0)
+	// 31 literals and a match fill the word. The match is 30 back and 31
+	// long: the nibble 15, and then 31 - 3 - 7 - 15 in a byte.
+	want := block(len(plain), append(append([]byte{0x01, 0x00, 0x00, 0x00}, plain[:31]...), 30<<3|7, 0x00, 0x0f, 31-3-7-15, 0xff, 0xff, 0xff, 0xff)...)
+	if !bytes.Equal(got, want) {
+		t.Fatalf("got  %x\nwant %x", got, want)
 	}
 }

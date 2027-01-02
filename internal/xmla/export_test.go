@@ -34,3 +34,17 @@ func SetDatabase(c *Conn, database string) { c.database = database }
 // Decompress is the decompressor's one interface, bytes in and bytes out, as
 // testdata/documents/README.md gives it.
 func Decompress(message []byte) ([]byte, error) { return decompress(message) }
+
+// SeeReplies calls seen with the TYPE of every message received, on any
+// connection, until the test ends.
+func SeeReplies(t *testing.T, seen func(activity Activity, contentType string)) {
+	replySeen = seen
+	t.Cleanup(func() { replySeen = nil })
+}
+
+// SeeBlocks calls seen with every compression block read, on any connection,
+// until the test ends.
+func SeeBlocks(t *testing.T, seen func(Block)) {
+	blockSeen = seen
+	t.Cleanup(func() { blockSeen = nil })
+}

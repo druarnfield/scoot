@@ -13,6 +13,9 @@ Of [Encrypting a SQL Server connection](sqlserver-encryption.md):
 Of [An SSAS source](ssas-source.md):
 
 - It was tested against SSAS 2022 only.
+- **Compressed replies.** Against real SSAS 2022, in both server modes and at the compression setting its installer leaves: every reply of the client's tests against a server is asked for compressed and read, the login's and the session's included, and the compression blocks of replies of one row, of 150,000 rows and of text that does not compress are each read to the same bytes by a second decompressor.
+- Against a stand-in for the server only: a server with compression switched off, a reply whose blocks are cut anywhere by the layers below, and a compressed reply that is damaged.
+- Not tested: a compression setting other than the installer's, a real network, and real data. Every large result read was generated.
 
 ## The number as shown
 

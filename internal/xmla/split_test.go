@@ -169,8 +169,11 @@ func TestADamagedFrameOfAReplyIsAResponseError(t *testing.T) {
 		for _, frame := range []int{1, 100} {
 			for _, record := range []int{0, 333} {
 				t.Run(fmt.Sprintf("%s, frame %d, records of %d", name, frame, record), func(t *testing.T) {
+					// The reply is compressed, in blocks of several frames
+					// each, so that the hundredth frame is well inside it
+					// and whole blocks come before.
 					srv := xmlatest.Start(t, xmlatest.Options{
-						FrameBytes: 1000, RecordBytes: record, ReplyDamage: damage, DamagedFrame: frame,
+						BlockBytes: 1000, FrameBytes: 100, RecordBytes: record, ReplyDamage: damage, DamagedFrame: frame,
 					})
 					srv.Reply("EVALUATE t", bigRowset(2_000))
 
