@@ -209,3 +209,37 @@ func TestTheHarnesssOwnTestsAreRun(t *testing.T) {
 	holds(t, "the Checks job", readDoc(t, ".github/workflows/pull-request.yml"), "run: make test-xmla-documents")
 	pageHas(t, testingPage, "### Compression: the recorded blocks and the documents' cases", "runs the module's own tests")
 }
+
+// The spec's section 4 has what the owner ruled of a block on 2 January 2027.
+func TestTheSSASReaderSpecHasTheRulingsOnABlock(t *testing.T) {
+	t.Parallel()
+	pageHas(t, ssasReaderSpec, "### 4. Compression",
+		"more than 16 MiB of original data, or of more than twice that compressed, is refused by its number", "**set in the build**",
+		"one was never seen from a server",
+		"data left after its original size is reached is refused by its number, but for exactly four bytes after a flag word that is used up")
+	pageLacks(t, ssasReaderSpec, "a real server never sends one")
+}
+
+// The spec's section 11 has the floor's job as it is built, and the mark for
+// the server's CPU that later slices build.
+func TestTheSSASReaderSpecHasTheFloorsJobAsBuilt(t *testing.T) {
+	t.Parallel()
+	const floor = "### 11. The SSAS read floor"
+	workflow := readDoc(t, ".github/workflows/ssas-read-floor.yml")
+	holds(t, "the floor's workflow", workflow, "run: scripts/ssas-runner/floor-build.sh linux-binaries", "ANY_PROCESSOR: ${{ inputs.any_processor }}", "run: scripts/ssas-runner/floor-processor.sh")
+	holds(t, "the floor's program", readDoc(t, "internal/tools/ssasfloor/main.go"), "const limit = 45 * time.Minute\n")
+	pageHas(t, ssasReaderSpec, floor,
+		"The Linux binaries of both sides are built in a job of their own",
+		"`scripts/ssas-runner/floor-processor.sh`", "`any_processor`", "is started again",
+		"stops itself after 45 minutes", "names the line and the read it was in", "GitHub keeps no log of a job that it forces to end inside a step",
+		"**The server's CPU.**", "a mark of 0.75", "From slice 4", "From slice 6", "At slice 7")
+	pageHas(t, ssasReaderSpec, "## Out of Scope", "**A floor for DAX or for memory.**")
+	for slice, clause := range map[string]string{
+		"4": "the server's CPU under `binary`", "6": "The server's CPU is held at 0.75", "7": "the mark for the server's CPU",
+	} {
+		if !regexp.MustCompile(`(?m)^\| ` + slice + ` \| .*` + regexp.QuoteMeta(clause)).MatchString(docSection(t, ssasReaderSpec, "### 2. The build order and its checkpoints")) {
+			t.Errorf("%s: slice %s does not have %q", ssasReaderSpec, slice, clause)
+		}
+	}
+	pageLacks(t, ssasReaderSpec, "A floor for DAX, for memory or for the server's CPU")
+}
