@@ -103,6 +103,23 @@ func showCell(v xmla.Value) string {
 	return fmt.Sprintf("%v %+q (%d bytes)", v.Kind, s, len(v.Str))
 }
 
+// notOfItsType says what a cell of a column whose figure moves is not, or
+// nothing: a null is allowed; in a column declared xsd:float the cell is a
+// double that a 4-byte real widens to, and in any other it is of the
+// column's kind.
+func notOfItsType(c xmla.Column, v xmla.Value) string {
+	switch {
+	case v.Kind == xmla.Null:
+	case c.XSDType == "xsd:float":
+		if f := v.Float; v.Kind != xmla.Float || f == f && float64(float32(f)) != f {
+			return "a 4-byte real widened"
+		}
+	case v.Kind != c.Type:
+		return "of the column's type, " + c.XSDType
+	}
+	return ""
+}
+
 // mostDifferences is how many differences of one statement are named.
 const mostDifferences = 20
 
@@ -110,7 +127,11 @@ const mostDifferences = 20
 // did not hand on the same: a column's name or type, the number of rows, a
 // cell. Only the rows both handed on are compared cell by cell. The second
 // result is the number of cells compared.
-func cellDifferences(text, binary reading) (found []string, cells int) {
+func cellDifferences(text, binary reading, moves ...string) (found []string, cells int) {
+	moving := map[string]bool{}
+	for _, name := range moves {
+		moving[name] = true
+	}
 	differ := func(format string, args ...any) {
 		if len(found) < mostDifferences {
 			found = append(found, fmt.Sprintf(format, args...))
@@ -133,6 +154,17 @@ func cellDifferences(text, binary reading) (found []string, cells int) {
 	for n := 0; n < len(text.rows) && n < len(binary.rows); n++ {
 		for i := range text.columns {
 			cells++
+			if c := text.columns[i]; moving[c.Name] {
+				for _, side := range []struct {
+					read string
+					cell xmla.Value
+				}{{"text", text.rows[n][i]}, {"binary", binary.rows[n][i]}} {
+					if what := notOfItsType(c, side.cell); what != "" {
+						differ("row %d, column %q: the %s read handed on %s, which is not %s", n+1, c.Name, side.read, showCell(side.cell), what)
+					}
+				}
+				continue
+			}
 			if a, b := text.rows[n][i], binary.rows[n][i]; !sameCell(a, b) {
 				differ("row %d, column %q: the text read handed on %s and the binary read %s", n+1, text.columns[i].Name, showCell(a), showCell(b))
 			}
@@ -194,6 +226,28 @@ type compared struct {
 	met map[string]int
 }
 
+// movingColumns names each column of the statement whose figure moves that
+// the text read does not have, and says what each read gave for those it
+// has, for the log.
+func movingColumns(st diffStatement, text, binary reading) (missing []string, said string) {
+	for _, name := range st.moves {
+		found := text.err != nil
+		for i, c := range text.columns {
+			if c.Name != name {
+				continue
+			}
+			found = true
+			if len(text.rows) > 0 && len(binary.rows) > 0 && len(binary.columns) == len(text.columns) {
+				said += fmt.Sprintf("; %s, which may move: %s and %s", name, showCell(text.rows[0][i]), showCell(binary.rows[0][i]))
+			}
+		}
+		if !found {
+			missing = append(missing, fmt.Sprintf("the statement names %q as a column whose figure moves, and the text read has no such column: %+v", name, text.columns))
+		}
+	}
+	return missing, said
+}
+
 // compareStatement reads the statement both ways and holds the two reads to
 // the statement's outcome.
 func compareStatement(cfg xmla.Config, st diffStatement) (out compared) {
@@ -209,7 +263,7 @@ func compareStatement(cfg xmla.Config, st diffStatement) (out compared) {
 		wrong("the reply to the binary ask did not come as binary XML")
 	}
 	count := func() {
-		found, cells := cellDifferences(text, binary)
+		found, cells := cellDifferences(text, binary, st.moves...)
 		out.wrong, out.cells = append(out.wrong, found...), cells
 		out.met = map[string]int{}
 		for n := 0; n < len(text.rows) && n < len(binary.rows) && len(text.columns) == len(binary.columns); n++ {
@@ -232,6 +286,8 @@ func compareStatement(cfg xmla.Config, st diffStatement) (out compared) {
 	if len(text.rows) == 1 && len(text.columns) == 1 && len(binary.rows) == 1 && len(binary.columns) == 1 {
 		out.said += "; the cell: " + showCell(text.rows[0][0]) + " and " + showCell(binary.rows[0][0])
 	}
+	missing, moved := movingColumns(st, text, binary)
+	out.wrong, out.said = append(out.wrong, missing...), out.said+moved
 	unexpected := func(want string) {
 		wrong("want %s; the text read %s; the binary read %s", want, describe(text), describe(binary))
 	}
