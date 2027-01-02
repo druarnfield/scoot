@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -250,6 +251,10 @@ func TestWithoutTheVMTheCommandIsNotRun(t *testing.T) {
 // The VM is reached from the dev machine only. No workflow runs its targets
 // or its script, sets the variable its cases need, or names a case of its own.
 func TestNoWorkflowUsesTheVM(t *testing.T) {
+	makefile := readDoc(t, "Makefile")
+	if len(targetsOfTheVM(makefile)) == 0 {
+		t.Fatal("the Makefile has no target whose recipe holds $(SSAS_VM): this test refuses none")
+	}
 	files, err := filepath.Glob("../.github/workflows/*.yml")
 	if err != nil || len(files) == 0 {
 		t.Fatalf("no workflows found: %v", err)
@@ -259,10 +264,82 @@ func TestNoWorkflowUsesTheVM(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, never := range []string{"test-ssas", "ssas-vm", "SCOOT_TEST_SSAS_VM", "TestVM", "|VM"} {
-			if strings.Contains(string(text), never) {
-				t.Errorf("%s holds %q", file, never)
-			}
+		for _, used := range usesOfTheVM(makefile, string(text)) {
+			t.Errorf("%s holds %q", file, used)
 		}
 	}
+}
+
+// A target of the VM is known by its recipe and not by its name: one added
+// later is refused with no list to add it to, and a target that only begins
+// as one does is not.
+func TestAWorkflowThatRunsAVMTargetIsRefused(t *testing.T) {
+	makefile := `.PHONY: test-ssas test-ssas-floor measure-cube
+SSAS_VM = scripts/ssas-vm.sh
+
+## test-ssas: the live suite
+test-ssas:
+	$(SSAS_VM) go test ./internal/xmla
+
+test-ssas-floor:
+	scripts/ssas-runner/floor.sh
+
+measure-cube: LIMIT = 30m
+measure-cube parity: databases
+	@echo measuring
+	$(DATABASE_ENV) $(SSAS_VM) go run .
+`
+	for run, want := range map[string]string{
+		"make test-ssas":                               "test-ssas",
+		"make test-ssas PARITY=1":                      "test-ssas",
+		"make check measure-cube":                      "measure-cube",
+		`make "parity"`:                                "parity",
+		"make test-ssas-floor MODE=tabular":            "",
+		"make measure-cube-size":                       "",
+		"make check":                                   "",
+		"scripts/ssas-vm.sh go test":                   "ssas-vm",
+		"SCOOT_TEST_SSAS_VM=1 go test":                 "SCOOT_TEST_SSAS_VM",
+		"go test -run TestVM ./internal/ssas":          "TestVM",
+		"go test -run 'Test(Live|VM)' ./internal/ssas": "|VM",
+	} {
+		workflow := "jobs:\n  live:\n    steps:\n      - run: " + run + "\n"
+		if got := strings.Join(usesOfTheVM(makefile, workflow), " "); got != want {
+			t.Errorf("%s: refused for %q, want %q", run, got, want)
+		}
+	}
+}
+
+// usesOfTheVM is what a workflow's text holds that reaches the VM: a target of
+// the makefile whose recipe does, by its whole name, or the script, the
+// variable or a case of the VM.
+func usesOfTheVM(makefile, workflow string) (used []string) {
+	for _, target := range targetsOfTheVM(makefile) {
+		if regexp.MustCompile(`(^|[^\w-])` + regexp.QuoteMeta(target) + `($|[^\w-])`).MatchString(workflow) {
+			used = append(used, target)
+		}
+	}
+	for _, never := range []string{"ssas-vm", "SCOOT_TEST_SSAS_VM", "TestVM", "|VM"} {
+		if strings.Contains(workflow, never) {
+			used = append(used, never)
+		}
+	}
+	return used
+}
+
+// ruleLine is the first line of a rule, and not an assignment.
+var ruleLine = regexp.MustCompile(`^([^\t#:=]+):([^=]|$)`)
+
+// targetsOfTheVM are the makefile's targets whose recipe holds $(SSAS_VM).
+func targetsOfTheVM(makefile string) (targets []string) {
+	var of []string
+	for line := range strings.Lines(makefile) {
+		line = strings.TrimRight(line, "\n")
+		if rule := ruleLine.FindStringSubmatch(line); rule != nil {
+			of = strings.Fields(rule[1])
+		} else if strings.HasPrefix(line, "\t") && strings.Contains(line, "$(SSAS_VM)") {
+			targets = append(targets, of...)
+			of = nil // once is enough
+		}
+	}
+	return targets
 }

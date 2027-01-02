@@ -246,7 +246,7 @@ go test -count=1 -v -run '^Test(Shared|Live)' ./internal/xmla
 
 ### The SSAS test VM's targets
 
-Read `docs/agents/ssas-vm.md` first. These run from the dev machine, by hand, and never in CI: `TestVM…` cases skip without `SCOOT_TEST_SSAS_VM`, and the SSAS job's pattern does not name them.
+Read `docs/agents/ssas-vm.md` first. These run from the dev machine, by hand, and never in CI: `TestVM…` cases skip without `SCOOT_TEST_SSAS_VM`, and the SSAS job's pattern does not name them. A test refuses a workflow that runs a make target whose recipe holds `$(SSAS_VM)`, which it reads from the `Makefile`, or that names the VM's script, variable or cases.
 
 | Target | What it runs | Took, December 2026 |
 |---|---|---|
