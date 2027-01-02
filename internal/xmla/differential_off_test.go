@@ -164,6 +164,9 @@ func TestLiveTheComparisonFailsWithTheRulingsSwitchedOff(t *testing.T) {
 				switch {
 				case ruledStatements[st.name] && len(got.wrong) == 0:
 					t.Errorf("with the rulings switched off the comparison found nothing in %d cells, want a difference", got.cells)
+				case len(st.moves) > 0:
+					// A 4-byte real that is not zero differs here too, and
+					// the server's figure may be either.
 				case !ruledStatements[st.name] && len(got.wrong) > 0:
 					t.Errorf("with the rulings switched off the comparison found, in a statement the rulings do not reach: %q", got.wrong)
 				}
@@ -205,5 +208,44 @@ func TestTheCoverageNamesEachStatementOnce(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A column whose figure the server keeps about use may move between the two
+// reads: its cells are held to their type, and a 4-byte real to being one,
+// widened, and not to one value.
+func TestAColumnWhoseFigureMovesIsHeldToItsTypeAndNotItsValue(t *testing.T) {
+	columns := []xmla.Column{{Name: "POPULARITY", Type: xmla.Float, XSDType: "xsd:float"}, {Name: "NAME", Type: xmla.String, XSDType: "xsd:string"}}
+	read := func(real xmla.Value, name string) reading {
+		return reading{columns: columns, rows: [][]xmla.Value{{real, {Kind: xmla.String, Str: name}}}}
+	}
+	tenth, third := floatOfBits(0x3FB99999A0000000), floatOfBits(0x3FD5555560000000)
+	for _, tc := range []struct {
+		name         string
+		text, binary reading
+		want         string
+	}{
+		{name: "the figure moved", text: read(tenth, "a"), binary: read(third, "a")},
+		{name: "the figure is null in one read", text: read(xmla.Value{Kind: xmla.Null}, "a"), binary: read(third, "a")},
+		{name: "the text read as a double", text: read(floatOfBits(0x3FB999999DE51C94), "a"), binary: read(tenth, "a"),
+			want: `row 1, column "POPULARITY": the text read handed on float 0.100000001 (bits 3FB999999DE51C94), which is not a 4-byte real widened`},
+		{name: "another type", text: read(tenth, "a"), binary: read(integer(1), "a"), want: `the binary read handed on int 1, which is not a 4-byte real widened`},
+		{name: "a column beside it differs", text: read(tenth, "a"), binary: read(tenth, "b"), want: `row 1, column "NAME"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			found, cells := cellDifferences(tc.text, tc.binary, "POPULARITY")
+			switch {
+			case cells != 2:
+				t.Errorf("%d cells were compared, want 2", cells)
+			case tc.want == "" && len(found) > 0:
+				t.Errorf("differences were found, want none: %q", found)
+			case tc.want != "" && (len(found) != 1 || !strings.Contains(found[0], tc.want)):
+				t.Errorf("found %q, want one difference holding %q", found, tc.want)
+			}
+		})
+	}
+	// Without the column named, the figure that moved is a difference.
+	if found, _ := cellDifferences(read(tenth, "a"), read(third, "a")); len(found) != 1 {
+		t.Errorf("found %q, want the one difference", found)
 	}
 }

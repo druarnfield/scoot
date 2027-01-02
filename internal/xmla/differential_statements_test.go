@@ -28,6 +28,10 @@ type diffStatement struct {
 	column, carried string
 	// why is for needsStage5: what stage 5 must add to read it.
 	why string
+	// moves names the columns whose figure the server keeps about use, so
+	// that it may move between the two reads: their cells are held to
+	// their type and not to one value.
+	moves []string
 }
 
 // typeCase is one cell of a statement of one row: a name and the expression
@@ -241,8 +245,10 @@ func differentialStatements(mode xmlatest.ServerKind, cube string) []diffStateme
 		{name: "mdx-fault", text: `SELECT {[Measures].[nothing]} ON COLUMNS FROM`, outcome: bothFail},
 		// The one statement found whose answer declares a column xsd:float:
 		// a rowset of the server's own. No DAX or MDX statement was found
-		// that returns one.
-		{name: "catalogs-declared-float", text: `SELECT [CATALOG_NAME], [POPULARITY], [WEIGHTEDPOPULARITY] FROM $SYSTEM.DBSCHEMA_CATALOGS`},
+		// that returns one. The two figures are the server's count of the
+		// database's use, which a read may move.
+		{name: "catalogs-declared-float", moves: []string{"POPULARITY", "WEIGHTEDPOPULARITY"},
+			text: `SELECT [CATALOG_NAME], [POPULARITY], [WEIGHTEDPOPULARITY] FROM $SYSTEM.DBSCHEMA_CATALOGS`},
 	}
 	for _, c := range daxAlone {
 		st := diffStatement{name: "dax-alone-" + c.name, text: daxRow(c)}
