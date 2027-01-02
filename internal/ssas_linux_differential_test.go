@@ -32,7 +32,12 @@ func goTestLog(took string) string {
 		b.WriteString("=== RUN   " + name + "\n=== RUN   " + name + "/tabular\n")
 		if name == differentialTests[0] {
 			b.WriteString("=== RUN   " + name + "/tabular/dax-types\n    differential_test.go:328: both read 1 row\n")
+			b.WriteString("=== RUN   " + name + "/tabular/catalogs-declared-float\n    differential_test.go:328: both read 1 row; POPULARITY, which may move: float 77.33333587646484 (bits 4053555560000000) and float 77.33333587646484 (bits 4053555560000000); WEIGHTEDPOPULARITY, which may move: null and null\n")
 			b.WriteString("=== NAME  " + name + "/tabular\n    differential_test.go:346: 67 statements, 5 of them skipped for stage 5 (#598); 300201 cells compared; by declared type and the kind handed on:\n          xsd:long as int: 12\n")
+		}
+		if name == differentialTests[1] {
+			b.WriteString("=== RUN   " + name + "/tabular/catalogs-declared-float\n    differential_off_test.go:175: with the rulings switched off:\n          row 1, column \"POPULARITY\": the text read handed on float 77.3333359 (bits 405355556019454B), which is not a 4-byte real widened\n")
+			b.WriteString("=== NAME  " + name + "/tabular\n    differential_off_test.go:179: with the rulings switched off 8 statements differ\n")
 		}
 		b.WriteString("=== RUN   " + name + "/multidimensional\n    live_test.go:29: no multidimensional server\n")
 		b.WriteString("--- PASS: " + name + " (" + took + ")\n    --- PASS: " + name + "/tabular (" + took + ")\n")
@@ -185,6 +190,10 @@ func TestTheJobFailsOnAStatementOnNoTestAndOnADifferenceBetweenTheSides(t *testi
 		"the tests end with an error though each passed": {differentialRun{windows: pass, linux: pass, linuxExit: "2"}, []string{"exit code 2"}},
 		"Linux read another value":                       {differentialRun{windows: pass, linux: strings.Replace(pass, "xsd:long as int: 12", "xsd:long as int: 13", 1)}, []string{"do not say the same", "xsd:long as int: 13"}},
 		"the tests fail from Windows":                    {differentialRun{windows: failed, linux: pass}, []string{"from Windows"}},
+		"Linux read another number of rows beside a figure that moves": {differentialRun{windows: pass, linux: strings.Replace(pass, "both read 1 row; POPULARITY", "both read 2 rows; POPULARITY", 1)},
+			[]string{"do not say the same", "both read 2 rows"}},
+		"with the rulings off another number of statements differs": {differentialRun{windows: pass, linux: strings.Replace(pass, "8 statements differ", "7 statements differ", 1)},
+			[]string{"do not say the same", "7 statements differ"}},
 	} {
 		c.run.host = "172.24.48.1"
 		_, summary, _, err := c.run.run(t)
@@ -299,5 +308,26 @@ func TestTheTestingPageSaysHowTheDifferentialTestIsRunFromLinux(t *testing.T) {
 		if !strings.Contains(section, want) {
 			t.Errorf("the section does not hold %q", want)
 		}
+	}
+}
+
+// Two passes over one server may rightly differ in two things, and the
+// comparison of the sides leaves out those alone: the figure of a column the
+// differential test names as one that may move, which the server keeps about
+// the database's use and each connection raises; and lines that are go's own
+// and not the tests', such as a module's download and the package's verdict.
+func TestAFigureThatMovesAndGosOwnLinesAreNotADifferenceBetweenTheSides(t *testing.T) {
+	linux := goTestLog("0.11s")
+	windows := "go: downloading github.com/klauspost/compress v1.21.0\n" +
+		strings.Replace(goTestLog("0.03s"), "POPULARITY, which may move: float 77.33333587646484 (bits 4053555560000000) and float 77.33333587646484 (bits 4053555560000000)",
+			"POPULARITY, which may move: float 338.3333435058594 (bits 4075255560000000) and null", 1) +
+		"ok  \tgithub.com/druarnfield/scoot/internal/xmla\t5.1s\n"
+	windows = strings.Replace(windows, "float 77.3333359 (bits 405355556019454B), which is not", "float 338.333344 (bits 407525556084A516), which is not", 1)
+	if !strings.Contains(windows, "338.333344") {
+		t.Fatal("the figure with the rulings off is the same on both sides")
+	}
+	_, summary, _, err := differentialRun{windows: windows, linux: linux, host: "172.24.48.1"}.run(t)
+	if err != nil || !strings.Contains(summary, "say the same") {
+		t.Errorf("the job fails (%v), or its summary does not say that the sides say the same:\n%s", err, summary)
 	}
 }

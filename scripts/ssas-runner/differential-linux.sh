@@ -7,10 +7,11 @@
 # before, and the tests of internal/xmla built for Linux, with go test -c, at
 # .cache/ssas-differential/linux/xmla.test. It fails when WSL 2 did not come
 # up, when a test fails or did not run on either side, and when the two sides
-# do not say the same, times apart. What each side said is left in
-# .cache/ssas-differential/, and the verdict in the job's summary.
+# do not say the same, but for what plain, below, takes out. What each side
+# said is left in .cache/ssas-differential/, and the verdict in the job's
+# summary.
 set -euo pipefail
-[ $# -eq 1 ] || { sed -n '2,11p' "$0"; exit 2; }
+[ $# -eq 1 ] || { sed -n '2,12p' "$0"; exit 2; }
 mode=$1
 
 cd "$(dirname "$0")/../.."
@@ -65,9 +66,22 @@ echo "::endgroup::"
 # passed SIDE NAME: the test passed against this mode's server. A test that
 # was skipped, or never started, did not.
 passed() { grep -qE "^    --- PASS: $2/$mode " "$work/$1.log"; }
-# A side's words with what may differ taken out: how long each test took, and
-# the lines go test adds about the package.
-plain() { tr -d '\r' <"$work/$1.log" | sed -E -e 's/ \([0-9.]+s\)$//' -e '/^(ok|FAIL)[[:space:]]/d' >"$work/$1.plain"; }
+# A side's words with what may rightly differ between two passes over one
+# server taken out, and nothing else: how long each test took; the lines that
+# are go's own and not the tests' (a module's download, the package's verdict
+# and the bare PASS or FAIL that go test says a second time); and the figure
+# the differential test logs for a column it names as one that may move, which
+# the server keeps about the database's use and every connection raises: in
+# "which may move: ..." and, with the rulings switched off, in "handed on ...,
+# which is not a 4-byte real widened", which the test says of such a column
+# alone. The column's name stays, and so does the rest of its line.
+plain() {
+  tr -d '\r' <"$work/$1.log" | sed -E \
+    -e 's/ \([0-9.]+s\)$//' \
+    -e '/^go: /d' -e '/^(ok|FAIL)[[:space:]]/d' -e '/^(PASS|FAIL)$/d' \
+    -e 's/(, which may move: )[^;]*/\1a figure/g' \
+    -e 's/(the (text|binary) read handed on )[^,]*(, which is not )/\1a figure\3/' >"$work/$1.plain"
+}
 
 {
   echo
@@ -104,7 +118,7 @@ plain() { tr -d '\r' <"$work/$1.log" | sed -E -e 's/ \([0-9.]+s\)$//' -e '/^(ok|
   plain windows
   plain linux
   if difference=$(diff "$work/windows.plain" "$work/linux.plain"); then
-    echo "The two sides say the same, times apart: $(wc -l <"$work/linux.plain" | tr -d ' ') lines each."
+    echo "The two sides say the same, but for the times and a figure that may move: $(wc -l <"$work/linux.plain" | tr -d ' ') lines each."
   else
     echo "The two sides do not say the same. Windows is \`<\`, Linux is \`>\`:"
     echo
