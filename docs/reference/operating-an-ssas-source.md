@@ -17,7 +17,7 @@ For the operator: the time limit, the retries, the log lines, the failures and t
 - **Compression.** Scoot asks the server to compress every reply, from the login on. There is no key for it, and scoot's own requests are never compressed.
 - A server with compression switched off answers without it, and is read all the same. Nothing in a run's output says whether a reply came compressed.
 - A compressed reply that cannot be decompressed fails the read as a bad response, naming the compression block by its number, and is not retried. A block that says it holds more than 16 MiB, or more than twice that compressed, is refused the same way.
-- No key gets round such a failure, and the next run can be expected to fail as this one did. There are two ways out:
+- No key gets round such a failure, and the next run can be expected to fail as this one did. `response_encoding: text` does not help: a reply in text is compressed too. There are two ways out:
   - The server stops compressing. Its administrator sets `Network\Responses\EnableCompression` to 0 in `msmdsrv.ini` and restarts it. That is the server's setting, so it holds for every client.
   - You go back to a release up to 0.3, which does not ask for compression. An older release refuses a state schema that a newer one has migrated: [When a run and a migration meet](state-schema.md#when-a-run-and-a-migration-meet).
 - Compressed replies were read from SSAS 2022 in both server modes. With compression switched off on the server, a trial build read one row from SSAS 2022 in each server mode, and scoot itself has read only a stand-in for the server: [what is tested](what-is-tested.md#an-ssas-source).
