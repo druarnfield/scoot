@@ -7,6 +7,7 @@ package binxml
 // text with encoding/xml.
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/xml"
 	"errors"
@@ -15,6 +16,7 @@ import (
 	"maps"
 	"math"
 	"math/big"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"slices"
@@ -465,28 +467,82 @@ func TestATypeTheServerDoesNotSendIsRead(t *testing.T) {
 	}
 }
 
+// cutWhole is the size, in bytes, under which a reply is cut at every byte.
+// A cut is decoded from the start, so the cost grows with the square of the
+// size: a reply at the limit costs some seconds under the race detector.
+const cutWhole = 8 << 10
+
+// tokenEnds writes a text reply as binary XML a tag or a text at a time, and
+// returns it and where each piece of it ended, which is the end of a token.
+func tokenEnds(t *testing.T, text string) (document []byte, ends []int) {
+	t.Helper()
+	var out bytes.Buffer
+	w := xmlatest.NewBinaryWriter(&out, xmlatest.BinaryOptions{})
+	for rest := text; rest != ""; {
+		n := strings.IndexByte(rest, '<')
+		if n == 0 {
+			n = strings.IndexByte(rest, '>') + 1
+		}
+		if n <= 0 {
+			n = len(rest)
+		}
+		if _, err := io.WriteString(w, rest[:n]); err != nil {
+			t.Fatal(err)
+		}
+		rest = rest[n:]
+		if at := out.Len(); at > 0 && (len(ends) == 0 || ends[len(ends)-1] != at) {
+			ends = append(ends, at)
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return out.Bytes(), ends
+}
+
+// cuts are the lengths a reply is cut to: every one when it is under
+// cutWhole. A larger one is cut at places drawn with a fixed seed, fewer the
+// larger it is: the end of a token, a byte to each side of it, and any byte.
+func cuts(document []byte, ends []int) []int {
+	if len(document) < cutWhole {
+		all := make([]int, len(document))
+		for i := range all {
+			all[i] = i
+		}
+		return all
+	}
+	random := rand.New(rand.NewPCG(591, uint64(len(document))))
+	var some []int
+	for range max(16, min(200, (8<<20)/len(document))) {
+		end := ends[random.IntN(len(ends))]
+		some = append(some, end-1, end, end+1, random.IntN(len(document)))
+	}
+	some = append(some, len(document)-1)
+	slices.Sort(some)
+	return slices.DeleteFunc(slices.Compact(some), func(cut int) bool { return cut >= len(document) })
+}
+
+// Every reply of the fake is cut, one added to fakeReplies too.
+//
 // A document that ends before its first element is whole by the grammar (the
 // root level may hold nothing), so the decoder gives a tree with nothing in
 // it. From the first element on, every cut is refused.
 func TestAReplyCutAtAnyByteIsRefusedByName(t *testing.T) {
-	boom := xmlatest.Error{Code: 0xC1000007, Description: "boom"}
-	for name, text := range map[string]string{
-		"every type":              everyType(),
-		"a fault":                 xmlatest.Fault(boom),
-		"an exception after rows": xmlatest.AfterRows(xmlatest.Rowset([]xmlatest.Field{{Name: "[n]", Type: "xsd:long"}}, aCell("[n]", "", "1")), xmlatest.Exception(boom)),
-		"a session begun":         xmlatest.OwnReplies()["a session begun"],
-		"the challenge":           xmlatest.OwnReplies()["the challenge"],
-	} {
+	replies := fakeReplies(t)
+	for _, name := range slices.Sorted(maps.Keys(replies)) {
 		t.Run(name, func(t *testing.T) {
-			document := fakeBinary(t, text, xmlatest.BinaryOptions{})
-			readsAs(t, document, written(t, twinTree(t, text)))
-			// The first element follows the declaration of its own name.
-			first := strings.Index(string(document), "E\x00n\x00v\x00e\x00l\x00o\x00p\x00e\x00\xEF\x01\x02\x03\xF8\x01")
-			if first < 0 {
-				t.Fatal("the reply's first element is not where it was")
+			t.Parallel()
+			document, ends := tokenEnds(t, replies[name])
+			if tree, err := Decode(document); err != nil || len(tree.Content) == 0 {
+				t.Fatalf("the whole reply is not read: %v", err)
 			}
-			first += len("E\x00n\x00v\x00e\x00l\x00o\x00p\x00e\x00\xEF\x01\x02\x03")
-			for cut := range document {
+			// The first element follows the first qname's definition, whose
+			// three names have one byte each.
+			first := bytes.IndexByte(document, 0xEF) + 4
+			if first >= len(document) || document[first] != 0xF8 {
+				t.Fatal("the reply's first element is not where the writer puts it")
+			}
+			for _, cut := range cuts(document, ends) {
 				tree, err := Decode(document[:cut])
 				if err == nil && cut <= first && tree != nil && len(tree.Content) == 0 {
 					continue
@@ -500,5 +556,32 @@ func TestAReplyCutAtAnyByteIsRefusedByName(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// The fake can write a reply that opens with a document type declaration,
+// which no server was seen to send and the decoder refuses on purpose.
+func TestAReplyWithADoctypeIsRefusedByName(t *testing.T) {
+	reply := xmlatest.Rowset([]xmlatest.Field{{Name: "[n]", Type: "xsd:long"}}, aCell("[n]", "", "1"))
+	plain := fakeBinary(t, reply, xmlatest.BinaryOptions{})
+	for _, doctype := range []string{
+		`<!DOCTYPE root>`,
+		`<!DOCTYPE root SYSTEM "s">`,
+		`<!DOCTYPE root PUBLIC "p" "s" [<!ENTITY e "v">]>`,
+	} {
+		document := fakeBinary(t, doctype+reply, xmlatest.BinaryOptions{})
+		// The declaration stands between the header and the rest.
+		at := 0
+		for document[at] == plain[at] {
+			at++
+		}
+		if !bytes.HasSuffix(document, plain[at:]) {
+			t.Fatalf("%s: what follows it is not the reply", doctype)
+		}
+		tree, err := Decode(document)
+		var refused *Error
+		if tree != nil || !errors.As(err, &refused) || refused.Offset != at || !strings.Contains(refused.Reason, "a document type declaration") {
+			t.Errorf("%s: a tree: %t, the error: %v; want byte %d refused as a document type declaration", doctype, tree != nil, err, at)
+		}
 	}
 }

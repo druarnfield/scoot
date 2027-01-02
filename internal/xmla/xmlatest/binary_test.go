@@ -240,6 +240,21 @@ func TestADocumentIsWrittenInTheGrammarsTokens(t *testing.T) {
 	}
 }
 
+// 2.1.3: the name, then the system id, the public id and the subset, each
+// when there is one.
+func TestADoctypeIsWrittenInTheGrammarsTokens(t *testing.T) {
+	for doctype, declaration := range map[string]string{
+		`<!DOCTYPE r>`:                    "FC 01 7200",
+		`<!DOCTYPE r SYSTEM 's'>`:         "FC 01 7200 FB 01 7300",
+		`<!DOCTYPE r PUBLIC "p" "s" [>]>`: "FC 01 7200 FB 01 7300 FA 01 7000 F9 01 3E00",
+	} {
+		got := binary(t, doctype+"<r/>", xmlatest.BinaryOptions{})
+		if want := hexBytes(t, headerBytes+declaration+"F0 01 7200 EF 00 00 01 F8 01 F7"); string(got) != want {
+			t.Errorf("%s:\ngot  %X\nwant %X", doctype, got, want)
+		}
+	}
+}
+
 // valueBytes is what a cell's value is written as: what a reply of one cell
 // has more than the reply whose cell is empty.
 func valueBytes(t *testing.T, xsdType, text string, sendAs xmlatest.BinaryType) string {
