@@ -11,7 +11,7 @@ There are three kinds of test (the step 1 spec, Testing Decisions), and one comm
 | `make lint-workflows`, `make lint-shell` | `actionlint` over `.github/workflows/` and `shellcheck` over every tracked `*.sh`: the two lints of `make check`, alone | Nothing |
 | `make test-lint` | That those two lints fail on a workflow with an undefined step output and on a script with an unquoted variable in a test | Nothing |
 | `make test-documents-only` | That `scripts/documents-only.sh` says of a change whether it is to documents alone, which is what lets pull request CI skip its heavy jobs | Nothing |
-| `make test-set-version` | That `scripts/set-version.sh` sets a release's version in each form a page holds it, leaves history as it is, and writes nothing when a page holds the old version in a form it does not know | Nothing |
+| `make test-set-version` | That `scripts/set-version.sh` sets a release's version in each form a page holds it, leaves history as it is, and writes nothing when a page holds the old version in a form it does not know; and that the repository's own pages, in a copy, hold it in no such form | Nothing |
 | `make test-one RUN='<pattern>' PKG=./internal/<package>` | The tests of one package whose names match the pattern, against the test databases | Docker |
 | `make bench-ssas` | The SSAS benchmarks, which no test run includes: [Benchmarks](benchmarks.md) | Nothing |
 | `make measure-run-record` | What the run record's queries and its migration take on a large run record, which no test run includes: [The run record's indexes](run-record-indexes.md) | Docker |
