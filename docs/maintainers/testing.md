@@ -223,7 +223,7 @@ CI runs both on a `windows-2022` runner, one job per server mode, when a change 
 | `SCOOT_TEST_SSAS_ADMIN_USER`, `_ADMIN_PASSWORD` | An SSAS administrator. The live suite uses it for the lock conflict on Tabular alone, which is skipped without it. The SSAS read floor's job makes its databases with it, in both modes |
 | `SCOOT_TEST_SSAS_ADOMD` | The path of `adomd.ps1` as `setup.ps1` placed it, beside ADOMD.NET, readable by the SSAS account. It enables the comparison with ADOMD.NET |
 | `SCOOT_TEST_SSAS_VM` | Set by `scripts/ssas-vm.sh` alone: the servers are the test VM's, and the `TestVM…` cases run. With it set, a missing server fails them |
-| `SCOOT_TEST_SSAS_WSL_HOST` or `SCOOT_TEST_SSAS_WSL_FAILED` | Set by `scripts/ssas-runner/wsl.ps1` alone, and read by the SSAS read floor for its line from Linux: the address at which Linux under WSL 2 reaches the server, or why there is none. `floor.sh` puts the second in place of the first when it cannot copy the Linux binaries. The live suite reads neither |
+| `SCOOT_TEST_SSAS_WSL_HOST` or `SCOOT_TEST_SSAS_WSL_FAILED` | Set by `scripts/ssas-runner/wsl.ps1`, and read by the SSAS read floor for its line from Linux: the address at which Linux under WSL 2 reaches the server, or why there is none. `floor.sh` puts the second in place of the first when it cannot copy the Linux binaries. The live suite reads neither |
 | `SCOOT_TEST_SSAS_REQUIRE` | `tabular` or `multidimensional`: a missing server of that mode, or a missing administrator for the lock conflict, is a failure and not a skip |
 
 With them set:
