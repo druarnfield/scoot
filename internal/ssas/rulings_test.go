@@ -3,6 +3,7 @@ package ssas_test
 import (
 	"reflect"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/druarnfield/scoot/internal/ssas"
@@ -47,25 +48,54 @@ func TestARealANaNAndNegativeZeroAreStagedAsRuled(t *testing.T) {
 		t.Errorf("the extract's column types are %v, want a BIGINT and two DOUBLEs", got)
 	}
 	got := table(t, db, `SELECT "t[single]"::VARCHAR, "t[ratio]"::VARCHAR FROM extract ORDER BY "t[id]"`)
+	if len(got) != len(want) {
+		t.Fatalf("staged %d rows, want %d: %v", len(got), len(want), got)
+	}
 	for i, w := range want {
-		if i >= len(got) || got[i][0] != w[1] || got[i][1] != w[2] {
+		if got[i][0] != w[1] || got[i][1] != w[2] {
 			t.Errorf("%s: staged %v, want a real of %s and a double of %s", w[0], got[i], w[1], w[2])
 		}
-	}
-	if len(got) != len(want) {
-		t.Errorf("staged %d rows, want %d", len(got), len(want))
 	}
 }
 
 // A cell of a measure column, which declares no type, is ruled by its own
-// type: read as a double, a real cell is the real and a negative zero is 0;
-// read as text, each stays as the server printed it.
+// type: read as a double, a real cell is the real and a negative zero is 0,
+// in a decimal cell as in one of the two floating types; read as text, each
+// stays as the server printed it.
 func TestTheRulingsHoldForAMeasureCell(t *testing.T) {
-	document := cells("float 1.00000001E-1", "double 1.00000001E-1", "float -0", "double -0", "float NaN", "double NaN")
+	document := cells("float 1.00000001E-1", "double 1.00000001E-1", "float -0", "double -0", "float NaN", "double NaN",
+		"decimal -0", "decimal -0.0000", "decimal -0.5")
 
 	db, err := stageAs(t, document, ssas.Reading{})
-	expectStaged(t, db, err, "DOUBLE", "0.10000000149011612", "0.100000001", "0.0", "0.0", "nan", "nan")
+	expectStaged(t, db, err, "DOUBLE", "0.10000000149011612", "0.100000001", "0.0", "0.0", "nan", "nan", "0.0", "0.0", "-0.5")
 
 	db, err = stageAs(t, document, ssas.Reading{As: ssas.AsText})
-	expectStaged(t, db, err, "VARCHAR", "1.00000001E-1", "1.00000001E-1", "-0", "-0", "NaN", "NaN")
+	expectStaged(t, db, err, "VARCHAR", "1.00000001E-1", "1.00000001E-1", "-0", "-0", "NaN", "NaN", "-0", "-0.0000", "-0.5")
+}
+
+// A real cell past the range of a 4-byte real is refused however the measure
+// is read, as text too: the cell is read by its own type first. One too small
+// for a real is 0, and keeps its printed text.
+func TestAMeasureCellPastARealsRangeIsRefusedUnderEveryReading(t *testing.T) {
+	for _, as := range []ssas.Reading{{}, {As: ssas.AsText}} {
+		t.Run(as.String(), func(t *testing.T) {
+			db, err := stageAs(t, cells("float 1.5", "float 1.E39"), as)
+			if err == nil {
+				t.Fatalf("Stage read the cell: %v", table(t, db, "SELECT * FROM extract"))
+			}
+			for _, says := range []string{"row 2", `column "` + measure + `"`, "the value is not a 4-byte real"} {
+				if !strings.Contains(err.Error(), says) {
+					t.Errorf("the error does not say %q: %v", says, err)
+				}
+			}
+			if strings.Contains(err.Error(), "1.E39") {
+				t.Errorf("the error holds the value: %v", err)
+			}
+		})
+	}
+
+	db, err := stageAs(t, cells("float 1.E-46"), ssas.Reading{})
+	expectStaged(t, db, err, "DOUBLE", "0.0")
+	db, err = stageAs(t, cells("float 1.E-46"), ssas.Reading{As: ssas.AsText})
+	expectStaged(t, db, err, "VARCHAR", "1.E-46")
 }

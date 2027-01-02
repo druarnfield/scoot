@@ -44,6 +44,7 @@ var rulingCases = []struct {
 
 	{"a real, negative zero", "xsd:float", "-0", 0},
 	{"a real, negative zero with an exponent", "xsd:float", "-0.E0", 0},
+	{"a real, a number too small for a real", "xsd:float", "1.E-46", 0},
 	{"a real, a negative too small for a real", "xsd:float", "-1.E-46", 0},
 	{"a double, negative zero", "xsd:double", "-0", 0},
 	{"a double, negative zero with an exponent", "xsd:double", "-0.E0", 0},
