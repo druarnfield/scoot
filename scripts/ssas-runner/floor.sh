@@ -5,12 +5,13 @@
 # that setup.ps1 and floor-databases.ps1 set up: builds both sides and the
 # .NET driver's program and measures each line of the server mode MODE: both
 # parts, or with PART floor the floor's own statements, and each beside its
-# playback, and with reported what is held to nothing; or the one line STATEMENT names, such as dense, or dense
-# at 100 Mbit/s (they are in internal/tools/ssasfloor/lines.go). The line from
-# Linux needs wsl.ps1 run before, and the Linux binaries, which floor-build.sh
-# makes on Linux, in .cache/ssas-read-floor/linux. Run by make test-ssas-floor.
+# playback, and with reported what is held to nothing; or the one line
+# STATEMENT names, such as dense, or dense at 100 Mbit/s (they are in
+# internal/tools/ssasfloor/lines.go). The line from Linux needs wsl.ps1 run
+# before, and the Linux binaries, which floor-build.sh makes on Linux, in
+# .cache/ssas-read-floor/linux. Run by make test-ssas-floor.
 set -euo pipefail
-[ $# -ge 1 ] && [ $# -le 2 ] || { sed -n '2,11p' "$0"; exit 2; }
+[ $# -ge 1 ] && [ $# -le 2 ] || { sed -n '2,12p' "$0"; exit 2; }
 mode=$1 part=${2:-} statement=${STATEMENT:-}
 
 cd "$(dirname "$0")/../.."
