@@ -101,8 +101,9 @@ const (
 // beside them and held to nothing (the SSAS reader spec, section 11). The
 // driver pays over a second a process for its start, so it is read on the
 // four statements alone: each takes it more than 4 seconds. The line from
-// Linux is the last of its mode, so that WSL's virtual machine, which starts
-// with its first read, runs beside no other line.
+// Linux is the last of its mode, so that WSL's virtual machine runs beside no
+// other line: floor.sh shuts it down before the first, and it starts again
+// with this line's first read.
 var lines = []line{
 	{statement: tabularDense, arms: bothBuilds, rounds: 5},
 	{statement: tabularEmpty, arms: bothBuilds, rounds: 5},
