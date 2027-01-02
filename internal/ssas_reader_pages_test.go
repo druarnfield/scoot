@@ -123,3 +123,28 @@ func TestTheOperatingPageHasTheRefusalsOfALongReply(t *testing.T) {
 	}
 	pageHas(t, operatingSSAS, "", "A statement's reply has no such limit")
 }
+
+// Each ruling of the decompressor's cases is an entry of the departures page,
+// under the heading of its kind and by the case's name, and what scoot
+// refuses by design is not said to be left alone elsewhere on the page.
+func TestTheDeparturesPageHasEveryRuling(t *testing.T) {
+	t.Parallel()
+	heading := map[string]string{"serverDeparts": "## Departures", "refusedByDesign": "## Refused by design"}
+	rulings := regexp.MustCompile(`(?m)^\t"([a-z0-9-]+)": +(serverDeparts|refusedByDesign),$`).FindAllStringSubmatch(readDoc(t, "internal/xmla/documents_test.go"), -1)
+	if len(rulings) < 3 {
+		t.Fatalf("%d rulings were found, want at least 3: this test does not read the table", len(rulings))
+	}
+	for _, m := range rulings {
+		pageHas(t, departuresPage, heading[m[2]], "`"+m[1]+"`")
+	}
+	pageHas(t, departuresPage, "## Refused by design",
+		"[MS-SSAS] section 3.2.5", "exactly four bytes", "every flag of the last flag word read has been used",
+		"[MS-SSAS] section 2.1.4", "more than 16 MiB of original data", "more than twice that compressed",
+		"no size read from the wire is trusted", "65,535")
+	// The two documents do not agree on one length, and a maintainer who
+	// reads the other one must not "correct" scoot.
+	pageHas(t, departuresPage, "## Where two documents disagree",
+		"[MS-SSAS] section 3.2.5", "[MS-XCA] section 2.4.4", "below 22", "`klauspost/compress/xpress`",
+		"`match-length-24-in-16-bits`", "`match-length-11-in-16-bits`", "`match-length-3-in-16-bits`")
+	pageLacks(t, departuresPage, "None yet.\n", "does not look at what the algorithm left unread", "**The size of a block.**")
+}
