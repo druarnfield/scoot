@@ -2,8 +2,9 @@
 # Tests for land.sh, integration.sh, launch.sh and wait-any.sh against a throwaway repository,
 # a bare origin and stub gh / herdr commands. Run: scripts/agents/land_test.sh
 # Each check is given the status of the command or condition just before it,
-# on purpose: the $? that SC2319 and SC2181 flag is what the check reads.
-# shellcheck disable=SC2319,SC2181
+# on purpose: the $? that SC2319 and SC2181 flag is what the check reads. A
+# command given in single quotes (SC2016) is expanded by the shell that runs it.
+# shellcheck disable=SC2319,SC2181,SC2016
 set -uo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 fails=0
@@ -46,7 +47,7 @@ H
   chmod +x "$T/bin/gh" "$T/bin/herdr"
   export FAKE_LOG="$T/log" PATH="$T/bin:$PATH" AGENT_STATE="$T/state" \
     INTEGRATION_BRANCH=feat/int LAND_POLL=0
-  unset FAKE_CONCLUSION FAKE_RUN_RESULT FAKE_RUN_ID FAKE_PASSED_RUN FAKE_FAILED_RUNS FAKE_GH_DOWN FAKE_AGENTS LEDGER_FILE KEEP_TABS
+  unset FAKE_CONCLUSION FAKE_RUN_RESULT FAKE_RUN_ID FAKE_PASSED_RUN FAKE_FAILED_RUNS FAKE_GH_DOWN FAKE_AGENTS LEDGER_FILE KEEP_TABS AFTER_LAND
   : >"$FAKE_LOG"
   git init -q --bare "$T/origin.git"
   git init -q -b feat/int "$T/main"
@@ -311,5 +312,84 @@ check "KEEP_TABS=1: exits 0" $rc
 grep -q '^herdr worktree remove' "$FAKE_LOG"; [ $? -ne 0 ]; check "KEEP_TABS=1: the workspace stays" $?
 grep -q 'issue close 7' "$FAKE_LOG"; check "KEEP_TABS=1: the ticket is closed all the same" $?
 grep -q 'kept.*herdr worktree remove --workspace w9' <<<"$out"; check "KEEP_TABS=1: says how to remove it later" $?
+
+# 16. wait-any.sh --or waits on a command beside the files, and says which
+# came. The command is left running; if it exits with a failure it is started
+# again at the next look.
+setup
+export T # the commands below write under it
+mkdir "$T/fast"; printf '#!/usr/bin/env bash\nexec /bin/sleep 0.1\n' >"$T/fast/sleep"; chmod +x "$T/fast/sleep"
+waits() { PATH="$T/fast:$PATH" WAIT_SECONDS=${SECS:-20} timeout 20 "$here/wait-any.sh" "$@"; }
+out=$(waits --or 'echo 28' 8 2>&1); rc=$?
+check "a command that succeeds: exits 0" $rc
+[ "$out" = "COMMAND echo 28
+28" ]; check "a command that succeeds: says which, and prints its output" $?
+out=$(waits 8 --or 'echo 28' 2>&1); rc=$?
+check "--or after the names: taken all the same" $rc
+out=$(waits --or 'echo try >>"$T/tries"; echo "look $(wc -l <"$T/tries")"; [ "$(wc -l <"$T/tries")" -ge 3 ]' 8 2>&1); rc=$?
+check "a command that fails first: run again until it succeeds" $rc
+grep -qx 'look 3' <<<"$out" && ! grep -qx 'look 1' <<<"$out"; check "a command that fails first: only the output of the run that succeeded" $?
+out=$(waits --or 'echo start >>"$T/starts"; /bin/sleep 1' 8 2>&1); rc=$?
+check "a command that takes a while: waited for" $rc
+[ "$(wc -l <"$T/starts")" = 1 ]; check "a command that takes a while: left running, not started again" $?
+out=$(waits --or '/bin/sleep 60' 7 2>&1); rc=$?
+check "a report beside a command that has not ended: exits 0" $rc
+grep -qx "REPORT $AGENT_STATE/reports/7.md" <<<"$out"; check "a report beside a command: returned" $?
+# A report written while the command runs. What the command started is stopped
+# with it: a process left behind would hold the caller's pipe open.
+out=$(waits --or '/bin/sleep 60 & echo $! >"$T/child"; echo "DONE #8" >"$AGENT_STATE/reports/8.md"; wait' 8 2>&1); rc=$?
+check "a report written while the command runs: exits 0" $rc
+grep -qx "REPORT $AGENT_STATE/reports/8.md" <<<"$out"; check "a report written while the command runs: returned" $?
+! kill -0 "$(cat "$T/child")" 2>/dev/null; check "a report written while the command runs: what the command started is stopped" $?
+rm "$AGENT_STATE/reports/8.md" "$T/child"
+out=$(SECS=1 waits --or '/bin/sleep 60 & echo $! >"$T/child"; wait' 8 2>&1); rc=$?
+[ $rc -eq 1 ] && grep -q 'timed out' <<<"$out"; check "neither comes: times out" $?
+! kill -0 "$(cat "$T/child")" 2>/dev/null; check "neither comes: what the command started is stopped" $?
+rm "$T/child"
+PATH="$T/fast:$PATH" "$here/wait-any.sh" --or '/bin/sleep 60 & echo $! >"$T/child"; wait' 8 >/dev/null 2>&1 &
+waiter=$!
+for _ in {1..50}; do [ -s "$T/child" ] && break; /bin/sleep 0.1; done
+kill "$waiter"; wait "$waiter" 2>/dev/null
+/bin/sleep 0.2
+[ -s "$T/child" ] && ! kill -0 "$(cat "$T/child")" 2>/dev/null; check "the wait is stopped: what the command started is stopped" $?
+out=$(waits --or 'no-such-command-622' 8 2>&1); rc=$?
+[ $rc -eq 2 ] && grep -q 'cannot be run.*no-such-command-622' <<<"$out"; check "a command that is not there: refused, not waited on" $?
+out=$(waits 8 --or 2>&1); [ $? -eq 2 ]; check "--or with no command: exits 2" $?
+out=$(waits --or '' 8 2>&1); [ $? -eq 2 ]; check "--or with an empty command: exits 2" $?
+out=$(waits --or true --or true 8 2>&1); [ $? -eq 2 ]; check "--or twice: exits 2" $?
+out=$(waits --or true 2>&1); [ $? -eq 2 ]; check "--or and no name: exits 2" $?
+
+# 17. AFTER_LAND is run once for each ticket that has landed and is closed,
+# with its number or name. Its failure does not fail the landing.
+setup
+git -C "$T/main" worktree add -q -b ticket/8-y "$T/tk8" feat/int
+commit_on "$T/tk" f; commit_on "$T/tk8" h
+printf 'DONE #8\n' >"$AGENT_STATE/reports/8.md"
+printf '#!/usr/bin/env bash\necho "after $*" >>"$FAKE_LOG"\n' >"$T/bin/after"; chmod +x "$T/bin/after"
+out=$(AFTER_LAND=after "$here/land.sh" 7 8 2>&1); rc=$?
+check "AFTER_LAND: exits 0" $rc
+[ "$(grep -E '^(after|gh issue close) ' "$FAKE_LOG" | grep -oE '^(after|gh issue close) [0-9]+' | tr '\n' ,)" = 'gh issue close 7,after 7,gh issue close 8,after 8,' ]
+check "AFTER_LAND: once for each ticket, after it is closed, with its number" $?
+setup
+git -C "$T/main" worktree add -q -b ticket/8-y "$T/tk8" feat/int
+commit_on "$T/tk" f; commit_on "$T/tk8" h
+printf 'DONE #8\n' >"$AGENT_STATE/reports/8.md"
+out=$(AFTER_LAND='echo "labelled $1"; false' "$here/land.sh" 7 8 2>&1); rc=$?
+check "AFTER_LAND fails: the landing does not" $rc
+grep -q 'AFTER_LAND failed (exit 1) for #7' <<<"$out" && grep -q 'AFTER_LAND failed (exit 1) for #8' <<<"$out"; check "AFTER_LAND fails: said for each ticket" $?
+grep -qx 'labelled 7' <<<"$out"; check "AFTER_LAND: a command with words of its own takes the number after them" $?
+grep -q 'LANDED #8' <<<"$out"; check "AFTER_LAND fails: the next ticket lands" $?
+setup
+git -C "$T/main" worktree add -q -b ticket/fix-y "$T/tkfix" feat/int
+commit_on "$T/tkfix" h
+printf 'DONE #fix\n' >"$AGENT_STATE/reports/fix.md"
+out=$(AFTER_LAND='/bin/sleep 5 >/dev/null 2>&1 & echo got' "$here/land.sh" fix 2>&1)
+grep -qx 'got fix' <<<"$out"; check "AFTER_LAND: work under a name is given the name" $?
+flock --nonblock "$AGENT_STATE/land.lock" true; check "AFTER_LAND: what it leaves running does not hold the landing lock" $?
+setup
+commit_on "$T/tk" f
+commit_on "$T/integ" g; git -C "$T/integ" push -q origin feat/int
+out=$(AFTER_LAND='echo ran' FAKE_RUN_RESULT=fail "$here/land.sh" 7 2>&1)
+grep -q '^ran' <<<"$out"; [ $? -ne 0 ]; check "AFTER_LAND: not run when the landing fails" $?
 
 echo; if [ "$fails" -eq 0 ]; then echo "all passed"; else echo "$fails failed"; exit 1; fi
