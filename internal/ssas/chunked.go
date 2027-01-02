@@ -48,6 +48,11 @@ type Chunked struct {
 	// Once says a failed attempt at the first chunk value's schema block is
 	// not tried again: `plan` reads it once.
 	Once bool
+	// ColumnsOnly says no row will be read: Begin's statement is asked as
+	// text whatever the connection says, since the schema block is the
+	// same in both response encodings (the SSAS reader spec #581, section
+	// 7).
+	ColumnsOnly bool
 	// Retried, when set, is told of each failed attempt that is tried
 	// again, when it fails. It may be called from several goroutines.
 	Retried func(Retry)
@@ -126,7 +131,11 @@ func (c *Chunked) Begin(ctx context.Context, conn *Connection) (*Statement, erro
 // begin is one attempt at the schema block of a chunk, and at finding that an
 // MDX chunk has no row.
 func (c *Chunked) begin(ctx context.Context, conn *Connection, chunk Chunk) (*Statement, error) {
-	st, err := conn.Query(ctx, chunk.Statement, c.TimeLimit)
+	send := conn.Query
+	if c.ColumnsOnly {
+		send = conn.queryAsText
+	}
+	st, err := send(ctx, chunk.Statement, c.TimeLimit)
 	if err != nil {
 		return nil, err
 	}

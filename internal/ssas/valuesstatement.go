@@ -41,8 +41,12 @@ func refusedAtColumns(format string, args ...any) error {
 // invalid among them. An answer of the wrong number of columns, or of a
 // column that cannot hold chunk values, is refused at its schema block with
 // its rows unread, and the connection carries no statement after it.
+//
+// The reply is asked as text whatever the connection says: a chunk value is
+// an identity, and a double in a string column may be spelled differently
+// in binary XML (the SSAS reader spec #581, section 7).
 func (c *Connection) ChunkValues(ctx context.Context, statement string, limit time.Duration) ([]ChunkValue, error) {
-	st, err := c.Query(ctx, statement, limit)
+	st, err := c.queryAsText(ctx, statement, limit)
 	if err != nil {
 		return nil, err
 	}

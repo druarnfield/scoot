@@ -320,7 +320,7 @@ func (f *Facts) readSource(ctx context.Context, s Subject) {
 	progress := s.Progress
 	progress.ValuesStatementRan = func() { f.Input.Source.ValuesStatementRan = true }
 	query, err := s.Connection.Open(ctx, queryOf(s.Pipeline), extract.Options{
-		TimeLimit: s.Pipeline.OwnTimeLimit(), Once: s.ColumnsOnly, Progress: progress,
+		TimeLimit: s.Pipeline.OwnTimeLimit(), Once: s.ColumnsOnly, ColumnsOnly: s.ColumnsOnly, Progress: progress,
 	})
 	var invalid *extract.InvalidChunkValuesError
 	var unwrappable *extract.UnwrappableQueryError

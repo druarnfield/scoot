@@ -116,6 +116,8 @@ var enums = map[string][]string{
 	"FTPSource.TLSMin":        TLSVersions,
 	"S3Source.TLSMin":         TLSVersions,
 
+	"SSASSource.ResponseEncoding": ResponseEncodings,
+
 	"PipelineFile.Language": {LanguageDAX, LanguageMDX},
 	"Chunks.Type":           {ChunkText, ChunkInteger, ChunkDate},
 	"PipelineFile.Strategy": strategies,

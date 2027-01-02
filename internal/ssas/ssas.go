@@ -33,6 +33,11 @@ type Config struct {
 	// or user@domain.
 	User     string
 	Password string
+	// Binary says each statement's reply is asked as binary XML, and text
+	// otherwise (the SSAS reader spec #581, section 8). It says what is
+	// asked: each reply is read as what it came as. A values statement and
+	// a read of columns are asked as text whatever it says (section 7).
+	Binary bool
 	// Trace, when set, is called with the plaintext of every frame the
 	// connection sends and receives. Nothing in it is redacted.
 	Trace func(TraceEvent)
@@ -160,7 +165,23 @@ type Statement struct {
 // that reaches it is stopped with a *TimeLimitError. Cancelling the context
 // stops the statement too, here and for as long as its rows are open. Either
 // way the socket is closed and the connection is of no further use.
+//
+// The reply is asked in the connection's response encoding.
 func (c *Connection) Query(ctx context.Context, statement string, limit time.Duration) (*Statement, error) {
+	as := xmla.Text
+	if c.cfg.Binary {
+		as = xmla.Binary
+	}
+	return c.query(ctx, statement, limit, as)
+}
+
+// queryAsText is Query with the reply asked as text whatever the connection
+// says: for a values statement and a read of columns.
+func (c *Connection) queryAsText(ctx context.Context, statement string, limit time.Duration) (*Statement, error) {
+	return c.query(ctx, statement, limit, xmla.Text)
+}
+
+func (c *Connection) query(ctx context.Context, statement string, limit time.Duration, as xmla.Encoding) (*Statement, error) {
 	if c.statement != nil {
 		return nil, errors.New("ssas: query while the statement before it is still open")
 	}
@@ -171,7 +192,7 @@ func (c *Connection) Query(ctx context.Context, statement string, limit time.Dur
 		stop(cause)
 		release()
 	}}
-	rows, err := c.conn.Query(own, statement)
+	rows, err := c.conn.QueryAs(own, statement, as)
 	if err != nil {
 		err = stopped(context.Cause(own), c.statementFailure(err))
 		st.stop(nil)

@@ -313,6 +313,13 @@ func (a *attempt) refusal(err error) error {
 	return err
 }
 
+// errNoPrintedText is why a cell read as the server printed it fails the
+// read when its reply came as binary XML: the client hands on no printed
+// text from one (xmla.Value.Text), and an empty text is never landed in its
+// place. It never holds the cell's value.
+var errNoPrintedText = errors.New("the cell came in a binary XML reply, which does not carry the text the server printed, " +
+	"and the column is read as text: set `response_encoding: text` on the source to read it as text")
+
 // refusalMark opens the error a statement raises for a value that does not
 // convert: the number of the attempt's refusal, in a form no column name or
 // type is written in.
@@ -340,6 +347,9 @@ func (a *attempt) Read(b *tablefunc.Batch) (bool, error) {
 				return false, a.disagree[col]
 			}
 			if kind := a.kinds[col]; kind == xmla.None {
+				if a.readings[col].As == AsText && v.Kind != xmla.Null && a.rows.Binary() {
+					return false, fmt.Errorf("column %s, row %d: %w", a.names[col], a.arrived, errNoPrintedText)
+				}
 				if err := a.readings[col].set(b, col, &v); err != nil {
 					return false, fmt.Errorf("column %s, row %d: %w", a.names[col], a.arrived, err)
 				}
