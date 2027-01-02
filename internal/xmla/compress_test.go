@@ -7,6 +7,7 @@ package xmla_test
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
@@ -180,4 +181,30 @@ func TestTheTraceOfACompressedReplyIsItsPlaintext(t *testing.T) {
 	if got := received[xmla.ActivityClose].String(); !strings.HasSuffix(got, "</soap:Envelope>") {
 		t.Errorf("the close's reply was traced as %q", got)
 	}
+}
+
+// Spec #581, section 3, as SSAS 2022 was seen to answer: with compression
+// asked for on every record, the first reply of the login is still plain and
+// every later reply is compressed, the session's and the statement's
+// included. The fake answers the same way.
+func TestSharedEveryReplyButTheLoginsFirstComesCompressed(t *testing.T) {
+	shared(t, func(t *testing.T, at target) {
+		var types []string
+		xmla.SeeReplies(t, func(_ xmla.Activity, contentType string) { types = append(types, contentType) })
+		conn, err := xmla.Open(context.Background(), at.cfg)
+		if err != nil {
+			t.Fatalf("Open: %v", err)
+		}
+		wantAnswers(t, at, conn)
+		if err := conn.Close(); err != nil {
+			t.Fatalf("Close: %v", err)
+		}
+
+		const plain, compressed = "text/xml", "application/xml+xpress"
+		// Two of the login, the session's beginning, the statement, the
+		// session's end.
+		if want := []string{plain, compressed, compressed, compressed, compressed}; !slices.Equal(types, want) {
+			t.Errorf("the replies came as %q, want %q", types, want)
+		}
+	})
 }
