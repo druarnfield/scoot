@@ -1,6 +1,8 @@
 package xmla
 
 import (
+	"bytes"
+	"io"
 	"testing"
 	"time"
 )
@@ -30,3 +32,34 @@ func EndSession(c *Conn) { c.endSession() }
 // SetDatabase makes the connection's next statements name another database.
 // A caller cannot: the database is fixed when the connection is opened.
 func SetDatabase(c *Conn, database string) { c.database = database }
+
+// Decompress is the decompressor's one interface, bytes in and bytes out, as
+// testdata/documents/README.md gives it.
+func Decompress(message []byte) ([]byte, error) { return decompress(message) }
+
+// SeeReplies calls seen with the TYPE of every message received, on any
+// connection, and the connection it came on, until the test ends.
+func SeeReplies(t *testing.T, seen func(c *Conn, activity Activity, contentType string)) {
+	replySeen = seen
+	t.Cleanup(func() { replySeen = nil })
+}
+
+// Block is one compression data block as it was read.
+type Block = readBlock
+
+// SeeBlocks calls seen with every compression block read, on any connection,
+// until the test ends.
+func SeeBlocks(t *testing.T, seen func(Block)) {
+	blockSeen = seen
+	t.Cleanup(func() { blockSeen = nil })
+}
+
+// DecompressFrom is Decompress for a message that arrives through a reader,
+// as the decode stage meets it.
+func DecompressFrom(r io.Reader) ([]byte, error) {
+	var out bytes.Buffer
+	if _, err := io.Copy(&out, &blockReader{r: r}); err != nil {
+		return nil, err
+	}
+	return out.Bytes(), nil
+}

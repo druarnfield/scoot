@@ -45,11 +45,15 @@ func TestARunRecoversWhenItsSocketIsCut(t *testing.T) {
 	for _, month := range []string{"1", "2", "3"} {
 		c.srv.Reply(monthOf(month), manyMonths(month, each))
 	}
-	c.recovers(t, int64(len(manyMonths("1", each))/2), 3*each, "Region")
+	// The replies come compressed, so the cut is counted in the bytes of a
+	// compressed chunk: with the login's few bytes before them, a whole
+	// chunk's worth lands inside the first chunk's reply.
+	compressed := len(xmlatest.Compress([]byte(manyMonths("1", each)), 0))
+	c.recovers(t, int64(compressed), 3*each, "Region")
 }
 
 // The rows are Adventure Works' internet sales, one chunk for each remainder
-// of the product's id, and each chunk is several MB.
+// of the product's id, and each chunk is several MB as text.
 func TestVMARunRecoversWhenItsSocketIsCut(t *testing.T) {
 	srv := xmlatest.OnVM(t, xmlatest.Tabular)
 	c := cubeOn(t, srv)
@@ -58,5 +62,7 @@ func TestVMARunRecoversWhenItsSocketIsCut(t *testing.T) {
 		` "Product", RELATED('Product'[Product Name]), "Description", RELATED('Product'[Description]),`+
 		` "Sales Amount", 'Internet Sales'[Sales Amount], "Order Date", 'Internet Sales'[Order Date])`,
 		"chunks: {type: integer, values: [0, 1, 2]}\nstrategy: full\n")
-	c.recovers(t, 1<<20, xmlatest.InternetSalesRows, "[Order Line]")
+	// Compressed, a chunk of several MB of text is a few hundred KB on the
+	// wire: the cut is at 64 KiB, inside the first.
+	c.recovers(t, 1<<16, xmlatest.InternetSalesRows, "[Order Line]")
 }

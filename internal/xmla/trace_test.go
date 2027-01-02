@@ -109,10 +109,12 @@ func TestTheTraceHoldsEveryActivityInBothDirections(t *testing.T) {
 	}
 }
 
+// Of a reply that is not compressed. A compressed reply's events are its
+// blocks, as TestTheTraceOfACompressedReplyIsItsPlaintext shows.
 func TestEachSealedFrameIsOneTraceEvent(t *testing.T) {
 	document := fixture(t, "tabular-dax-table.xml")
 	// The frames span the DIME records; the events follow the frames.
-	srv := xmlatest.Start(t, xmlatest.Options{FrameBytes: 100, RecordBytes: 33})
+	srv := xmlatest.Start(t, xmlatest.Options{FrameBytes: 100, RecordBytes: 33, NoCompression: true})
 	long := "EVALUATE t -- " + strings.Repeat("x", 7000)
 	srv.Reply(long, document)
 	var tr tracer
@@ -192,8 +194,10 @@ func TestTracingALargeResultBuffersNothing(t *testing.T) {
 	traced := 0
 	cfg := config(srv)
 	cfg.Trace = func(ev xmla.TraceEvent) {
-		if len(ev.Bytes) > 7268 {
-			t.Errorf("an event holds %d bytes, more than one frame", len(ev.Bytes))
+		// The reply is compressed: an event is a compression block's
+		// plaintext.
+		if len(ev.Bytes) > xmlatest.SSASBlockBytes {
+			t.Errorf("an event holds %d bytes, more than one block", len(ev.Bytes))
 		}
 		if ev.Activity == xmla.ActivityStatement && !ev.Sent {
 			traced += len(ev.Bytes)
@@ -209,8 +213,8 @@ func TestTracingALargeResultBuffersNothing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Query: %v", err)
 	}
-	if traced == 0 || traced > 2*7268 {
-		t.Errorf("%d of %d bytes were traced when the columns were known, want a frame or two", traced, len(document))
+	if traced == 0 || traced > 2*xmlatest.SSASBlockBytes {
+		t.Errorf("%d of %d bytes were traced when the columns were known, want a block or two", traced, len(document))
 	}
 	checkBigRowset(t, rows, n)
 	if traced != len(document) {

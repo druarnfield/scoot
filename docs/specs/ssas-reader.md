@@ -128,7 +128,7 @@ What a compressed reply is, as real SSAS 2022 sends it (**run**, #549, two runs 
 
 The decode stage sits where the client already chooses by a message's TYPE (the SSAS source spec's compression seam). The decoder copies a match in runs and not byte by byte: on a client of two cores that took a further 0.19 and 0.21 off the ratio on the larger cube's two statements, 0.76 to 0.57 and 0.69 to 0.48 (**run**, #550, on Azure). It adds no dependency.
 
-A block of equal sizes is always read as stored: the decoder cannot tell another case, and none was seen. **Not established:** a block with a compressed size above its original; an empty block; any compression level but the installer's 9. The decoder refuses a block with a compressed size above its original, naming the block, and does not guess.
+A block of equal sizes is always read as stored: the decoder cannot tell another case, and none was seen. **Not established:** a block with a compressed size above its original; an empty block; any compression level but the installer's 9. The decoder reads a block with a compressed size above its original as compressed data, by the algorithm of [MS-SSAS] 3.2.5, as the documents have it: a real server never sends one. (The owner's ruling of 2 January 2027 on the documents' cases, which replaces "refuses it, naming the block, and does not guess".)
 
 ### 5. The binary reader
 

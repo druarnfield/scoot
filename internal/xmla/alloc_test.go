@@ -19,11 +19,15 @@ import (
 // from the first working client, each rounded up to a whole number, so one
 // more allocation a row fails. Raise one only on purpose, and say why in the
 // commit.
+//
+// They fell when every reply came compressed (#582): a sealed frame costs
+// its allocations, a compressed reply is far fewer frames for its rows, and
+// the decode stage reads each block into buffers it keeps.
 var allocationCeilings = map[string]float64{
-	xmlatest.NarrowTyped.Name: 9,
-	xmlatest.WideMixed.Name:   34,
-	xmlatest.LongStrings.Name: 20,
-	xmlatest.UntypedMDX.Name:  17,
+	xmlatest.NarrowTyped.Name: 8,
+	xmlatest.WideMixed.Name:   31,
+	xmlatest.LongStrings.Name: 9,
+	xmlatest.UntypedMDX.Name:  15,
 }
 
 // streamed is a workload's rows, at the schema block, from a fake that writes
