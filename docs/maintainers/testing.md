@@ -92,6 +92,8 @@ Beside it `make check` runs `actionlint` over `.github/workflows/` and `shellche
 
 `compose.yaml` is the one compose file, used locally and in CI. `make databases` starts it and waits until each service answers; `make databases-down` stops them and deletes their data.
 
+A health check is what `make databases` waits for, and each poll of one is a `docker exec`. So each polls every 2 to 5 seconds while its service starts (`start_interval`, for as long as `start_period` at most), and every 30 seconds once it is healthy: a set that is up for days costs the Docker daemon next to nothing. `start_interval` needs Docker Engine 25 or later. A new service does the same, or `make test-databases` fails. The two SQL Servers run under an init (`init: true`), which reaps a health check's `sqlcmd` that timed out.
+
 The fixtures the services mount are not read from the tree: `make databases` first copies them from `internal/testdb/testdata/` into one directory outside every worktree, `SCOOT_TEST_FIXTURES` (by default `~/.cache/scoot-test`), and `compose.yaml` mounts them from there. A path inside the tree differs from worktree to worktree, and compose would recreate the shared containers each time another tree started them; from one directory, every tree at the same commit gives each service the same definition. A file is rewritten only when it differs, and in place, since a running container holds the file it mounts. `make test-databases` checks all of this without starting a container. Started by hand, `docker compose up` needs `make databases-fixtures` first.
 
 | Service | Is | Published on |
@@ -128,7 +130,7 @@ A server in a container cannot be made to go silent, so the tests that need that
 
 What goes wrong in a fetch is not tested against the `sftp` container, which cannot stop at an exact byte. `internal/filesource/fakesource` is a file source in the test's own process: a `Server` holds files in memory, each `Connect` is a driver that passes the shared suite of the kinds (`internal/filesource/drivertest`), and `Fail` has a fetch be cut, stall, end short or end in an end-of-file error after so many bytes, with a hook that can change the files meanwhile. `internal/extract/fetch_faults_test.go` holds every rule of a fetch against it (the attempts, the silent minute, the count of the bytes, the second listing, the cancel, the free space), through `extract.OverDriver`, which only tests can call. They need DuckDB and no database, so the Windows job runs them. `internal/fetched` has the tests of the folder's lock, one of which kills a process that holds a folder; they run on Windows too.
 
-Another service, `oracle-codepage`, is opt-in: an Oracle Free 26ai whose pluggable database `FREEPDB1` has the character set `WE8MSWIN1252`, on `127.0.0.1:11522`. `make databases` does not start it and CI does not run it. `make database-codepage` starts it, `make database-codepage-stop` stops it, and `make test-one-codepage` is `make test-one` with the Oracle tests reading it. Read `docs/agents/oracle-codepage.md` first.
+Another service, `oracle-codepage`, is opt-in: an Oracle Free 26ai whose pluggable database `FREEPDB1` has the character set `WE8MSWIN1252`, on `127.0.0.1:11522`. `make databases` does not start it and CI does not run it. `make database-codepage` starts it, `make database-codepage-stop` stops it and keeps its container and data, `make database-codepage-down` removes both, and `make test-one-codepage` is `make test-one` with the Oracle tests reading it. Read `docs/agents/oracle-codepage.md` first.
 
 The ports are away from 1433 and 1521 so your own servers can keep those. Change one with `SCOOT_TEST_MSSQL_PORT`, `SCOOT_TEST_MSSQL2017_PORT`, `SCOOT_TEST_ORACLE_PORT`, `SCOOT_TEST_ORACLE_TCPS_PORT`, `SCOOT_TEST_SFTP_PORT`, `SCOOT_TEST_FTP_PORT`, `SCOOT_TEST_FTP_IMPLICIT_PORT` or `SCOOT_TEST_FTP_PLAIN_PORT`, and the store's two with `SCOOT_TEST_S3_PORT` and `SCOOT_TEST_S3_TLS_PORT`. The containers' password is a throwaway in the Makefile and the compose file; it guards nothing, because the containers hold only what the tests create.
 
@@ -168,6 +170,15 @@ Go compiles each package's tests into one test binary. On SQL Server 2019 and 20
 - Tests of one binary still run in parallel and share its database, each with its own project name and schema (below).
 
 Oracle is a source only: scoot keeps no state there, so there is nothing whose shape one checkout can change under another. Every binary shares the schema `SCOOT_TEST`, which the harness creates once and keeps, and each test's objects there have a prefix of their own. The first Oracle fixture of a binary sweeps what killed runs left: tables, views and types in `SCOOT_TEST` named `T_…` and users named `T_`, ten letters and `_…`, that are more than three hours old.
+
+## Each test binary has a temporary directory of its own
+
+`testdb.Main` also gives the binary a directory `scoot-testrun-…` in the system's temporary directory and points `TMPDIR` (`TMP` and `TEMP` on Windows) at it, so every `t.TempDir()`, and what a process the tests start writes there, is inside it. Go removes a test's folder when the test ends, whether it passed or failed, but not when a signal or a timeout stops it, and a crash-safety test builds scoot in one: 124 MB each time.
+
+- The directory goes when the binary exits: after the tests pass or fail, and on `SIGINT` or `SIGTERM`.
+- A binary that dies without the chance to clean up (a test timeout, `SIGKILL`) leaves it. Every binary's start-up removes each one that is more than three hours old, as it does the databases.
+- A `go-build…` directory beside it is the `go` command's own. `go` removes it after a pass, a failure, a timeout and Ctrl-C, and leaves it when `go` itself ends by `SIGTERM` or `SIGKILL`. Nothing in the repository removes those: one may be another program's that is running. Remove them by hand when no `go` command runs.
+- A package whose test main is not `testdb.Main` has none of this.
 
 ## Writing an integration test
 

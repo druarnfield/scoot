@@ -4,8 +4,9 @@
 # configuration hash for each service, which is what it compares to decide
 # whether to recreate a container, and every file a service mounts is one
 # `make databases-fixtures` put in place; and that `make databases` refuses to
-# recreate a container that is there. Needs docker compose, jq and make; starts
-# no container. Run: scripts/databases_test.sh
+# recreate a container that is there; and that a health check polls fast only
+# while its service starts. Needs docker compose, jq and make; starts no
+# container. Run: scripts/databases_test.sh
 # Each check is given the status of the command or condition just before it,
 # on purpose: the $? that SC2319 and SC2181 flag is what the check reads.
 # shellcheck disable=SC2319,SC2181
@@ -91,6 +92,27 @@ while read -r source; do
 done <"$T/moved"
 check "SCOOT_TEST_FIXTURES moves the directory" "$moved"
 
+# Each poll of a health check is a `docker exec`, for as long as the containers
+# run, which is days: fast while a service starts, so that `make databases`
+# does not wait for nothing, and slow once it is healthy. Of every service,
+# the opt-in ones too. compose prints a duration as 1h2m3s.
+compose a --profile '*' config --format json >"$T/all.json"
+jq -r 'def seconds: [scan("([0-9.]+)(ms|h|m|s)") | (.[0] | tonumber) * {"h":3600,"m":60,"s":1,"ms":0.001}[.[1]]] | add // 0;
+  .services | to_entries[] | .key as $name | (.value.healthcheck // {})
+  | select(((.interval // "") | seconds) < 30 or ((.interval // "") | seconds) > 60
+      or ((.start_interval // "") | seconds) < 2 or ((.start_interval // "") | seconds) > 5
+      or ((.start_period // "") | seconds) < 60)
+  | "     \($name): interval \(.interval), start_interval \(.start_interval), start_period \(.start_period)"' \
+  "$T/all.json" >"$T/polls"
+[ $? -eq 0 ] && [ "$(jq '.services | length' "$T/all.json")" -gt 9 ] && [ ! -s "$T/polls" ]
+check "every health check polls each 2 to 5 s while its service starts, and each 30 to 60 s after" $?
+cat "$T/polls"
+
+# SQL Server is the first process of its container and reaps no child that is
+# not its own, so a health check's sqlcmd that timed out would stay a zombie.
+[ "$(jq -r '[.services[] | select(.image | test("mssql/server")) | .init] | tostring' "$T/all.json")" = '[true,true]' ]
+check "each SQL Server runs under an init that reaps its health check" $?
+
 # The guard, with a docker whose `ps` lists what the test says is there.
 real=$(command -v docker)
 mkdir -p "$T/bin"
@@ -120,6 +142,14 @@ make -s -C "$T/a" databases-guard DATABASE_SET=12 >/dev/null 2>&1; [ $? -ne 0 ]
 check "DATABASE_SET is 1 to 9" $?
 grep -q 'SCOOT_TEST_MSSQL_PORT=12433 SCOOT_TEST_MSSQL2017_PORT=12434 SCOOT_TEST_ORACLE_PORT=12521' <<<"$(make -n -C "$T/a" databases DATABASE_SET=2 2>/dev/null)"
 check "DATABASE_SET=2 has ports of its own" $?
+
+# The opt-in Oracle: stop keeps its container and data, and down removes both
+# and nothing of another service.
+recipe() { make -n -C "$T/a" "$@" 2>/dev/null | grep 'docker compose'; }
+grep -q ' stop oracle-codepage$' <<<"$(recipe database-codepage-stop)"
+check "database-codepage-stop stops the opt-in Oracle alone and removes nothing" $?
+grep -q ' down --volumes oracle-codepage$' <<<"$(recipe database-codepage-down)"
+check "database-codepage-down removes the opt-in Oracle alone, with its data" $?
 
 [ "$ran" -gt 0 ] || { echo "no check ran"; exit 1; }
 [ "$fails" -eq 0 ] && echo pass

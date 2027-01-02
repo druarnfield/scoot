@@ -33,17 +33,19 @@ Eight agents each re-ran `Failed to receive TDS packet` and moved on. It was the
 
 ## Reports
 
-An implementer ends by writing its report to the file the orchestrator names:
+An implementer ends by writing its report to the file the orchestrator names. Each part after the first line is a section under a heading of its own, in this order, what the orchestrator acts on first:
 
 1. First line `DONE #<n>` or `BLOCKED #<n>`.
 2. `Owner decisions`, when the ticket or its spec names a call as the owner's: those calls only, here and not in `Calls made`.
-3. What was built.
-4. How it was verified.
-5. A section headed `What an author or operator meets`: each call of yours that a person writing a pipeline or running scoot can observe, one sentence each. A key's name, default or where it is accepted; what is refused and in what words; a code, an event or an exit code; a limit; what a command prints; what is recorded; when a file is read again; when rows leave the target; which of two readings of the spec you took.
-6. A section headed `Calls made`: every other decision taken where the spec was silent or contradicted itself.
-7. A section headed `Rule amendments`, when a rule of the repo did not fit (`docs/agents/amending-rules.md`).
+3. `What an author or operator meets`: each call of yours that a person writing a pipeline or running scoot can observe, one sentence each. A key's name, default or where it is accepted; what is refused and in what words; a code, an event or an exit code; a limit; what a command prints; what is recorded; when a file is read again; when rows leave the target; which of two readings of the spec you took.
+4. `Rule amendments`, when a rule of the repo did not fit (`docs/agents/amending-rules.md`).
+5. `Not run`: what was not run or measured.
+6. `What the pages now say`: each new or changed sentence on a user page (`docs/` but for `docs/maintainers/`, `docs/agents/`, `docs/specs/` and `docs/adr/`), named with the test or the run that holds it, or `held by nothing`. The orchestrator reads it before the landing.
+7. `What was built`.
+8. `How it was verified`.
+9. `Calls made`: every other decision taken where the spec was silent or contradicted itself.
 
-Under "How it was verified", a test is listed as passing only when it was run by its name and seen to pass: a filter such as `-run S3` runs only the tests whose names hold it. In the run of spec #394 a test reported as verified had never run, and failed on the first full run. What was not run is listed as not run.
+Under "How it was verified", a test is listed as passing only when it was run by its name and seen to pass: a filter such as `-run S3` runs only the tests whose names hold it. In the run of spec #394 a test reported as verified had never run, and failed on the first full run. What was not run goes under `Not run`.
 
 An implementer that needs the orchestrator before it is done (a push for a measurement on a runner, a container, a call that is the owner's) writes it to `<n>-ready.md` beside its report, with the options and its recommendation, and carries on with what does not wait. The orchestrator watches for that file with `wait-any.sh`, not the pane: a request typed into a pane waited two hours in the run of spec #394.
 

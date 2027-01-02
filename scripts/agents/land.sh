@@ -28,17 +28,21 @@
 #      for an agent that still has a side job, and the command that removes
 #      each is printed. Work launched under a name and not a ticket number has
 #      no ticket to close
+#   5. with AFTER_LAND set, runs it for each ticket once that ticket is landed
+#      and closed, with the ticket's number or name added at the end. It is run
+#      by `bash -c` from the directory land.sh was called in. Its failure is
+#      printed and does not fail the landing
 #
 # Environment: AGENT_STATE, INTEGRATION_BRANCH and INTEG_WORKTREE (required),
 # SCOOT_REPO, LEDGER_FILE, LAND_POLL (seconds between run lookups, default 6),
-# KEEP_TABS (1 keeps the agents' Herdr workspaces).
+# KEEP_TABS (1 keeps the agents' Herdr workspaces), AFTER_LAND (a command).
 set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=lib.sh
 . "$here/lib.sh"
 : "${INTEG_WORKTREE:?set INTEG_WORKTREE to the integration worktree path}"
 : "${INTEGRATION_BRANCH:?set INTEGRATION_BRANCH}"
-[ $# -ge 1 ] || { sed -n '2,34p' "$0"; exit 2; }
+[ $# -ge 1 ] || { sed -n '2,/^# KEEP_TABS/p' "$0"; exit 2; }
 poll=${LAND_POLL:-6}
 die() { echo "STOP $*" >&2; exit 1; }
 
@@ -59,6 +63,7 @@ done
 exec 9>"$AGENT_STATE/land.lock"
 flock --nonblock 9 || { echo "waiting for the landing before this one"; flock 9; }
 
+called_from=$PWD
 cd "$INTEG_WORKTREE" || die "no $INTEG_WORKTREE"
 in_integ
 "$here/integration.sh" || die "a run of $INTEGRATION_BRANCH failed and nobody has looked at it"
@@ -139,4 +144,9 @@ for n in "${tickets[@]}"; do
     herdr worktree remove --workspace "$ws" >/dev/null || true
   fi
   echo "LANDED #$n on $INTEGRATION_BRANCH; $runs"
+  if [ -n "${AFTER_LAND:-}" ]; then
+    # 9>&-: what the command leaves running must not hold the landing lock.
+    (cd "$called_from" && exec bash -c "$AFTER_LAND \"\$@\"" AFTER_LAND "$n") </dev/null 9>&- ||
+      echo "warning: AFTER_LAND failed (exit $?) for #$n: $AFTER_LAND" >&2
+  fi
 done
