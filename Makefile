@@ -249,7 +249,7 @@ test-documents-only:
 set-version:
 	scripts/set-version.sh '$(TO)'
 
-## test-set-version: the script behind set-version, against a throwaway repository with made-up pages
+## test-set-version: the script behind set-version, against a throwaway repository with made-up pages, and a copy of the repository's own
 test-set-version:
 	scripts/set-version_test.sh
 

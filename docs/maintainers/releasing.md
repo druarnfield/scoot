@@ -46,7 +46,7 @@ The number does not choose the procedure: [a patch release](#a-patch-release) is
 
 A release sets the version in the pages that hold it, in the commit that is tagged, and `make set-version TO=X.Y.Z` makes the edit. It runs `scripts/set-version.sh`, which moves every place listed below from the version the tutorial's project file has to the one you give, and prints the files it changed. It also sets the version in the one line of `internal/user_docs_install_upgrade_airflow_test.go` that names the image of the Airflow page. It leaves history as it is: this page, [what is tested](../reference/what-is-tested.md), the specs and the saved records.
 
-**When a page holds the old version in a form the script does not know,** it names the file and the line and writes nothing. Add the form to the script, with a case in `scripts/set-version_test.sh`, or reword the page. It reads `README.md`, `docs/README.md`, the four folders of user pages and `infra/airflow/`, so it reads a new page that no list here names yet.
+**When a page holds the old version in a form the script does not know,** it names the file and the line and writes nothing. Add the form to the script, with a case in `scripts/set-version_test.sh`, or reword the page. It reads `README.md`, `docs/README.md`, the four folders of user pages and `infra/airflow/`, so it reads a new page that no list here names yet. `make test-set-version`, which every pull request runs, sets a version in a copy of the repository's own pages, so a page in such a form fails there and not on the day of the release.
 
 It does not take out the lines that say a version isn't released yet, which is done by hand. One that names the version being moved from is a form the script does not know: take it out first.
 

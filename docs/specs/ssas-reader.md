@@ -179,6 +179,7 @@ The owner's rulings. The value each reader hands on is the value after these are
 | Negative zero | Both readers hand on `0`. The binary reader drops the sign |
 | NaN | Both hand on a plain NaN. The bits are not kept, and any NaN equals any other |
 | A 4-byte real (`xsd:float`) | Both hand on the real itself, widened to a double. **This changes the text reader,** which today parses the nine printed digits as a double and so lands a different value. The release notes say so |
+| A number in an `xsd:float` cell past the range of a 4-byte real | The read fails with `extract_failed`, naming the column and the row (the owner's ruling of 2 January 2027): not clamped to infinity, not read as a double |
 | A date | Both hand on the server's tick of 1/300 s rounded to the microsecond, as the text reply prints it (`.003333`) |
 | A date in a column declared a string | Both hand on the string the text reply prints. The declared type rules |
 | An integer or a currency in a column declared a string | The same: the string the text reply prints. A currency prints with no trailing zeros (`2`, `1.5`, `1234.5`) |
