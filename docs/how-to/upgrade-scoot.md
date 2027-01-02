@@ -8,7 +8,9 @@ You'll need:
 - a time when no run is going in the environment's database, and none is due;
 - every project whose environments use that database, since they share its state schema and upgrade together.
 
-This page moves the project `adventure_works` from 0.1.0 to 0.3.2. An upgrade never asks for a full refresh, from any release since v0.1.0: the new engine loads on from what the older one recorded.
+This page moves the project `adventure_works` from 0.1.0 to 0.3.2.
+
+The engine never stops to ask for a full refresh because of an upgrade, and from any release since v0.1.0 it loads on from what the older one recorded. One case needs one all the same, after an upgrade from releases up to 0.3: a `merge` whose `key`, or a `group_replace` whose `group_by`, holds a 4-byte real from an SSAS source. Run that pipeline once with `--full-refresh`, or the rows landed before stay beside the new ones, with no error: [The types of an SSAS source](../reference/ssas-types.md) says which columns these are.
 
 Not run for this page: an upgrade while a run is going, the binary, a first run that a scheduler starts, and a first run on a large run record. [What is tested](../reference/what-is-tested.md#the-how-to-pages) has its row.
 
