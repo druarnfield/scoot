@@ -29,7 +29,7 @@ func scanToRefusal(t *testing.T, document []byte) (*scanner, error) {
 		if err != nil {
 			return s, err
 		}
-		if ev.kind == evEnd {
+		if ev.Kind == End {
 			return s, nil
 		}
 	}
@@ -95,12 +95,12 @@ func TestTheScannerGivesItsFirstRefusalEverAfter(t *testing.T) {
 			for call := 1; call <= 4; call++ {
 				ev, err := s.next()
 				if err == nil {
-					t.Fatalf("call %d of next after %q gave an item of kind %d, want the same refusal", call, first, ev.kind)
+					t.Fatalf("call %d of next after %q gave an item of kind %d, want the same refusal", call, first, ev.Kind)
 				}
 				if err != first {
 					t.Fatalf("call %d of next after %q gave another error: %v", call, first, err)
 				}
-				if ev != (event{}) {
+				if ev.Kind != 0 || ev.Raw != nil {
 					t.Fatalf("call %d of next after %q gave an item with its error: %+v", call, first, ev)
 				}
 			}
@@ -116,8 +116,8 @@ func TestTheScannerEndsAgainAfterTheEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range 3 {
-		if ev, err := s.next(); err != nil || ev.kind != evEnd {
-			t.Fatalf("after the end, next gave kind %d and %v", ev.kind, err)
+		if ev, err := s.next(); err != nil || ev.Kind != End {
+			t.Fatalf("after the end, next gave kind %d and %v", ev.Kind, err)
 		}
 	}
 }

@@ -6,7 +6,12 @@ import "strings"
 // The grammar and the rules are the scanner's; this only puts each item
 // where it belongs.
 func decode(document []byte) (*Document, error) {
-	s := &scanner{in: input{doc: document}}
+	return decodeFrom(&scanner{in: input{doc: document}})
+}
+
+// decodeFrom builds the tree of the document a scanner stands at the start
+// of, whether it is whole or arrives.
+func decodeFrom(s *scanner) (*Document, error) {
 	if err := s.header(); err != nil {
 		return nil, err
 	}
@@ -27,35 +32,35 @@ func decode(document []byte) (*Document, error) {
 		if err != nil {
 			return nil, err
 		}
-		switch ev.kind {
-		case evElement:
-			e := &Element{Name: ev.name}
+		switch ev.Kind {
+		case ElementStart:
+			e := &Element{Name: ev.Name}
 			add(e)
 			open = append(open, e)
-		case evAttribute:
+		case AttributeStart:
 			top := open[len(open)-1]
-			top.Attributes = append(top.Attributes, Attribute{Name: ev.name})
+			top.Attributes = append(top.Attributes, Attribute{Name: ev.Name})
 			values = &top.Attributes[len(top.Attributes)-1].Values
-		case evEndAttributes:
+		case AttributesEnd:
 			values = nil
-		case evEndElement:
+		case ElementEnd:
 			open = open[:len(open)-1]
-		case evValue:
+		case AtomicValue:
 			if values != nil {
-				*values = append(*values, ev.value)
+				*values = append(*values, boxed(&ev))
 			} else {
-				add(ev.value)
+				add(boxed(&ev))
 			}
-		case evCData:
-			cdata.WriteString(ev.text)
-		case evCDataEnd:
+		case CDataChunk:
+			cdata.WriteString(ev.Text)
+		case CDataEnd:
 			add(CData{Text: cdata.String()})
 			cdata.Reset()
-		case evComment:
-			add(Comment{Text: ev.text})
-		case evPI:
-			add(PI{Target: ev.target, Data: ev.text})
-		case evEnd:
+		case CommentItem:
+			add(Comment{Text: ev.Text})
+		case PIItem:
+			add(PI{Target: ev.Target, Data: ev.Text})
+		case End:
 			return doc, nil
 		}
 	}

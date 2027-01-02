@@ -38,14 +38,15 @@ func fuzzSeeds(t testing.TB) [][]byte {
 // checkDecode holds one call of Decode to the interface, whatever the
 // bytes: a tree or an *Error that names a byte of the document, never both
 // and never a panic; a refusal in words of a bounded length, which the
-// scanner under Decode gives again to every later call; a tree the cases'
-// form can write, so one whose every
+// scanner under Decode gives again to every later call; the same result
+// from a Reader the document arrives at; a tree the cases' form can write, so one whose every
 // value is of its type's Go type and whose every string is text; the same
 // result a second time; and a tree that shares nothing with the bytes it
 // was read from.
 func checkDecode(t *testing.T, document []byte) {
 	t.Helper()
 	before := bytes.Clone(document)
+	sameArriving(t, document, "seven bytes to a read")
 	tree, err := Decode(document)
 	if !bytes.Equal(before, document) {
 		t.Fatal("Decode changed the document")
@@ -69,8 +70,8 @@ func checkDecode(t *testing.T, document []byte) {
 			t.Fatalf("Decode refused as %q, and the scanner as %v", err, first)
 		}
 		for range 2 {
-			if ev, later := s.next(); later != first || ev != (event{}) {
-				t.Fatalf("after the refusal %q, the scanner gave an item of kind %d and the error %v", first, ev.kind, later)
+			if ev, later := s.next(); later != first || ev.Kind != 0 || ev.Raw != nil {
+				t.Fatalf("after the refusal %q, the scanner gave an item of kind %d and the error %v", first, ev.Kind, later)
 			}
 		}
 		if _, again := Decode(document); again == nil || again.Error() != err.Error() {

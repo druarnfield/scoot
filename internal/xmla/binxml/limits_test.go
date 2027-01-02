@@ -362,8 +362,8 @@ func TestAFlushKeepsNoNameReachable(t *testing.T) {
 	if err := s.header(); err != nil {
 		t.Fatal(err)
 	}
-	if ev, err := s.next(); err != nil || ev.kind != evComment {
-		t.Fatalf("the comment after the flush was read as kind %d and %v", ev.kind, err)
+	if ev, err := s.next(); err != nil || ev.Kind != CommentItem {
+		t.Fatalf("the comment after the flush was read as kind %d and %v", ev.Kind, err)
 	}
 	for _, name := range s.names[:cap(s.names)] {
 		if name != "" {
