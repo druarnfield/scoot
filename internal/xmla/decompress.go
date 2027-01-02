@@ -110,6 +110,7 @@ func (b *blockReader) Read(p []byte) (int, error) {
 
 // next reads one block and leaves its original bytes in rest.
 func (b *blockReader) next() error {
+	defer leave(enter(PartDecompress))
 	var h [blockHeaderLen]byte
 	if n, err := readWhole(b.r, h[:]); err != nil {
 		if err == io.EOF && n > 0 {

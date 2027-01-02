@@ -271,7 +271,9 @@ func (r *Rows) cell(i int, form int, attrs []byte) error {
 		return nil // the row was filled with nulls
 	}
 	printed := string(text)
+	was := enter(PartValue)
 	v, err := parseValue(kind, real, printed)
+	leave(was)
 	if err != nil {
 		return r.cellError(i, err)
 	}

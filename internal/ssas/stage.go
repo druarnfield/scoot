@@ -129,6 +129,7 @@ func (s *Statement) stage(ctx context.Context, db *duck.DB, duckTable string, ho
 		return 0, err
 	}
 	n, err := tablefunc.Run(run, db, tablefunc.Statement{Table: duckTable, Insert: !create, Select: a.selected}, a.columns, a)
+	markEnded()
 	// Why the statement was stopped, if it was. A reader the shared
 	// function stopped because DuckDB had ended is no cause of it.
 	cause := context.Cause(run)
@@ -323,13 +324,16 @@ const refusalMark = "scoot refusal #%d#: "
 // undeclared column the row. The rows ending in error fail it too, said
 // with how many had arrived.
 func (a *attempt) Read(b *tablefunc.Batch) (bool, error) {
+	defer markHanding()
 	for !b.Full() {
+		markReading()
 		if !a.rows.Next() {
 			if err := a.rows.Err(); err != nil {
 				return false, a.conn.rowsFailure(err, a.arrived)
 			}
 			return false, nil
 		}
+		markFilling()
 		a.arrived++
 		for col, v := range a.rows.Row() {
 			if a.disagree != nil && a.disagree[col] != nil && v.Kind != xmla.Null {
