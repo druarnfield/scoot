@@ -197,3 +197,14 @@ An SSAS source is read by scoot's own XMLA client. Its floor (the SSAS reader sp
 | Tabular | The same | `mostly empty`: customers by days, the measures blank for three customers in four | 1,000,000 |
 | Multidimensional | The cube `Bench` in the database `benchmd`: four dimensions and three measures over a fact table of 2,000,000 rows | `dense`: customers by days, empty rows left out | 2,000,000 |
 | Multidimensional | The same | `mostly empty`: products by channels by days, empty rows kept, three in four of them empty | 2,000,000 |
+
+A job takes about 14 minutes, and the two jobs run side by side (Actions run 53221927955).
+
+That run measured a build whose reader was still 0.3.2's own, so its ratios show how far two equal sides can stand apart (#584, at `9c93b0c`, the middle of five rounds):
+
+| Statement | Processor | 0.3.2 | That build | Ratio, middle (least to most) |
+|---|---|---|---|---|
+| Tabular, `dense` | Intel Xeon Platinum 8573C | 20.39 s | 20.43 s | 1.00 (0.99 to 1.02) |
+| Tabular, `mostly empty` | The same | 17.79 s | 17.77 s | 0.99 (0.99 to 1.01) |
+| Multidimensional, `dense` | AMD EPYC 9V74 | 16.07 s | 16.18 s | 1.00 (0.98 to 1.01) |
+| Multidimensional, `mostly empty` | The same | 13.16 s | 13.14 s | 1.00 (0.99 to 1.01) |
