@@ -118,10 +118,13 @@ func TestTheSSASReaderSpecHasTheRulingsOnTheDecoder(t *testing.T) {
 	pageHas(t, ssasReaderSpec, reader,
 		"96 statements, 47 on Multidimensional and 49 on Tabular", "No reply of nine columns was seen",
 		"at byte 4,507,730 of that reply's 4,507,750",
-		"A name is bounded at 1 MiB", "at most 65,536 names and qnames together between two flushes", "at most 16 MiB together", "at most 256 deep")
+		"A name is bounded at 1 MiB", "at most 65,536 names and qnames together between two flushes", "at most 16 MiB together", "at most 256 deep",
+		"A value has no bound: an element's text has none in text either, and an attribute's value has none here, where the text reader bounds it with its tag")
 	pageHas(t, ssasReaderSpec, "### 6. Values: what both readers hand on",
-		"A string with an unpaired surrogate is refused by the binary reader, and what the text reader does with one is **not established**")
-	pageLacks(t, ssasReaderSpec, "96 statements in both modes", "no name was read from a capture", "a definition at byte 4,507,736", "Nesting is bounded. ")
+		"A string with an unpaired surrogate is refused by the binary reader, and what the text reader does with one is **not established**",
+		"| A string with a character XML cannot carry | The binary reader reads it. The text reader goes on refusing the cell. **The first allowed difference.** But for an unpaired surrogate: the binary reader refuses it, and what the text reader does with one is **not established** |")
+	pageLacks(t, ssasReaderSpec, "96 statements in both modes", "no name was read from a capture", "a definition at byte 4,507,736", "Nesting is bounded. ",
+		"A value has no bound, as in text", "**The first allowed difference** |")
 
 	// The spec says for which numbers of columns the names were read. Those
 	// of the replies that are kept are among them, and each name is as wide
