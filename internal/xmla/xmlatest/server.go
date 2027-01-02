@@ -254,6 +254,17 @@ func (s *Server) Reply(statement, document string) {
 	s.setReply(statement, reply{document: document})
 }
 
+// ReplyWithBadBlock is Reply with one compression block, counted from 1,
+// sent as a block that does not decompress: it says as many original bytes
+// as the block it takes the place of, and its data begins with a match,
+// which has nothing before it to copy. The frames around it are sealed as
+// any other, so it is what a server that compressed wrongly would send, and
+// not damage on the wire. A reply that is not compressed, or has fewer
+// blocks, is sent as it is.
+func (s *Server) ReplyWithBadBlock(statement, document string, block int) {
+	s.setReply(statement, reply{document: document, badBlock: block})
+}
+
 // ReplyAfter is Reply with a silence first: the fake sends nothing for the
 // delay, as SSAS does while a long statement runs.
 func (s *Server) ReplyAfter(statement, document string, delay time.Duration) {
@@ -272,6 +283,9 @@ type reply struct {
 	document string
 	delay    time.Duration
 	stall    bool
+	// badBlock, when set, is the compression block, from 1, sent as one
+	// that does not decompress.
+	badBlock int
 	// stream, when set, writes the document in place of document.
 	stream func(w io.Writer) error
 }
@@ -376,6 +390,8 @@ type peer struct {
 	replies int  // replies sent on this connection
 	comp    compressor
 	blocks  []byte // the compression blocks of the reply being sent
+	// badBlock is reply.badBlock for the reply about to be sent.
+	badBlock int
 }
 
 func (s *Server) serve(conn net.Conn) {
@@ -546,6 +562,7 @@ func (p *peer) answer(body []byte) bool {
 			// the socket.
 			return p.send(r.document, o.ContentType, false, o.ReplyDamage, o.DamagedFrame) == nil
 		}
+		p.badBlock = r.badBlock
 		return p.send(r.document, o.ContentType, true, o.ReplyDamage, o.DamagedFrame) == nil
 	}
 	return p.write(envelope("", empty), o.ContentType) == nil
@@ -633,10 +650,16 @@ func (p *peer) send(document, contentType string, end bool, damage Damage, frame
 	split := p.s.split
 	p.s.mu.Unlock()
 	contentType, options := p.replyAs(contentType)
+	badBlock := p.badBlock
+	p.badBlock = 0
 	plain := []byte(document)
 	if options != 0 && len(plain) > 0 {
 		p.blocks = p.blocks[:0]
-		for _, part := range chunks(plain, p.blockBytes(), SSASBlockBytes) {
+		for i, part := range chunks(plain, p.blockBytes(), SSASBlockBytes) {
+			if i+1 == badBlock {
+				p.blocks = appendBadBlock(p.blocks, len(part))
+				continue
+			}
 			p.blocks = p.comp.appendBlock(p.blocks, part)
 		}
 		plain = p.blocks

@@ -168,30 +168,39 @@ func TestAFailedExtractSaysWhatAnOnCallEngineerNeeds(t *testing.T) {
 		// lost is how many of the attempts, from the first, lost their
 		// connection among the rows.
 		lost int
+		// badBlock, when set, is the compression block of the first turn's
+		// reply that does not decompress.
+		badBlock int
 	}{
+		// As the operating page has it: a bad response, which names the
+		// compression block by its number, and is not retried.
+		"a compressed reply that cannot be decompressed": {
+			[]xmlatest.Turn{{Document: manyMonths("2", each)}},
+			[]string{"chunk value 2", "compression block 2 (", "does not decompress", " rows had arrived)"}, 0, 0, 2,
+		},
 		"an error before the schema block": {
 			[]xmlatest.Turn{{Document: xmlatest.Fault(unknown)}},
-			[]string{"chunk value 2", "0xC1010009", unknown.Description}, 0, 0,
+			[]string{"chunk value 2", "0xC1010009", unknown.Description}, 0, 0, 0,
 		},
 		"a late error": {
 			[]xmlatest.Turn{{Document: xmlatest.AfterRows(manyMonths("2", each), xmlatest.Exception(unknown))}},
-			[]string{"chunk value 2", "0xC1010009", unknown.Description, "3,000 rows had arrived"}, 0, 0,
+			[]string{"chunk value 2", "0xC1010009", unknown.Description, "3,000 rows had arrived"}, 0, 0, 0,
 		},
 		"a database that cannot be opened": {
 			[]xmlatest.Turn{{Document: xmlatest.Fault(noRole)}},
-			[]string{"chunk value 2", "0xC1180001", noRole.Description, "database does not exist, or the account has no role on it"}, 0, 0,
+			[]string{"chunk value 2", "0xC1180001", noRole.Description, "database does not exist, or the account has no role on it"}, 0, 0, 0,
 		},
 		"a connection lost on every attempt": {
 			[]xmlatest.Turn{cutHalfWay(manyMonths("2", each))},
-			[]string{"chunk value 2", "after 3 attempts", "connection to %addr"}, 2, 3,
+			[]string{"chunk value 2", "after 3 attempts", "connection to %addr"}, 2, 3, 0,
 		},
 		"a lock conflict on every attempt": {
 			[]xmlatest.Turn{{Document: xmlatest.AfterRows(manyMonths("2", each), xmlatest.Exception(conflict))}},
-			[]string{"chunk value 2", "after 3 attempts", "0xC11C0009", conflict.Description, "3,000 rows had arrived"}, 2, 0,
+			[]string{"chunk value 2", "after 3 attempts", "0xC11C0009", conflict.Description, "3,000 rows had arrived"}, 2, 0, 0,
 		},
 		"a retry that meets another failure": {
 			[]xmlatest.Turn{cutHalfWay(manyMonths("2", each)), {Document: xmlatest.Fault(unknown)}},
-			[]string{"chunk value 2", "after 2 attempts", "0xC1010009", unknown.Description}, 1, 1,
+			[]string{"chunk value 2", "after 2 attempts", "0xC1010009", unknown.Description}, 1, 1, 0,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -204,8 +213,14 @@ func TestAFailedExtractSaysWhatAnOnCallEngineerNeeds(t *testing.T) {
 			c.srv.Reply(monthOf("1"), manyMonths("1", 2))
 			c.srv.Reply(monthOf("3"), manyMonths("3", 2))
 			c.srv.InTurn(monthOf("2"), tc.turns...)
+			if tc.badBlock > 0 {
+				c.srv.ReplyWithBadBlock(monthOf("2"), tc.turns[0].Document, tc.badBlock)
+			}
 			result, warnings, err := c.retried(t)
 			message := failedPipeline(t, result, err, engine.FailExtractFailed).Error.Message
+			if tc.badBlock > 0 {
+				lostAmongRows(t, message)
+			}
 			addr := net.JoinHostPort(c.srv.Host(), fmt.Sprint(c.srv.Port()))
 			for _, want := range tc.says {
 				says(t, message, strings.ReplaceAll(want, "%addr", addr))

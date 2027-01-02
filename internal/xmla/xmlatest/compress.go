@@ -50,6 +50,20 @@ func (c *compressor) appendBlock(out, plain []byte) []byte {
 	return out
 }
 
+// appendBadBlock appends a block that says original bytes and does not
+// decompress: a flag word of matches, and a match of three bytes that starts
+// one byte back, before the block.
+func appendBadBlock(out []byte, original int) []byte {
+	data := []byte{0xff, 0xff, 0xff, 0xff, 0, 0}
+	if original == len(data) {
+		// Equal sizes would make it a stored block.
+		data = append(data, 0, 0)
+	}
+	out = binary.LittleEndian.AppendUint32(out, uint32(original))
+	out = binary.LittleEndian.AppendUint32(out, uint32(len(data)))
+	return append(out, data...)
+}
+
 // deflate appends the LZ77 data of plain, which the algorithm of [MS-SSAS]
 // 3.2.5 reads back.
 func (c *compressor) deflate(out, plain []byte) []byte {
