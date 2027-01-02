@@ -71,3 +71,16 @@ When the last ticket of a stage has landed, and before the next stage's tickets 
 7. The stage's pull request to `main` is opened, ready and not a draft, with `landed.md`, the owner's rulings and what is untested in its body. The owner merges it, and the next stage's integration branch is cut from `main`.
 
 At the end of the last stage, remove the worktrees and every branch pushed for a measurement.
+
+## 8. Handing the run over
+
+When the owner ends your session before the run is over, write `handoff.md` in the state directory: what a fresh orchestrator cannot read from the lists there. The owner starts the next session with `/run-spec` and names that file as its brief.
+
+Bring `landed.md` and the three lists of step 5 up to date first. The file points at them and repeats nothing they hold.
+
+- **In flight.** Each agent at work, each landing and each run on a runner that has not ended: its name or id, what it waits for, and the next command.
+- **What ends with you, and what goes on.** Your waits and watches end with the session: list each one to start again. List what runs on without you: Herdr agents, containers you started, branches you pushed for a measurement, and the state of each Azure server.
+- **Owed to the owner.** Each question put and not answered, and each thing promised for the stage's pull request.
+- **A yes of this session ends with it.** Name each permission the owner gave for the session (an Azure server, a long measurement, infrastructure), and say that the next session asks again.
+
+It is done when each thing it calls alive has been checked against what is running: `herdr agent list`, `docker ps`, `gh run list`, `git worktree list`.
