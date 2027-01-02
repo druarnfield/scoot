@@ -77,6 +77,9 @@ type line struct {
 // title is the line's name in the job, and what STATEMENT= takes.
 func (l line) title() string { return strings.TrimSpace(l.name + " " + l.how) }
 
+// last is the line's arm that is this build's.
+func (l line) last() arm { return l.arms[len(l.arms)-1] }
+
 var (
 	tabularDense    = statement{tabular, "dense", "bench", "tabular-dense.mdx", 1_000_000}
 	tabularEmpty    = statement{tabular, "mostly empty", "bench", "tabular-mostly-empty.mdx", 1_000_000}
@@ -101,8 +104,14 @@ const (
 // beside them and held to nothing (the SSAS reader spec, section 11). The
 // driver pays over a second a process for its start, so it is read on the
 // four statements alone: each takes it more than 4 seconds. The line from
-// Linux is the last of its mode, so that WSL's virtual machine, which starts
-// with its first read, runs beside no other line.
+// Linux is the last of its mode, so that WSL's virtual machine runs beside no
+// other line: floor.sh shuts it down before the first, and it starts again
+// with this line's first read.
+//
+// No statement here may return a 4-byte real (xsd:float). Since 0.3.2 scoot
+// lands one as the value its 4 bytes hold and not as the nine digits the server
+// sends, by the owner's ruling (#587), so where nine digits do not name the
+// value exactly the two builds' digests differ, and the line fails for it.
 var lines = []line{
 	{statement: tabularDense, arms: bothBuilds, rounds: 5},
 	{statement: tabularEmpty, arms: bothBuilds, rounds: 5},

@@ -16,6 +16,10 @@ on:
       statement:
         description: One line alone by its name in the summary, such as dense or dense at 100 Mbit/s, for a short trial, where a job that does not have it fails; empty measures all
         default: ""
+      any_processor:
+        description: Measure on a slow processor too, where a job otherwise ends at once to be started again
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -47,7 +51,10 @@ jobs:
     # Pinned, as the live suite is (ssas.yml): SSAS 2022 is tried on Windows
     # Server 2022 only.
     runs-on: windows-2022
-    timeout-minutes: 45
+    # Room for a slow processor, where any_processor lets a job have one. The
+    # measuring stops itself before this (limit, in
+    # internal/tools/ssasfloor/main.go): a job stopped here can leave no log.
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -58,6 +65,13 @@ jobs:
         shell: pwsh
     steps:
       - uses: actions/checkout@v7
+      # A slow processor ends the job here, before anything is installed: start
+      # it again with gh run rerun <id> --failed.
+      - name: Look at the processor
+        shell: bash
+        env:
+          ANY_PROCESSOR: ${{ inputs.any_processor }}
+        run: scripts/ssas-runner/floor-processor.sh
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod

@@ -11,11 +11,11 @@ import (
 // reach the server at the machine's address as Linux has it, by its port.
 func TestALinuxBuildIsStartedUnderWSL(t *testing.T) {
 	t.Setenv("SCOOT_TEST_SSAS_WSL_HOST", "172.24.48.1")
-	at, err := fromLinux(server{host: "localhost", port: "2383"})
+	at, err := fromLinux(t.Context(), server{host: "localhost", port: "2383"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := command("builds", at, line{statement: tabularDense}, releasedLinux, true)
+	cmd := command(t.Context(), "builds", at, line{statement: tabularDense}, releasedLinux, true)
 	want := []string{"wsl", "--distribution", "scoot", "--exec", "/opt/ssas-read-floor/read-0.3.2",
 		"-host", "172.24.48.1", "-database", "bench", "-language", "mdx", "-port", "2383", "-digest"}
 	if !slices.Equal(cmd.Args, want) {
@@ -37,7 +37,7 @@ func TestALineThatWSLCannotReadIsNotMeasuredAndFailsNothing(t *testing.T) {
 		"": "scripts/ssas-runner/wsl.ps1 did not set up WSL 2",
 	} {
 		t.Setenv("SCOOT_TEST_SSAS_WSL_FAILED", reason)
-		f, under := slow(), process("builds", server{host: "localhost", port: "2383"})
+		f, under := slow(), process(t.Context(), "builds", server{host: "localhost", port: "2383"})
 		text, err := floor([]line{linux, grid}, func(l line, a arm, digest bool) (reading, error) {
 			if a.kind == wsl {
 				return under(l, a, digest)
@@ -87,5 +87,24 @@ func TestTheLinuxLineIsOfTheTwoLinuxBuilds(t *testing.T) {
 		if !strings.Contains(text, want) {
 			t.Errorf("the summary does not contain %q:\n%s", want, text)
 		}
+	}
+}
+
+// A line's last arm is this build's, on Linux too: what the relay carried is
+// told of the arms the line has.
+func TestTheRelaysNoteIsOfTheLinesOwnArms(t *testing.T) {
+	relayed := line{statement: grid.statement, how: throughRelay, arms: bothLinuxBuilds, rounds: 3, mbit: 100, reported: true}
+	text, err := floor([]line{relayed}, func(_ line, a arm, _ bool) (reading, error) {
+		r := reading{Rows: 10, Columns: 5, Seconds: 12, PeakMemory: 100 << 20, Digest: "same", Carried: 1_250_000_000}
+		if a == thisBuildLinux {
+			r.Carried = 75_000_000
+		}
+		return r, nil
+	}, "A Processor 9000", &strings.Builder{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "1250 MB for 0.3.2 on Linux and 75 MB for this build on Linux"; !strings.Contains(text, want) {
+		t.Errorf("the summary does not contain %q:\n%s", want, text)
 	}
 }

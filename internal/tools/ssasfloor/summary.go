@@ -11,15 +11,23 @@ import (
 
 // floor measures the lines and gives the job's summary. It fails when a
 // statement could not be read or its arms landed different rows, for no line
-// that WSL 2 could not give (notMeasured), and for no time: the job holds nothing until the reader it is for is scoot's default
-// (the SSAS reader spec, section 11). It stops where the server's CPU cannot
-// be read.
+// that WSL 2 could not give (notMeasured), and for no time: the job holds
+// nothing until the reader it is for is scoot's default (the SSAS reader spec,
+// section 11). It stops where the server's CPU cannot be read, and at the
+// limit. The log says what is read before it is, for a job that ends there.
 func floor(of []line, read reader, processor string, log io.Writer) (summary string, err error) {
 	if len(of) == 0 {
 		return "", errors.New("no statement was measured")
 	}
 	versions := map[arm]string{}
+	round := map[string]int{} // the counted reads of each arm begun, in the line that is read
 	logged := func(l line, a arm, digest bool) (reading, error) {
+		which := "the read that is not counted"
+		if !digest {
+			round[a.name]++
+			which = fmt.Sprintf("round %d", round[a.name])
+		}
+		fmt.Fprintf(log, "%s, %s: %s starts\n", l.title(), a.name, which)
 		r, err := read(l, a, digest)
 		if err != nil {
 			fmt.Fprintf(log, "%s, %s: %v\n", l.title(), a.name, err)
@@ -36,13 +44,15 @@ func floor(of []line, read reader, processor string, log io.Writer) (summary str
 	var failed []error
 	for _, l := range of {
 		began := time.Now()
+		clear(round)
+		fmt.Fprintf(log, "%s starts\n", l.title())
 		o := measure(l, logged)
 		fmt.Fprintf(log, "%s took %.0f s\n", l.title(), time.Since(began).Seconds())
 		done = append(done, o)
 		if why := notMeasured(""); o.err != nil && !errors.As(o.err, &why) {
 			failed = append(failed, fmt.Errorf("%s: %w", l.title(), o.err))
 		}
-		if errors.Is(o.err, errNoCPU) {
+		if errors.Is(o.err, errNoCPU) || errors.Is(o.err, errLimit) {
 			break
 		}
 	}
@@ -119,7 +129,7 @@ func summarise(done []outcome, versions map[arm]string, processor string) string
 // times are the cells of a line's two times and its ratio.
 func times(o outcome) string {
 	took := func(a arm) float64 { return middle(o.figures(a.name, func(r reading) float64 { return r.Seconds })) }
-	this := o.arms[len(o.arms)-1]
+	this := o.last()
 	ratios := o.ratios(this.name)
 	return fmt.Sprintf("%.2f s | %.2f s | %.2f (%.2f to %.2f)", took(o.arms[0]), took(this), middle(ratios), ratios[0], ratios[len(ratios)-1])
 }
@@ -137,7 +147,7 @@ func notes(reported []outcome) string {
 				return middle(o.figures(a.name, func(r reading) float64 { return float64(r.Carried) })) / 1e6
 			}
 			fmt.Fprintf(&b, "- %s: both builds read through a relay on this machine that holds what it forwards to %v Mbit/s. It holds bandwidth only, with no latency and no loss. It carried %.0f MB for %s and %.0f MB for %s.\n",
-				o.title(), o.mbit, carried(o.arms[0]), o.arms[0].name, carried(thisBuild), thisBuild.name)
+				o.title(), o.mbit, carried(o.arms[0]), o.arms[0].name, carried(o.last()), o.last().name)
 		}
 		if o.arms[0].kind == wsl {
 			fmt.Fprintf(&b, "- %s: both builds are Linux binaries under WSL 2 on this machine, and reach the server over the virtual network between the two.\n", o.title())

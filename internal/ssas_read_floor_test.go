@@ -31,6 +31,8 @@ func TestTheSSASReadFloorIsMeasuredAndRecorded(t *testing.T) {
 			"`dense at 100 Mbit/s`", "`dense beside the .NET driver`", "`mostly empty beside the .NET driver`",
 			"`DAX fact table`", "`DAX customers table`", "`sample cube sales`", "`sample cube mostly empty`",
 			"drops its rows while scoot lands them", "peak memory", "`msmdsrv`", "stops the timing",
+			// What the digest does not hold, and what it cannot bear.
+			"No statement of the floor may return a 4-byte real", "only the number of rows and columns is compared", "holds the two Linux builds to each other",
 		},
 		"scripts/ssas-runner/floor-driver-build.ps1": {`internal\tools\ssasfloor\adomdread`, "RestoreLockedMode=true"},
 		// The floor's job makes its databases as the administrator, in both modes.

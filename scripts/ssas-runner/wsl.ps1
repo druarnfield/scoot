@@ -57,8 +57,9 @@ try {
     & wsl --distribution scoot --exec timeout 10 bash -c "exec 3<>/dev/tcp/$address/$port"
     if ($LASTEXITCODE -ne 0) { throw "Linux under WSL 2 opens no connection to the server, at ${address}:$port" }
 
-    # Nothing of it runs beside what the job does next. It starts again with
-    # the next program, at the same address.
+    # Nothing of it runs beside what the job does next. The next program that
+    # is run in it starts it again, at the same address: for the floor that is
+    # the copy of the binaries in floor.sh, which shuts it down once more.
     Invoke-Wsl --shutdown
     "SCOOT_TEST_SSAS_WSL_HOST=$address" >> $env:GITHUB_ENV
     Write-Lap "Linux reached the server at ${address}:$port, and WSL 2 was set up,"

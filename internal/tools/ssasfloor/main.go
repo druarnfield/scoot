@@ -11,6 +11,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -21,6 +22,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 )
 
 func main() {
@@ -35,20 +37,29 @@ func main() {
 	}
 }
 
+// limit is how long the lines may take together. The workflow stops a job after
+// 60 minutes, and a job it stops in the middle of a read can leave no log and
+// no summary. This comes before it, and leaves both.
+const limit = 45 * time.Minute
+
+var errLimit = fmt.Errorf("the measuring was stopped at its limit of %v", limit)
+
 func run(mode, part, programs, only string) error {
 	of := chosen(mode, part, only)
 	if len(of) == 0 {
 		return fmt.Errorf("no line is %q in the part %q of the mode %q", only, part, mode)
 	}
+	ctx, stop := context.WithTimeoutCause(context.Background(), limit, errLimit)
+	defer stop()
 	at, err := findServer(mode)
 	if err != nil {
 		return err
 	}
-	chip, err := processor()
+	chip, err := processor(ctx)
 	if err != nil {
 		return err
 	}
-	read := withCPU(process(programs, at), func() (float64, error) { return cpuUsed(serverProgram) })
+	read := withCPU(process(ctx, programs, at), func() (float64, error) { return cpuUsed(serverProgram) })
 	summary, failed := floor(of, read, chip, os.Stdout)
 	fmt.Println("\n" + summary)
 	if file := os.Getenv("GITHUB_STEP_SUMMARY"); file != "" {
@@ -77,11 +88,11 @@ func findServer(mode string) (server, error) {
 
 // address is the server's host and port, for a relay to forward to. A named
 // instance's port is the one its process listens on.
-func (s server) address() (string, error) {
+func (s server) address(ctx context.Context) (string, error) {
 	if s.port != "" {
 		return net.JoinHostPort(s.host, s.port), nil
 	}
-	port, err := powershell(`Get-NetTCPConnection -State Listen -OwningProcess (Get-Process msmdsrv).Id | Where-Object LocalAddress -in '0.0.0.0', '::' | Sort-Object LocalPort | Select-Object -First 1 -ExpandProperty LocalPort`)
+	port, err := powershell(ctx, `Get-NetTCPConnection -State Listen -OwningProcess (Get-Process msmdsrv).Id | Where-Object LocalAddress -in '0.0.0.0', '::' | Sort-Object LocalPort | Select-Object -First 1 -ExpandProperty LocalPort`)
 	if err != nil {
 		return "", fmt.Errorf("the port of the instance %s: %w", s.instance, err)
 	}
@@ -89,20 +100,25 @@ func (s server) address() (string, error) {
 }
 
 // process reads through the program of an arm, in a process of its own.
-func process(programs string, direct server) reader {
+func process(ctx context.Context, programs string, direct server) reader {
 	return func(l line, a arm, digest bool) (r reading, err error) {
+		defer func() {
+			if err != nil && ctx.Err() != nil {
+				err = context.Cause(ctx)
+			}
+		}()
 		text, err := l.text()
 		if err != nil {
 			return r, err
 		}
 		at := direct
 		if a.kind == wsl {
-			if at, err = fromLinux(direct); err != nil {
+			if at, err = fromLinux(ctx, direct); err != nil {
 				return r, err
 			}
 		}
 		if l.mbit > 0 {
-			address, err := direct.address()
+			address, err := direct.address(ctx)
 			if err != nil {
 				return r, err
 			}
@@ -115,7 +131,9 @@ func process(programs string, direct server) reader {
 			// relay does not listen, costs a second or more to find closed.
 			at = server{host: "127.0.0.1", port: through.port()}
 		}
-		cmd := command(programs, at, l, a, digest)
+		cmd := command(ctx, programs, at, l, a, digest)
+		// A program it started in its turn may hold its output open.
+		cmd.WaitDelay = 10 * time.Second
 		var said bytes.Buffer
 		cmd.Stdin, cmd.Stderr = strings.NewReader(text), &said
 		out, err := cmd.Output()
@@ -128,13 +146,13 @@ func process(programs string, direct server) reader {
 
 // command starts an arm's read: the statement comes on its standard input,
 // and it writes one line of JSON (reading).
-func command(programs string, at server, l line, a arm, digest bool) *exec.Cmd {
+func command(ctx context.Context, programs string, at server, l line, a arm, digest bool) *exec.Cmd {
 	if a.kind == dotnet {
 		where := at.host + `\` + at.instance
 		if at.instance == "" {
 			where = net.JoinHostPort(at.host, at.port)
 		}
-		return exec.Command("pwsh", "-NoProfile", "-NonInteractive", "-File", "scripts/ssas-runner/floor-driver.ps1", "-Server", where, "-Database", l.database)
+		return exec.CommandContext(ctx, "pwsh", "-NoProfile", "-NonInteractive", "-File", "scripts/ssas-runner/floor-driver.ps1", "-Server", where, "-Database", l.database)
 	}
 	arguments := []string{"-host", at.host, "-database", l.database, "-language", l.language()}
 	if at.instance != "" {
@@ -146,18 +164,18 @@ func command(programs string, at server, l line, a arm, digest bool) *exec.Cmd {
 		arguments = append(arguments, "-digest")
 	}
 	if a.kind == wsl {
-		return underWSL(a.program, arguments)
+		return underWSL(ctx, a.program, arguments)
 	}
 	program := filepath.Join(programs, a.program)
 	if runtime.GOOS == "windows" {
 		program += ".exe"
 	}
-	return exec.Command(program, arguments...)
+	return exec.CommandContext(ctx, program, arguments...)
 }
 
 // powershell gives what a command writes, which is something or an error.
-func powershell(command string) (string, error) {
-	out, err := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", command).Output()
+func powershell(ctx context.Context, command string) (string, error) {
+	out, err := exec.CommandContext(ctx, "powershell", "-NoProfile", "-NonInteractive", "-Command", command).Output()
 	if err != nil {
 		return "", err
 	}
@@ -170,10 +188,10 @@ func powershell(command string) (string, error) {
 
 // processor is the processor's name: a ratio moves little with it, a time
 // much.
-func processor() (string, error) {
+func processor(ctx context.Context) (string, error) {
 	var name string
 	if runtime.GOOS == "windows" {
-		out, err := powershell("(Get-CimInstance Win32_Processor | Select-Object -First 1).Name")
+		out, err := powershell(ctx, "(Get-CimInstance Win32_Processor | Select-Object -First 1).Name")
 		if err != nil {
 			return "", fmt.Errorf("the processor's name: %w", err)
 		}
