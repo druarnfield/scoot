@@ -76,6 +76,12 @@ func TestDecompressReadsBlocksMadeByHand(t *testing.T) {
 			strings.Repeat("a", 97),
 		},
 		"an empty block": {message(block(0), abab), "abababababababab"},
+		"a block that is larger compressed than original is compressed all the same": {
+			// a, b and c as three literals: 7 bytes for 3. No server was
+			// seen to send one; the documents allow it.
+			message(abab, block(3, 0xff, 0xff, 0xff, 0x1f, 'a', 'b', 'c')), "abababababababababc",
+		},
+		"an empty block that holds a flag word": {message(block(0, 0xff, 0xff, 0xff, 0xff), abab), "abababababababab"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -128,10 +134,9 @@ func TestDecompressRefusesWhatItCannotRead(t *testing.T) {
 		message []byte
 		want    string // in the error
 	}{
-		"a compressed size above the original": {
-			// a, b and c as three literals: 7 bytes for 3.
-			message(abab, block(3, 0xff, 0xff, 0xff, 0x1f, 'a', 'b', 'c')),
-			"block 2 says 3 bytes, 7 compressed",
+		"a block larger compressed than original that is not compressed data": {
+			// The flag word says a match, and the block holds none.
+			message(abab, block(3, 0xff, 0xff, 0xff, 0xff, 'a', 'b', 'c')), "block 2 (3 bytes, 7 compressed)",
 		},
 		"a message that ends inside a block's header": {
 			message(abab, []byte{16, 0, 0}), "block 2",

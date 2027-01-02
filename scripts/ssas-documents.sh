@@ -2,7 +2,8 @@
 # Checks that the committed cases of Microsoft's documents are what the
 # harness's program makes: it runs the program into an empty folder and
 # compares that folder with the committed one, file for file. The README.md
-# beside the cases is scoot's and is left out.
+# and the .gitattributes beside the cases are the repository's and are left
+# out.
 #
 # It also holds the program to the standard library: its module is written by
 # an author who is kept from scoot's code, and imports nothing of it.
@@ -39,7 +40,7 @@ if [ "$count" -eq 0 ]; then
   echo "ssas-documents: the program wrote no case" >&2
   exit 1
 fi
-if ! diff -r --brief --exclude=README.md "$made" "$cases" >&2; then
+if ! diff -r --brief --exclude=README.md --exclude=.gitattributes "$made" "$cases" >&2; then
   echo "ssas-documents: the committed cases under $cases are not what the program makes (shown above: left is made, right is committed)" >&2
   exit 1
 fi

@@ -40,12 +40,13 @@ module outside '"golang.org/x/text/width"' "_ = width.Narrow
 	$two"
 
 # committed NAME: a folder of committed cases as the good program makes them,
-# with the README.md that is scoot's.
+# with the README.md and the .gitattributes that are the repository's.
 committed() {
   mkdir -p "$T/$1/decompress"
   printf '\001\002' >"$T/$1/decompress/one.compressed"
   : >"$T/$1/decompress/one.original"
   echo "what a case is" >"$T/$1/README.md"
+  echo "decompress/* binary" >"$T/$1/.gitattributes"
 }
 
 # expect WANT DESCRIPTION MODULE CASES: WANT is pass or fail.

@@ -6,7 +6,8 @@ package xmla
 // What the documents leave open is read as SSAS 2022 was seen to send it
 // (spec #581, section 4): a block whose two sizes are equal is stored, and a
 // block's end is where its compressed size says, whatever the algorithm
-// read. docs/maintainers/where-ssas-departs-from-its-documents.md records
+// read. Any other block is compressed data, one that is larger compressed
+// than original included. docs/maintainers/where-ssas-departs-from-its-documents.md records
 // each place the server and the documents part.
 
 import (
@@ -105,13 +106,12 @@ func (b *blockReader) next() error {
 	b.n++
 	original := int64(binary.LittleEndian.Uint32(h[0:]))
 	compressed := int64(binary.LittleEndian.Uint32(h[4:]))
-	switch {
-	case compressed > original:
-		// Never seen from a server, and the documents do not say what it
-		// would be: it is not guessed at.
-		return responseError("compression block %d says %d bytes, %d compressed: a block that is larger compressed is not read", b.n, original, compressed)
-	case original > blockMax:
-		return responseError("compression block %d says %d bytes: more than %d in one block is not read", b.n, original, blockMax)
+	// A block that is larger compressed than original is compressed data
+	// like any other, as the documents have it (the owner's ruling of 2
+	// January 2027 on the documents' cases). A real server never sends one:
+	// it stores a block that would grow.
+	if original > blockMax || compressed > 2*blockMax {
+		return responseError("compression block %d says %d bytes, %d compressed: more than %d bytes in one block, or twice that compressed, is not read", b.n, original, compressed, blockMax)
 	}
 	if err := b.fill(int(compressed)); err != nil {
 		return err

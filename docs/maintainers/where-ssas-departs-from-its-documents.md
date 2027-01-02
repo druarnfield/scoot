@@ -36,6 +36,14 @@ A departure known before any case met it is recorded the same way, without a cas
 - **The capture.** The run of #572, on branch `research/ssas-binxml`: two decoders written apart read 96 statements in both server modes with the server's pairing. In the run of #578, on branch `ssas-readers/578`, Microsoft's native provider handed over the same cells from the same bytes.
 - **The case.** None yet: the binary reader arrives after this page.
 
+### A block whose two sizes are equal is stored
+
+- **The document.** [MS-SSAS] section 2.1.4 gives a compression data block an original size, a compressed size and "Compressed data", and section 3.2.5 gives the one algorithm that decompresses it. The documents know no block that holds its bytes as they are, whatever its two sizes.
+- **The server.** SSAS 2022 sends a block that would not shrink with its two sizes equal and its data the original bytes. Scoot reads every block of equal sizes as stored: it cannot tell another case, and none was seen.
+- **The reason.** Read by the algorithm, a stored block's first four bytes would be taken for a flag word and the result would be other bytes, or none.
+- **The capture.** The run of #549, on branch `research/ssas-compressed-capture`: every block of equal sizes in the replies of both server modes was the original bytes, and the replies decompressed so were the uncompressed replies byte for byte. The recorded block `internal/xmla/testdata/blocks/stored.block` is one, recorded again from a server.
+- **The case.** `compressed-size-equals-original-size`: seven bytes that the documents read as a flag word, a literal and a match, seven bytes of `a`. Scoot gives the seven bytes as they are.
+
 ## Refused by design
 
 None yet.
@@ -44,7 +52,6 @@ None yet.
 
 Not rulings: the documents say nothing, and scoot does what SSAS 2022 was seen to do (the spec of the SSAS reader, section 4; the run of #549 on branch `research/ssas-compressed-capture`, and the blocks under `internal/xmla/testdata/blocks/`, recorded again from a server). A case of the documents' that meets one of these is raised and ruled on like any other.
 
-- **A block of equal sizes is stored.** [MS-SSAS] section 2.1.4 gives a compression data block an original size and a compressed size, and section 3.2.5 one algorithm that decompresses it. Neither says that a block may hold its bytes as they are. The server sends a block that would not shrink with its two sizes equal and its data the original bytes, and scoot reads every block of equal sizes so.
 - **A block ends where its compressed size says.** The algorithm of section 3.2.5 stops when the output is whole. The server's last flag word has ones in its unused bits, and when the last flag word is used up exactly, four more bytes of ones follow it inside the compressed size. Scoot finds the next block by the compressed size, and does not look at what the algorithm left unread.
-- **A block larger compressed than original** was never seen, and the documents do not forbid one. Scoot refuses it by the block's number and does not guess what it holds.
-- **The size of a block.** The documents give the original size 32 bits and no limit. The server was never seen to put more than 65,535 bytes of original data in a block. Scoot reads a block of up to 16 MiB of original data and refuses a larger one by its number.
+- **A block larger compressed than original** was never seen from a server, which stores a block that would grow. The documents make it compressed data like any other, and scoot reads it so: the owner ruled scoot wrong to refuse it, when 50 of the documents' cases held one.
+- **The size of a block.** The documents give the original size 32 bits and no limit. The server was never seen to put more than 65,535 bytes of original data in a block. Scoot reads a block of up to 16 MiB of original data, and of up to twice that compressed, and refuses a larger one by its number.

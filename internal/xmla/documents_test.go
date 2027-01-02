@@ -40,7 +40,11 @@ const (
 )
 
 // decompressRulings are the ruled cases of the decompressor, by name.
-var decompressRulings = map[string]ruling{}
+var decompressRulings = map[string]ruling{
+	// A block whose two sizes are equal: the documents know only compressed
+	// data, and SSAS 2022 sends such a block stored.
+	"compressed-size-equals-original-size": serverDeparts,
+}
 
 // decompressCases reads the pairs of a folder of decompressor cases. A file
 // that is half of no pair, or is named as no case is, is an error.
