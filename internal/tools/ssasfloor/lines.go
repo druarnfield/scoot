@@ -1,6 +1,10 @@
 package main
 
-import "embed"
+import (
+	"embed"
+	"path/filepath"
+	"strings"
+)
 
 // What the job reports is declared here and nowhere else: a statement, an
 // arm, and a line, which is a statement read by its arms.
@@ -12,13 +16,13 @@ const (
 	multidimensional = "multidimensional"
 )
 
-// statement is one MDX statement, and the database it reads.
+// statement is one statement, and the database it reads.
 type statement struct {
 	mode     string
 	name     string
-	database string // made by scripts/ssas-runner/floor-databases.ps1
-	file     string // under statements/
-	rows     int64  // what it must land
+	database string // made by scripts/ssas-runner/floor-databases.ps1, but for awmd, which setup.ps1 restores
+	file     string // under statements/, its ending the language
+	rows     int64  // what it must give
 }
 
 //go:embed statements
@@ -30,36 +34,89 @@ func (s statement) text() (string, error) {
 	return string(b), err
 }
 
-// arm is one way a statement is read. The program is one that
-// scripts/ssas-runner/floor-build.sh builds.
-type arm struct{ name, program string }
+// language is the statement's, as scoot takes it: mdx or dax.
+func (s statement) language() string { return strings.TrimPrefix(filepath.Ext(s.file), ".") }
+
+// The kinds of program an arm is: how process starts it.
+type kind int
+
+const (
+	build  kind = iota // a build of read, by scripts/ssas-runner/floor-build.sh
+	dotnet             // Microsoft's .NET driver, by scripts/ssas-runner/floor-driver.ps1
+)
+
+// arm is one way a statement is read.
+type arm struct {
+	name    string
+	kind    kind
+	program string // a build's, in the folder of the builds
+	drops   bool   // it lands nothing, so it has no digest to give
+}
 
 var (
-	released  = arm{"0.3.2", "read-0.3.2"}
-	thisBuild = arm{"this build", "read-this-build"}
+	released  = arm{name: "0.3.2", program: "read-0.3.2"}
+	thisBuild = arm{name: "this build", program: "read-this-build"}
+	driver    = arm{name: "the .NET driver", kind: dotnet, drops: true}
 )
 
 // line is a statement read by its arms, in so many counted rounds. Every
 // other arm is held against the first.
 type line struct {
 	statement
-	arms   []arm
-	rounds int
+	how      string // what tells it from another line of the statement
+	arms     []arm
+	rounds   int
+	mbit     float64 // above 0, the arms read through a relay that holds them to this many Mbit/s
+	reported bool    // held to nothing, now and later
 }
 
-// lines are the four statements of the floor (the SSAS reader spec, section
-// 11).
+// title is the line's name in the job, and what STATEMENT= takes.
+func (l line) title() string { return strings.TrimSpace(l.name + " " + l.how) }
+
+var (
+	tabularDense  = statement{tabular, "dense", "bench", "tabular-dense.mdx", 1_000_000}
+	tabularEmpty  = statement{tabular, "mostly empty", "bench", "tabular-mostly-empty.mdx", 1_000_000}
+	tabularFact   = statement{tabular, "DAX fact table", "bench", "tabular-fact-table.dax", 5_000_000}
+	cubeDense     = statement{multidimensional, "dense", "benchmd", "multidimensional-dense.mdx", 2_000_000}
+	cubeEmpty     = statement{multidimensional, "mostly empty", "benchmd", "multidimensional-mostly-empty.mdx", 2_000_000}
+	sampleSales   = statement{multidimensional, "sample cube sales", "awmd", "sample-sales.mdx", 60_391}
+	sampleEmpty   = statement{multidimensional, "sample cube mostly empty", "awmd", "sample-mostly-empty.mdx", 683_908}
+	sampleBuyers  = statement{multidimensional, "DAX customers table", "awmd", "sample-customers.dax", 18_484}
+	bothBuilds    = []arm{released, thisBuild}
+	besideADriver = []arm{driver, thisBuild}
+)
+
+const (
+	throughRelay = "at 100 Mbit/s"
+	withDriver   = "beside the .NET driver"
+)
+
+// lines are the four statements of the floor, and then what is reported
+// beside them and held to nothing (the SSAS reader spec, section 11). The
+// driver pays over a second a process for its start, so it is read on the
+// four statements alone: each takes it more than 4 seconds.
 var lines = []line{
-	{statement{tabular, "dense", "bench", "tabular-dense.mdx", 1_000_000}, []arm{released, thisBuild}, 5},
-	{statement{tabular, "mostly empty", "bench", "tabular-mostly-empty.mdx", 1_000_000}, []arm{released, thisBuild}, 5},
-	{statement{multidimensional, "dense", "benchmd", "multidimensional-dense.mdx", 2_000_000}, []arm{released, thisBuild}, 5},
-	{statement{multidimensional, "mostly empty", "benchmd", "multidimensional-mostly-empty.mdx", 2_000_000}, []arm{released, thisBuild}, 5},
+	{statement: tabularDense, arms: bothBuilds, rounds: 5},
+	{statement: tabularEmpty, arms: bothBuilds, rounds: 5},
+	{statement: cubeDense, arms: bothBuilds, rounds: 5},
+	{statement: cubeEmpty, arms: bothBuilds, rounds: 5},
+
+	{statement: tabularDense, how: throughRelay, arms: bothBuilds, rounds: 3, mbit: 100, reported: true},
+	{statement: tabularDense, how: withDriver, arms: besideADriver, rounds: 3, reported: true},
+	{statement: tabularEmpty, how: withDriver, arms: besideADriver, rounds: 3, reported: true},
+	{statement: tabularFact, arms: bothBuilds, rounds: 3, reported: true},
+	{statement: cubeDense, how: throughRelay, arms: bothBuilds, rounds: 3, mbit: 100, reported: true},
+	{statement: cubeDense, how: withDriver, arms: besideADriver, rounds: 3, reported: true},
+	{statement: cubeEmpty, how: withDriver, arms: besideADriver, rounds: 3, reported: true},
+	{statement: sampleSales, arms: bothBuilds, rounds: 3, reported: true},
+	{statement: sampleEmpty, arms: bothBuilds, rounds: 3, reported: true},
+	{statement: sampleBuyers, arms: bothBuilds, rounds: 3, reported: true},
 }
 
-// chosen are a mode's lines: all of them, or those of one statement's name.
+// chosen are a mode's lines: all of them, or the one of that title.
 func chosen(mode, only string) (of []line) {
 	for _, l := range lines {
-		if l.mode == mode && (only == "" || l.name == only) {
+		if l.mode == mode && (only == "" || l.title() == only) {
 			of = append(of, l)
 		}
 	}

@@ -52,6 +52,18 @@ func TestAReadLandsTheStatementAndSaysWhatLanded(t *testing.T) {
 	}
 }
 
+// The process's peak, DuckDB's table in it, in bytes: the test's own process
+// holds DuckDB, so less than 16 MiB is another unit or no reading.
+func TestAReadSaysItsPeakMemory(t *testing.T) {
+	got, err := landed(t, sold("1", "xsd:double", "1.5"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.PeakMemory < 16<<20 || got.PeakMemory > 64<<30 {
+		t.Errorf("the peak memory is %d bytes", got.PeakMemory)
+	}
+}
+
 // The digest is what the two builds' extract tables are held to: it is the
 // same for the same rows in any order, and for nothing else.
 func TestTheDigestIsOfTheRowsWhateverTheirOrder(t *testing.T) {

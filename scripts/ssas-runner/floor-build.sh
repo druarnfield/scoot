@@ -23,7 +23,8 @@ copy=$(mktemp -d)
 trap 'rm -rf "$copy"' EXIT
 git archive "$release" | tar -x -C "$copy"
 mkdir -p "$copy/$program"
-cp "$program/main.go" "$copy/$program/"
+cp "$program"/*.go "$copy/$program/"
+rm "$copy/$program"/*_test.go
 
 # build CHECKOUT NAME COMMIT: as scripts/build-windows.sh builds scoot.exe.
 build() {

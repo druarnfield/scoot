@@ -328,7 +328,7 @@ test-excel-read-floor:
 	cd internal/fileread/testdata/messy-workbooks && go run . -large -rows $(ROWS) -out '$(EXCEL_FLOOR_LEDGER)'
 	SCOOT_EXCEL_FLOOR_LEDGER='$(EXCEL_FLOOR_LEDGER)' SCOOT_EXCEL_FLOOR_ROWS=$(ROWS) go test -count=1 -v -timeout 15m -run '^TestExcelReadFloor$$' ./internal/extract
 
-## test-ssas-floor: the SSAS read floor, four MDX statements through this build and through the 0.3.2 release (docs/maintainers/benchmarks.md), on a runner that scripts/ssas-runner/ set up. MODE is the server mode, tabular or multidimensional, and STATEMENT one statement alone, dense or mostly empty: make test-ssas-floor MODE=tabular STATEMENT=dense. Both sides are built first, into .cache/ssas-read-floor
+## test-ssas-floor: the SSAS read floor, four MDX statements through this build and through the 0.3.2 release, and the lines reported beside them (docs/maintainers/benchmarks.md), on a runner that scripts/ssas-runner/ set up. MODE is the server mode, tabular or multidimensional, and STATEMENT one line alone, by its name in the summary: make test-ssas-floor MODE=tabular STATEMENT='dense at 100 Mbit/s'. Both builds are made first, into .cache/ssas-read-floor, and the .NET driver's program
 test-ssas-floor:
 	scripts/ssas-runner/floor.sh '$(MODE)' '$(STATEMENT)'
 
