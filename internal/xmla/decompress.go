@@ -5,9 +5,10 @@ package xmla
 //
 // What the documents leave open is read as SSAS 2022 was seen to send it
 // (spec #581, section 4): a block whose two sizes are equal is stored, and a
-// block's end is where its compressed size says, whatever the algorithm
-// read. Any other block is compressed data, one that is larger compressed
-// than original included. docs/maintainers/where-ssas-departs-from-its-documents.md records
+// block's end is where its compressed size says. Any other block is
+// compressed data, one that is larger compressed than original included,
+// and its data ends where its original size is reached, or four bytes after
+// when its last flag word was used up. docs/maintainers/where-ssas-departs-from-its-documents.md records
 // each place the server and the documents part.
 
 import (
@@ -172,8 +173,14 @@ func (b *blockReader) fill(n int) error {
 
 // inflate appends the size original bytes of one block's data to out, which
 // is empty, by the algorithm of [MS-SSAS] 3.2.5: the loop ends when the
-// output is whole, and what is left of the data is not looked at. It returns
-// why the data cannot be read, or "".
+// output is whole. It returns why the data cannot be read, or "".
+//
+// The document does not look at what is left of the data then. Here the
+// data must end there too, but for exactly four bytes after a flag word
+// that is used up, which is what SSAS 2022 leaves (the owner's ruling of 2
+// January 2027): a block has no checksum, and a block that said fewer
+// original bytes than its data holds would be read short, with nothing to
+// show that rows were missing.
 //
 // A match is copied in runs and not byte by byte (spec #581, section 4).
 func inflate(out []byte, size int, in []byte) ([]byte, string) {
@@ -266,6 +273,11 @@ func inflate(out []byte, size int, in []byte) ([]byte, string) {
 		for at < len(out) {
 			at += copy(out[at:], out[from:at])
 		}
+	}
+	// The flag word is begun as soon as the one before is full, so a block
+	// whose last item fills a word ends with a word that has no item.
+	if left := len(in) - i; left != 0 && (flagBits != 0 || left != 4) {
+		return nil, "data is left after the original size is reached"
 	}
 	return out, ""
 }
