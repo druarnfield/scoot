@@ -300,17 +300,24 @@ func required() bool { return os.Getenv(EnvRequire) == "1" }
 // Before any test runs it checks that every test database the variables name
 // is reachable, and drops what killed runs left behind there. When the tests
 // are done, whether they passed or failed, or when the binary is interrupted
-// or terminated, it drops the databases this binary made. With no database
+// or terminated, it drops the databases this binary made and removes its
+// temporary directory, which every test of it works in. With no database
 // named the integration tests skip themselves, unless
 // SCOOT_TEST_REQUIRE_DATABASES=1, which makes all three required.
 //
 // A binary that dies without the chance to clean up (a panic, a test
-// timeout, SIGKILL) leaves its databases for the next binary's sweep.
+// timeout, SIGKILL) leaves both for the next binary's sweep.
 func Main(m *testing.M) int {
 	if err := acceptsServerCertificates(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
+	removeTemp, err := ownTemp()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "make the temporary directory of this binary: %v\n", err)
+		return 1
+	}
+	defer removeTemp()
 	if err := check(context.Background()); err != nil {
 		fmt.Fprintf(os.Stderr, "the test databases are not ready: %v\n", err)
 		return 1
@@ -322,6 +329,7 @@ func Main(m *testing.M) int {
 		sig := <-signals
 		fmt.Fprintf(os.Stderr, "%v: dropping the test databases of this binary\n", sig)
 		dropOwn()
+		removeTemp()
 		os.Exit(1)
 	}()
 	code := m.Run()
