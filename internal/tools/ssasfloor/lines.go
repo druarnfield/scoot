@@ -43,6 +43,7 @@ type kind int
 const (
 	build  kind = iota // a build of read, by scripts/ssas-runner/floor-build.sh
 	dotnet             // Microsoft's .NET driver, by scripts/ssas-runner/floor-driver.ps1
+	wsl                // a Linux build of read, under WSL 2 on the same machine, set up by scripts/ssas-runner/wsl.ps1
 )
 
 // arm is one way a statement is read.
@@ -57,10 +58,13 @@ var (
 	released  = arm{name: "0.3.2", program: "read-0.3.2"}
 	thisBuild = arm{name: "this build", program: "read-this-build"}
 	driver    = arm{name: "the .NET driver", kind: dotnet, drops: true}
+
+	releasedLinux  = arm{name: "0.3.2 on Linux", kind: wsl, program: "read-0.3.2"}
+	thisBuildLinux = arm{name: "this build on Linux", kind: wsl, program: "read-this-build"}
 )
 
 // line is a statement read by its arms, in so many counted rounds. Every
-// other arm is held against the first.
+// other arm is held against the first, and the last is this build's.
 type line struct {
 	statement
 	how      string // what tells it from another line of the statement
@@ -74,27 +78,31 @@ type line struct {
 func (l line) title() string { return strings.TrimSpace(l.name + " " + l.how) }
 
 var (
-	tabularDense  = statement{tabular, "dense", "bench", "tabular-dense.mdx", 1_000_000}
-	tabularEmpty  = statement{tabular, "mostly empty", "bench", "tabular-mostly-empty.mdx", 1_000_000}
-	tabularFact   = statement{tabular, "DAX fact table", "bench", "tabular-fact-table.dax", 5_000_000}
-	cubeDense     = statement{multidimensional, "dense", "benchmd", "multidimensional-dense.mdx", 2_000_000}
-	cubeEmpty     = statement{multidimensional, "mostly empty", "benchmd", "multidimensional-mostly-empty.mdx", 2_000_000}
-	sampleSales   = statement{multidimensional, "sample cube sales", "awmd", "sample-sales.mdx", 60_391}
-	sampleEmpty   = statement{multidimensional, "sample cube mostly empty", "awmd", "sample-mostly-empty.mdx", 683_908}
-	sampleBuyers  = statement{multidimensional, "DAX customers table", "awmd", "sample-customers.dax", 18_484}
-	bothBuilds    = []arm{released, thisBuild}
-	besideADriver = []arm{driver, thisBuild}
+	tabularDense    = statement{tabular, "dense", "bench", "tabular-dense.mdx", 1_000_000}
+	tabularEmpty    = statement{tabular, "mostly empty", "bench", "tabular-mostly-empty.mdx", 1_000_000}
+	tabularFact     = statement{tabular, "DAX fact table", "bench", "tabular-fact-table.dax", 5_000_000}
+	cubeDense       = statement{multidimensional, "dense", "benchmd", "multidimensional-dense.mdx", 2_000_000}
+	cubeEmpty       = statement{multidimensional, "mostly empty", "benchmd", "multidimensional-mostly-empty.mdx", 2_000_000}
+	sampleSales     = statement{multidimensional, "sample cube sales", "awmd", "sample-sales.mdx", 60_391}
+	sampleEmpty     = statement{multidimensional, "sample cube mostly empty", "awmd", "sample-mostly-empty.mdx", 683_908}
+	sampleBuyers    = statement{multidimensional, "DAX customers table", "awmd", "sample-customers.dax", 18_484}
+	bothBuilds      = []arm{released, thisBuild}
+	besideADriver   = []arm{driver, thisBuild}
+	bothLinuxBuilds = []arm{releasedLinux, thisBuildLinux}
 )
 
 const (
 	throughRelay = "at 100 Mbit/s"
 	withDriver   = "beside the .NET driver"
+	fromWSL      = "from Linux"
 )
 
 // lines are the four statements of the floor, and then what is reported
 // beside them and held to nothing (the SSAS reader spec, section 11). The
 // driver pays over a second a process for its start, so it is read on the
-// four statements alone: each takes it more than 4 seconds.
+// four statements alone: each takes it more than 4 seconds. The line from
+// Linux is the last of its mode, so that WSL's virtual machine, which starts
+// with its first read, runs beside no other line.
 var lines = []line{
 	{statement: tabularDense, arms: bothBuilds, rounds: 5},
 	{statement: tabularEmpty, arms: bothBuilds, rounds: 5},
@@ -105,12 +113,14 @@ var lines = []line{
 	{statement: tabularDense, how: withDriver, arms: besideADriver, rounds: 3, reported: true},
 	{statement: tabularEmpty, how: withDriver, arms: besideADriver, rounds: 3, reported: true},
 	{statement: tabularFact, arms: bothBuilds, rounds: 3, reported: true},
+	{statement: tabularDense, how: fromWSL, arms: bothLinuxBuilds, rounds: 3, reported: true},
 	{statement: cubeDense, how: throughRelay, arms: bothBuilds, rounds: 3, mbit: 100, reported: true},
 	{statement: cubeDense, how: withDriver, arms: besideADriver, rounds: 3, reported: true},
 	{statement: cubeEmpty, how: withDriver, arms: besideADriver, rounds: 3, reported: true},
 	{statement: sampleSales, arms: bothBuilds, rounds: 3, reported: true},
 	{statement: sampleEmpty, arms: bothBuilds, rounds: 3, reported: true},
 	{statement: sampleBuyers, arms: bothBuilds, rounds: 3, reported: true},
+	{statement: cubeDense, how: fromWSL, arms: bothLinuxBuilds, rounds: 3, reported: true},
 }
 
 // The parts of a mode's lines, a job each: all of a mode's in one job take

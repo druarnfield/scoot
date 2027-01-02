@@ -193,7 +193,7 @@ func TestTheFloorsLines(t *testing.T) {
 	if got := chosen(multidimensional, "", "dense"); len(got) != 1 || got[0].file != "multidimensional-dense.mdx" {
 		t.Errorf("one mode's one statement: %v", got)
 	}
-	if got := chosen(tabular, "", ""); len(got) != 6 || got[0].reported || got[1].reported {
+	if got := chosen(tabular, "", ""); len(got) != 7 || got[0].reported || got[1].reported {
 		t.Errorf("a mode's lines: %v", got)
 	}
 	// The two parts of a mode, a job each, are all its lines and share none.
