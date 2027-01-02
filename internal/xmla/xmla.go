@@ -7,7 +7,7 @@
 //
 // The layers, from the socket up: DIME records ([MS-SSAS] 2.1.1, dime.go),
 // sealed frames ([MS-SSAS] 2.1.3, frame.go), the decode stage chosen by each
-// message's content type, then XML: encoding/xml up to the end of a rowset's
+// message's content type (decompress.go for a compressed one), then XML: encoding/xml up to the end of a rowset's
 // schema block (query.go), and a narrow tokenizer for its rows (rows.go). The
 // errors a server reports are read in faults.go. A response is read once, as
 // its bytes arrive, and is never held whole. The login (login.go) and the
@@ -74,6 +74,8 @@ type Conn struct {
 	// sealed.
 	seal   sealer
 	frames frameReader
+	// blocks is the decode stage of a compressed message.
+	blocks blockReader
 
 	trace    func(TraceEvent) // nil when nothing is traced
 	activity Activity
@@ -177,7 +179,6 @@ func connect(ctx context.Context, cfg Config, addr string, activity Activity, do
 	stop := context.AfterFunc(ctx, func() { _ = nc.SetDeadline(time.Unix(1, 0)) })
 
 	c := &Conn{nc: nc, br: bufio.NewReaderSize(socketReader{nc}, 64<<10), database: cfg.Database, trace: cfg.Trace, activity: activity}
-	c.frames.traced = c.traced
 	err = do(c)
 	if !stop() && err == nil {
 		err = context.Cause(ctx)
@@ -263,30 +264,46 @@ func (c *Conn) send(document []byte) error {
 // records, unsealed frame by frame once the login is done, through the
 // decode stage its content type names. The stream must be read to its end
 // before the next message.
+//
+// The message is read as what its TYPE says and never as what was asked
+// (spec #581, section 3): a server with compression switched off answers a
+// request for a compressed reply with a plain one.
 func (c *Conn) receive() (io.Reader, error) {
 	m, err := readDIMEMessage(c.br)
 	if err != nil {
 		return nil, err
 	}
+	if replySeen != nil {
+		replySeen(c, c.activity, m.Type)
+	}
+	// The trace is of plaintext: a compressed message is traced by its
+	// decode stage, a block at a time, and not below it.
+	compressed := m.Type == typeCompressedXML
 	var r io.Reader = m
 	switch {
 	case c.seal != nil:
-		c.frames.r, c.frames.plain = m, nil
+		c.frames.r, c.frames.plain, c.frames.traced = m, nil, c.traced
+		if compressed {
+			c.frames.traced = nil
+		}
 		r = &c.frames
-	case c.trace != nil:
+	case c.trace != nil && !compressed:
 		r = &tracedMessage{c: c, m: m}
 	}
-	return decodeStage(m.Type, r)
-}
-
-// decodeStage picks the reader for a message's content type, the TYPE of its
-// first DIME record ([MS-SSAS] 2.1.1). The client asks for neither
-// compression nor binary XML and reads neither: anything but text/xml is
-// refused, during the login as after it.
-func decodeStage(contentType string, r io.Reader) (io.Reader, error) {
-	switch contentType {
+	switch m.Type {
 	case typeTextXML:
 		return r, nil
+	case typeCompressedXML:
+		c.blocks.r, c.blocks.n, c.blocks.rest = r, 0, nil
+		c.blocks.traced, c.blocks.seen = c.traced, blockSeen
+		return &c.blocks, nil
 	}
-	return nil, responseError("the server replied with content type %q; only %s is read", contentType, typeTextXML)
+	return nil, responseError("the server replied with content type %q; only %s and %s are read", m.Type, typeTextXML, typeCompressedXML)
 }
+
+// replySeen and blockSeen, when set, are given the TYPE of every message
+// received and every compression block read. Only tests set them.
+var (
+	replySeen func(c *Conn, activity Activity, contentType string)
+	blockSeen func(readBlock)
+)

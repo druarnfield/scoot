@@ -181,13 +181,14 @@ func TestALoginThatDoesNotEndWithAnEmptyHandshakeFailsOpen(t *testing.T) {
 	wantKind(t, err, xmla.Response)
 }
 
-// Spec section 4, "Content types": the decode stage is chosen from each
-// message's DIME type, login included, and anything but text/xml is refused.
-func TestAnyContentTypeButTextXMLIsRefused(t *testing.T) {
+// Spec #123 section 4, "Content types", and spec #581 section 3: the decode
+// stage is chosen from each message's DIME type, login included. Text XML
+// and compressed text XML are read; binary XML is refused until it has a
+// reader.
+func TestAReplyInBinaryXMLIsRefused(t *testing.T) {
 	cases := map[string]xmlatest.Options{
-		"compressed, during login": {LoginContentType: "application/xml+xpress"},
 		"binary, during login":     {LoginContentType: "application/sx"},
-		"compressed, after login":  {ContentType: "application/xml+xpress"},
+		"binary, after login":      {ContentType: "application/sx"},
 		"compressed binary, after": {ContentType: "application/sx+xpress"},
 	}
 	for name, opts := range cases {
@@ -196,9 +197,12 @@ func TestAnyContentTypeButTextXMLIsRefused(t *testing.T) {
 
 			_, err := xmla.Open(context.Background(), config(srv))
 			if err == nil {
-				t.Fatal("Open accepted a reply that was not text/xml")
+				t.Fatal("Open accepted a reply in binary XML")
 			}
 			wantKind(t, err, xmla.Response)
+			if !strings.Contains(err.Error(), "application/sx") {
+				t.Errorf("the error does not name the reply's type: %v", err)
+			}
 		})
 	}
 }
