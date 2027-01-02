@@ -306,8 +306,10 @@ type reply struct {
 	// binary, when set, is what is sent when the reply goes out as binary
 	// XML, in place of the document written again.
 	binary []byte
-	// stream, when set, writes the document in place of document.
-	stream func(w io.Writer) error
+	// stream, when set, writes the document in place of document, and
+	// streamBinary, when set with it, writes the bytes of the reply when it
+	// goes out as binary XML.
+	stream, streamBinary func(w io.Writer) error
 	// recorded, when set, is played back in place of document (recorded.go).
 	recorded *Recorded
 }
@@ -597,7 +599,7 @@ func (p *peer) answer(body []byte) bool {
 			return p.playBack(r.recorded) == nil
 		}
 		if r.stream != nil {
-			return p.stream(r.stream, o.ContentType) == nil
+			return p.stream(r.stream, r.streamBinary, o.ContentType) == nil
 		}
 		if r.stall {
 			// The client is waited for: the next read ends when it closes
