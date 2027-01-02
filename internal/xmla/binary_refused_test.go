@@ -88,7 +88,7 @@ func TestABinaryReplyTheDecoderRefusesIsAResponseError(t *testing.T) {
 	reply := binaryOf(t, smallRowset)
 	reply[len(reply)-3] = 0xFF // one of the ends that close the document
 	got := readBinary(t, reply)
-	wantResponse(t, got.err, "xmla: the server's binary XML is not read: binary XML, byte ")
+	_ = wantResponse(t, got.err, "xmla: the server's binary XML is not read: binary XML, byte ")
 	wantRows(t, got.rows, smallRowsetRead)
 }
 
@@ -168,7 +168,7 @@ func TestTheLastTickOfADayIsTheNextDaysMidnight(t *testing.T) {
 
 	binary.LittleEndian.PutUint32(reply[where+1:], 2958463) // 9999-12-31
 	got := readBinary(t, reply)
-	wantResponse(t, got.err, `row 1, column "t[c]": the date is outside the years 1 to 9999`)
+	_ = wantResponse(t, got.err, `row 1, column "t[c]": the date is outside the years 1 to 9999`)
 }
 
 // A server's error reads the same from binary XML as from text: a fault in

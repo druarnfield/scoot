@@ -43,10 +43,15 @@ var arriving = map[string]func(document []byte) io.Reader{
 	"its end with its bytes": func(d []byte) io.Reader { return iotest.DataErrReader(bytes.NewReader(d)) },
 }
 
+// arrivingReader is the one Reader of these tests, begun again for each
+// document as a connection's is for each reply: it keeps its buffer. No
+// test here runs beside another.
+var arrivingReader Reader
+
 // decodeArriving is Decode over a document that arrives.
 func decodeArriving(arrive func([]byte) io.Reader) func([]byte) (*Document, error) {
 	return func(document []byte) (*Document, error) {
-		var r Reader
+		r := &arrivingReader
 		r.Begin(arrive(document))
 		return decodeFrom(&r.s)
 	}
@@ -126,9 +131,9 @@ func TestTheReaderReadsRealRepliesCutAtEveryByte(t *testing.T) {
 			// At each cut the two are held to the same refusal, item by
 			// item and with no tree made: a tree for every cut of every
 			// reply is most of a minute.
+			var r Reader
 			for cut := range len(document) {
 				_, want := scanToRefusal(t, document[:cut])
-				var r Reader
 				r.Begin(&inPieces{doc: document[:cut], n: 7})
 				got := readToEnd(&r)
 				if (got == nil) != (want == nil) || got != nil && got.Error() != want.Error() {

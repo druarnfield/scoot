@@ -8,8 +8,6 @@ package xmla_test
 
 import (
 	"context"
-	"math"
-	"runtime"
 	"testing"
 
 	"github.com/druarnfield/scoot/internal/xmla"
@@ -57,26 +55,7 @@ func streamedBinary(tb testing.TB, w xmlatest.Workload, rows int) *xmla.Rows {
 // The fake allocates nothing once its reply is under way, so every
 // allocation counted is the client's.
 func TestReadingARowOfBinaryXMLAllocatesNoMoreThanItsCeiling(t *testing.T) {
-	for _, w := range xmlatest.Workloads {
-		t.Run(w.Name, func(t *testing.T) {
-			const warm, counted = 256, 2 * 256
-			rows := streamedBinary(t, w, warm+counted+1)
-			skipRows(t, rows, warm)
-			var before, after runtime.MemStats
-			runtime.ReadMemStats(&before)
-			skipRows(t, rows, counted)
-			runtime.ReadMemStats(&after)
-			_ = rows.Close()
-
-			perRow := float64(after.Mallocs-before.Mallocs) / counted
-			t.Logf("%.3f allocations a row", perRow)
-			if ceiling := binaryAllocationCeilings[w.Name]; perRow > ceiling {
-				t.Errorf("reading a row allocates %.2f times, and its ceiling is %.0f", perRow, ceiling)
-			} else if math.Ceil(perRow) < ceiling {
-				t.Errorf("reading a row allocates only %.2f times: lower its ceiling of %.0f to %.0f, or the next change can give it back unseen", perRow, ceiling, math.Ceil(perRow))
-			}
-		})
-	}
+	heldToItsCeiling(t, binaryAllocationCeilings, streamedBinary)
 }
 
 // The rows of a workload read from binary XML are the rows read from text.

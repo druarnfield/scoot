@@ -3,7 +3,8 @@ package xmla
 // The values a rowset carries (spec #123, section 5): each column's kind
 // comes from the type its schema declares, and each cell is parsed once, by
 // that kind. A column that declares no type, an MDX measure, takes each cell's
-// kind from the cell.
+// kind from the cell. A cell of a binary XML reply is not parsed: it is made
+// of its stored bytes, into the same Value (binvalue.go).
 
 import (
 	"fmt"
@@ -88,8 +89,10 @@ type Value struct {
 	Str  string
 	Time time.Time
 	Bool bool
-	// Text is the cell's printed text, for a cell of an undeclared column. It
-	// is empty for a cell of a declared one, and for a Null.
+	// Text is the cell's printed text, for a cell of an undeclared column
+	// read from a text reply. It is empty for a cell of a declared one, for
+	// a Null, and for every cell read from a binary XML reply, which does
+	// not carry what the server would have printed (spec #581, section 7).
 	Text string
 }
 

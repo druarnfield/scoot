@@ -61,12 +61,19 @@ func skipRows(tb testing.TB, rows *xmla.Rows, n int) {
 // Acceptance check 16 of #123. The fake allocates nothing once its reply is
 // under way, so every allocation counted is the client's.
 func TestReadingARowAllocatesNoMoreThanItsCeiling(t *testing.T) {
+	heldToItsCeiling(t, allocationCeilings, streamed)
+}
+
+// heldToItsCeiling reads each workload's rows as read gives them, and fails
+// where a row costs more allocations than its ceiling, or so many fewer that
+// the ceiling holds nothing.
+func heldToItsCeiling(t *testing.T, ceilings map[string]float64, read func(tb testing.TB, w xmlatest.Workload, rows int) *xmla.Rows) {
 	for _, w := range xmlatest.Workloads {
 		t.Run(w.Name, func(t *testing.T) {
 			// Whole turns of the generator's block, after one to let every
 			// buffer reach its size.
 			const warm, counted = 256, 2 * 256
-			rows := streamed(t, w, warm+counted+1)
+			rows := read(t, w, warm+counted+1)
 			skipRows(t, rows, warm)
 			var before, after runtime.MemStats
 			runtime.ReadMemStats(&before)
@@ -76,7 +83,7 @@ func TestReadingARowAllocatesNoMoreThanItsCeiling(t *testing.T) {
 
 			perRow := float64(after.Mallocs-before.Mallocs) / counted
 			t.Logf("%.3f allocations a row", perRow)
-			if ceiling := allocationCeilings[w.Name]; perRow > ceiling {
+			if ceiling := ceilings[w.Name]; perRow > ceiling {
 				t.Errorf("reading a row allocates %.2f times, and its ceiling is %.0f", perRow, ceiling)
 			} else if math.Ceil(perRow) < ceiling {
 				t.Errorf("reading a row allocates only %.2f times: lower its ceiling of %.0f to %.0f, or the next change can give it back unseen", perRow, ceiling, math.Ceil(perRow))

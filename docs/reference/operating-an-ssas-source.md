@@ -21,6 +21,21 @@ For the operator: the time limit, the retries, the log lines, the failures and t
   - The server stops compressing. Its administrator sets `Network\Responses\EnableCompression` to 0 in `msmdsrv.ini` and restarts it. That is the server's setting, so it holds for every client.
   - You go back to a release up to 0.3, which does not ask for compression. An older release refuses a state schema that a newer one has migrated: [When a run and a migration meet](state-schema.md#when-a-run-and-a-migration-meet).
 - Compressed replies were read from SSAS 2022 in both server modes. With compression switched off on the server, a trial build read one row from SSAS 2022 in each server mode, and scoot itself has read only a stand-in for the server: [what is tested](what-is-tested.md#an-ssas-source).
+- **Binary XML.** With `response_encoding: binary` on the source, scoot asks for a statement's reply as binary XML, always together with compression. It never asks for it on the login or on the messages that begin and end the session.
+- Scoot reads each reply as what the reply says it is, not as what was asked. A server with binary XML switched off answers in text, and is read all the same.
+- The rows of a binary XML reply are the rows of the text reply: the same columns under the same names, the same declared types, the same values.
+- **A cell that scoot does not read from binary XML** fails the read with `extract_failed`, as a bad response, and is not retried. Scoot reads a cell by two things: the type its column declares, and the type the cell was sent as. For a pair it has no reading for, the error names the column, both types and the way out, and never holds the cell's value:
+  - "column "Sales[Amount]" is declared `xsd:long` and a cell of it was sent as `SQL-INT`, which scoot does not read from binary XML: set `response_encoding: text` on the source to read it as text"
+  - For a column that declares no type, an MDX measure, it says "declares no type" in place of "is declared".
+- The statement is not read again as text by itself: set `response_encoding: text` on the source, and run again.
+- A value of a type in a column of strings is such a cell: a member's key that is a number or a date, say.
+- **A binary XML reply that scoot refuses** fails the read as a bad response and is not retried. The error says "the server's binary XML is not read", then "binary XML, byte N:" with the byte of the reply where it stopped, and the reason.
+- Inside a cell the error names the row and the column in place of the first words. A string that holds half of a surrogate pair is refused so: "is not well-formed UTF-16: a surrogate without its pair".
+- The reason is at most 512 bytes. It names a token or a type by its name in Microsoft's document, and never holds a cell's value. Of a namespace prefix it quotes the first 32 characters at most, and then says how long the prefix is.
+- Four limits are refused by name in the same way: a name of more than 1 MiB, more than 65,536 names in one reply, names of more than 16 MiB together, and elements nested more than 256 deep.
+- A reply that ends before it is whole says "the reply ends before its document is closed", with the number of the last row read. It is a bad response, and is not retried; a connection that is lost while a reply arrives is a connection failure, as it is for text.
+- Setting `response_encoding: text` on the source is the way out of each of these failures.
+- In the trace, a binary XML reply is written as its bytes, not as text.
 - **A reply that is too long before the first statement.** The replies to the login and to `BeginSession`, and the SQL Server Browser's, are each read up to 1 MiB of text, compressed or not. A longer one is refused as a bad response and is not retried. A statement's reply has no such limit. The errors say:
   - "the server's reply to the login is more than 1 MiB as text, and is not read"
   - "the server's reply to BeginSession is more than 1 MiB as text, and is not read"
