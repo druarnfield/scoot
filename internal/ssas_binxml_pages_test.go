@@ -40,3 +40,30 @@ func TestTheDeparturesPageHasTheDecodersRefusals(t *testing.T) {
 	}
 	pageHas(t, testingPage, "", "-fuzz '^FuzzDecode$'", "./internal/xmla/binxml")
 }
+
+// What the two pages say of the documents' cases and of the fake's binary
+// replies is no more than a test shows: each test and case they name is
+// there, and what was said too strongly is not said again.
+func TestThePagesSayWhatHoldsTheDecoder(t *testing.T) {
+	t.Parallel()
+	decoder := readDoc(t, "internal/xmla/binxml/fake_server_test.go") + readDoc(t, "internal/xmla/binxml/documents_test.go")
+	writer := readDoc(t, "internal/xmla/xmlatest/binary_test.go")
+	for _, c := range []struct{ page, name, tests string }{
+		{departuresPage, "TestEachReplyOfTheFakeServerIsReadAsItsTextTwin", decoder},
+		{testingPage, "TestTheDecoderReadsTheDocumentsCases", decoder},
+		{testingPage, "TestABinaryReplyHasTheLengthTheServerSent", writer},
+		{testingPage, "TestADocumentIsWrittenInTheGrammarsTokens", writer},
+		{testingPage, "TestAValueIsWrittenInItsTypesBytes", writer},
+	} {
+		if !strings.Contains(c.tests, "func "+c.name+"(") {
+			t.Errorf("there is no test %s: %s names it", c.name, c.page)
+		}
+		pageHas(t, c.page, "", "`"+c.name+"`")
+	}
+	for _, name := range []string{"ssas-message", "nested-100-deep"} {
+		readDoc(t, "internal/xmla/testdata/documents/binxml/"+name+".json")
+		pageHas(t, departuresPage, "", "`"+name+"`")
+	}
+	pageLacks(t, departuresPage, "the decoder's are made from [MS-BINXML], which", "- **What the server sends.** None.", "- **What the server sends.** None,")
+	pageLacks(t, testingPage, "gives the binary one SSAS would send for it", "reads every reply of the fake back", "and a name declared late")
+}
