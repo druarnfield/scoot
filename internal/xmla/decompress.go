@@ -70,12 +70,12 @@ type blockReader struct {
 	// compressed message.
 	traced func(sent bool, plain []byte)
 	// seen, when set, is given each block as it is read. Only tests set it.
-	seen func(Block)
+	seen func(readBlock)
 }
 
-// Block is one compression data block as it was read, for the tests that
+// readBlock is one compression data block as it was read, for the tests that
 // record blocks from a server. The slices are valid only during the call.
-type Block struct {
+type readBlock struct {
 	N        int    // its place in its message, from 1
 	Original int    // ORIGINAL_SIZE
 	Data     []byte // DATA, COMPRESSED_SIZE bytes of it
@@ -132,7 +132,7 @@ func (b *blockReader) next() error {
 		b.traced(false, b.rest)
 	}
 	if b.seen != nil {
-		b.seen(Block{N: b.n, Original: int(original), Data: b.in, Plain: b.rest})
+		b.seen(readBlock{N: b.n, Original: int(original), Data: b.in, Plain: b.rest})
 	}
 	return nil
 }

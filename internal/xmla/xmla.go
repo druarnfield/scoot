@@ -305,5 +305,5 @@ func (c *Conn) receive() (io.Reader, error) {
 // received and every compression block read. Only tests set them.
 var (
 	replySeen func(activity Activity, contentType string)
-	blockSeen func(Block)
+	blockSeen func(readBlock)
 )

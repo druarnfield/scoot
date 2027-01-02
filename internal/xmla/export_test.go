@@ -44,6 +44,9 @@ func SeeReplies(t *testing.T, seen func(activity Activity, contentType string)) 
 	t.Cleanup(func() { replySeen = nil })
 }
 
+// Block is one compression data block as it was read.
+type Block = readBlock
+
 // SeeBlocks calls seen with every compression block read, on any connection,
 // until the test ends.
 func SeeBlocks(t *testing.T, seen func(Block)) {
