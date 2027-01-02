@@ -6,7 +6,7 @@ Scoot reads an SSAS server's replies from three of Microsoft's documents: [MS-SS
 
 ## How a ruling is recorded
 
-The cases under `internal/xmla/testdata/documents/` are made from the documents alone, by an author who has not seen scoot's reader (`internal/xmla/testdata/documents/README.md`). When one fails and the documents do not settle who is wrong, the owner rules one of three ways:
+The cases under `internal/xmla/testdata/documents/` are made from Microsoft's documents and, for the binary XML decoder, the decoder's interface, by an author who has not seen scoot's reader (`internal/xmla/testdata/documents/README.md`). When one fails and the documents do not settle who is wrong, the owner rules one of three ways:
 
 | Ruling | What happens |
 |---|---|
@@ -66,7 +66,7 @@ A departure known before any case met it is recorded the same way, without a cas
 - **The document.** [MS-BINXML] section 2.1.3 gives a document a document type declaration after its header: `DOCTYPEDECL-TOKEN`, a name, and the system identifier, the public identifier and the internal subset if there are any.
 - **What scoot refuses.** A document that holds `DOCTYPEDECL-TOKEN`, at the token's byte: "a document type declaration is not read".
 - **The reason.** The tree the decoder returns has no place for one, and nothing scoot reads from a reply is in one. A declaration's internal subset is a language of its own, and a reader that does not need it is safer without it.
-- **What the server sends.** None was seen. The reader of #572, on branch `research/ssas-binxml`, refused the token too, and read the replies to 96 statements in both server modes.
+- **What the server sends.** None was seen. The reader of #572, on branch `research/ssas-binxml`, refused the token too, and read the replies to 96 statements, 47 on Multidimensional and 49 on Tabular.
 - **The case.** The decoder's interface, `internal/xmla/binxml/binxml.go`, says the refusal, and the documents' cases are made with it: a case that holds a declaration expects to be refused, so none needs a ruling. `TestWhatIsRefusedOnPurpose` in `internal/xmla/binxml` holds the decoder to it. The owner agreed on 2 January 2027.
 
 ### A nested document
@@ -77,13 +77,28 @@ A departure known before any case met it is recorded the same way, without a cas
 - **What the server sends.** None was seen, in the same run of #572.
 - **The case.** As for a document type declaration: the interface says it, the cases expect it, and `TestWhatIsRefusedOnPurpose` holds the decoder to it. The owner agreed on 2 January 2027.
 
-### A name of more than 1 MiB, and elements more than 256 deep
+### An unpaired surrogate, a namespace declaration's value of another type, and version 0
 
-- **The document.** [MS-BINXML] gives a name's length 31 bits and gives nesting no limit. Its section 2 lets a parser set limits of its own.
-- **What scoot refuses.** The definition of a name longer than 1 MiB as it is stored, which is 524,288 UTF-16 code units, at the byte of its length and before any of it is read. And an element inside 256 open ones, at its token.
-- **The reason.** Both are kept for as long as a reply is read, and no length read from the wire is trusted that far. 1 MiB is the bound the text reader puts on a tag. A value is not a name and has no bound, as in text.
-- **What the server sends.** Not measured: the decoder reads no reply of a real server before the rowset reader is built on it. The recorded text replies, written in binary XML by the fake server, are read with both limits in place (`TestEachReplyOfTheFakeServerIsReadAsItsTextTwin`).
-- **The case.** None: the cases' page lets no case nest more than 100 deep and no file be larger than 1 MiB. The deepest, `nested-100-deep`, is read. `TestANameIsBoundedAt1MiB` and `TestNestingIsBounded` in `internal/xmla/binxml` hold the two figures.
+- **The document.** Each is a choice the document leaves to a parser. [MS-BINXML] section 2.3.8 says text SHOULD be valid UTF-16, and a parser MAY not check it. By section 2.1.7 a parser MAY accept a namespace declaration's value of other types than `SQL-NVARCHAR`, `SQL-NCHAR` and `SQL-NTEXT`. By section 2.1.1 it MAY read version 0 as version 1.
+- **What scoot refuses.** All three, and it takes none of these choices:
+  - text that holds a surrogate without its pair, at the surrogate, in a value, a name, a comment or any other text: "is not well-formed UTF-16: a surrogate without its pair";
+  - a namespace declaration with a value of another type, at the value's token: "a namespace declaration's value is an SQL-INT: it is an SQL-NVARCHAR, an SQL-NCHAR or an SQL-NTEXT";
+  - a document of version 0, at its version: "version 0: a document is of version 1 or 2".
+- **The reason.** Scoot's text is UTF-8, which has no form for an unpaired surrogate: to read one, scoot would have to put another character in its place, and the change would be silent. The other two are forms no reply was seen in, and a reply that held one would not be what scoot was tested to read.
+- **What the server sends.** None of the three was seen. The decoder read the 185 binary replies of the run of #572 by hand on 2 January 2027: each is of version 1, and each attribute's value is an `SQL-NCHAR`. No statement was tried that could make a string with an unpaired surrogate.
+- **The cases.** As for a document type declaration: the decoder's interface says each, and the cases expect it, so none needs a ruling. `sql-nvarchar-lone-high-surrogate`, `declaration-value-sql-int` and `version-0` are three of them. `TestAValueThatBreaksARuleIsRefused`, `TestNamespaces` and `TestTheHeader` in `internal/xmla/binxml` hold the decoder to them. The owner agreed on 2 January 2027.
+
+### A name of more than 1 MiB, more than 65,536 names, more than 16 MiB of names, and elements more than 256 deep
+
+- **The document.** [MS-BINXML] gives a name's length 31 bits, and gives the number of names and nesting no limit. Its section 2 lets a parser set limits of its own.
+- **What scoot refuses.**
+  - The definition of a name longer than 1 MiB as it is stored, which is 524,288 UTF-16 code units, at the byte of its length and before any of its text is read.
+  - The definition after 65,536 names and qnames, counted together, between two flushes, at its token.
+  - The definition of a name that would take the names past 16 MiB together, as they are stored, between two flushes, at the byte of its length and before any of its text is read.
+  - An element inside 256 open ones, at its token.
+- **The reason.** Names are kept until a flush or the reply's end, and an open element until it ends, and no length read from the wire is trusted that far. So what the decoder's two tables of names hold is bounded in number and in size. A flush empties both tables, and the decoder keeps none of the old names. 1 MiB is the bound the text reader puts on a tag. A value is not a name and has no bound. An element's text has none in text XML either; an attribute's value has none here, where the text reader bounds it with the rest of its tag.
+- **What the server sends.** Nothing near a limit. The decoder read the 185 binary replies of the run of #572 by hand on 2 January 2027: the deepest nests 10 deep, the longest name has 57 characters, and none defines more than 82 names, 73 qnames or 2,048 bytes of names. 14 of them are in `internal/xmla/testdata/binary/`, and `TestARealReplyIsReadAsItsTextTwin` reads each. The recorded text replies, written in binary XML by the fake server, are read with the four limits in place (`TestEachReplyOfTheFakeServerIsReadAsItsTextTwin`).
+- **The case.** None: the cases' page lets no case nest more than 100 deep and no file be larger than 1 MiB. The deepest, `nested-100-deep`, is read. `TestANameIsBoundedAt1MiB`, `TestTheNamesOfADocumentAreBoundedAt65536`, `TestTheNamesOfADocumentAreBoundedAt16MiBTogether` and `TestNestingIsBounded` in `internal/xmla/binxml` hold the four figures, and `TestAFlushKeepsNoNameReachable` the flush. The owner set the two limits on the names together on 2 January 2027.
 
 ## Where two documents disagree
 
