@@ -51,6 +51,14 @@ var tokenNames = map[byte]string{
 	tokDoctypeDecl: "DOCTYPEDECL-TOKEN", tokEncoding: "ENCODING-TOKEN", tokXMLDecl: "XMLDECL-TOKEN",
 }
 
+// atomic says of each byte whether it is the token of an atomic type.
+var atomic = func() (is [256]bool) {
+	for typ := range typeNames {
+		is[typ] = true
+	}
+	return is
+}()
+
 // tokenName is the grammar's name for a byte where a token is read, or the
 // byte in hexadecimal when the grammar has none for it.
 func tokenName(b byte) string {
@@ -88,12 +96,12 @@ type event struct {
 	target string
 }
 
-// phase is where in the grammar the scanner stands.
-type phase uint8
+// place is where in the grammar the scanner stands.
+type place uint8
 
 const (
 	// inContent: the document's content or an element's.
-	inContent phase = iota
+	inContent place = iota
 	// inOpening: after ELEMENT-TOKEN and its qname, with nothing but
 	// metadata since. An attribute may begin; anything else is content.
 	inOpening
@@ -122,7 +130,7 @@ type scanner struct {
 	names  []string
 	qnames []QName
 	depth  int
-	phase  phase
+	place  place
 
 	// The open element's attributes, for the rules of 2.1.6 and 2.1.7.
 	element  QName             // the element whose attributes are read
@@ -207,105 +215,144 @@ func (s *scanner) next() (event, error) {
 		}
 		at := s.in.offset()
 		b, _ := s.in.byte("")
-		if s.phase == inCData {
-			switch b {
-			case tokCData:
-				return s.cdata()
-			case tokCDataEnd:
-				s.phase = inContent
-				return event{kind: evCDataEnd}, nil
-			}
-			return event{}, refuse(at, "%s inside a CDATA section, which CDATAEND-TOKEN ends", tokenName(b))
+		if s.place == inCData {
+			return s.afterCData(b, at)
 		}
-		switch b {
-		case tokNameDef:
-			if err := s.nameDef(); err != nil {
-				return event{}, err
-			}
-			continue
-		case tokQNameDef:
-			if err := s.qnameDef(); err != nil {
-				return event{}, err
-			}
+		if metadata, err := s.metadata(b, at); err != nil {
+			return event{}, err
+		} else if metadata {
 			continue
 		}
-		_, atomic := typeNames[Type(b)]
-		if s.phase == inAttribute {
-			switch {
-			case atomic:
-				return s.attributeValue(Type(b), at)
-			case b == tokAttribute:
-				if err := s.endAttribute(); err != nil {
-					return event{}, err
-				}
-				return s.attribute(at)
-			case b == tokEndAttributes:
-				if err := s.endAttribute(); err != nil {
-					return event{}, err
-				}
-				s.phase = inContent
-				return event{kind: evEndAttributes}, nil
-			}
-			return event{}, refuse(at, "%s inside an element's attributes, which ENDATTRIBUTES-TOKEN ends", tokenName(b))
+		if s.place == inAttribute {
+			return s.afterAttribute(b, at)
 		}
-		if s.phase == inOpening && b == tokAttribute {
+		if s.place == inOpening && b == tokAttribute {
 			return s.attribute(at)
 		}
-		s.phase = inContent
-		switch b {
-		case tokElement:
-			return s.startElement(at)
-		case tokEndElement:
-			if s.depth == 0 {
-				return event{}, refuse(at, "ENDELEMENT-TOKEN with no element open")
-			}
-			s.depth--
-			return event{kind: evEndElement}, nil
-		case tokCData:
-			return s.cdata()
-		case tokComment:
-			text, err := s.textdata(false, "a comment")
-			if err != nil {
-				return event{}, err
-			}
-			return event{kind: evComment, text: text}, nil
-		case tokPI:
-			target, err := s.name("a processing instruction's target")
-			if err != nil {
-				return event{}, err
-			}
-			text, err := s.textdata(false, "a processing instruction")
-			if err != nil {
-				return event{}, err
-			}
-			return event{kind: evPI, target: target, text: text}, nil
-		case tokAttribute:
-			return event{}, refuse(at, "ATTRIBUTE-TOKEN where content is read: an attribute comes after its element's qname and before the element's content")
-		case tokEndAttributes:
-			return event{}, refuse(at, "ENDATTRIBUTES-TOKEN with no attribute before it")
-		case tokCDataEnd:
-			return event{}, refuse(at, "CDATAEND-TOKEN with no CDATA section open")
-		case tokXMLDecl:
-			return event{}, refuse(at, "XMLDECL-TOKEN after the document's start: an XML declaration comes first or not at all")
+		s.place = inContent
+		return s.content(b, at)
+	}
+}
+
+// metadata reads what the grammar calls metadata, which leaves nothing
+// behind but the two tables: the definition of a name or a qname, a flush
+// and an extension. It says whether the token b, at the byte at, was one.
+// The two tokens the decoder refuses on purpose are refused here, wherever
+// they stand.
+func (s *scanner) metadata(b byte, at int) (bool, error) {
+	switch b {
+	case tokNameDef:
+		return true, s.nameDef()
+	case tokQNameDef:
+		return true, s.qnameDef()
+	case tokFlush:
+		// 2.2: both tables are emptied. What was read of them is held by
+		// value, so nothing read is lost.
+		s.names, s.qnames = s.names[:0], s.qnames[:0]
+		return true, nil
+	case tokExtn:
+		return true, s.extension()
+	case tokDoctypeDecl:
+		return false, refuse(at, "DOCTYPEDECL-TOKEN: a document type declaration is not read")
+	case tokNest:
+		return false, refuse(at, "NEST-TOKEN: a nested document is not read")
+	}
+	return false, nil
+}
+
+// afterCData reads the token b after a chunk of a CDATA section (2.1.8).
+func (s *scanner) afterCData(b byte, at int) (event, error) {
+	switch b {
+	case tokCData:
+		return s.cdata()
+	case tokCDataEnd:
+		s.place = inContent
+		return event{kind: evCDataEnd}, nil
+	}
+	return event{}, refuse(at, "%s inside a CDATA section, which CDATAEND-TOKEN ends", tokenName(b))
+}
+
+// afterAttribute reads the token b after an attribute's qname or one of its
+// values (2.1.6).
+func (s *scanner) afterAttribute(b byte, at int) (event, error) {
+	switch {
+	case atomic[b]:
+		return s.attributeValue(Type(b), at)
+	case b == tokAttribute:
+		if err := s.endAttribute(); err != nil {
+			return event{}, err
 		}
-		if atomic {
-			v, err := s.value(Type(b), at)
-			if err != nil {
-				return event{}, err
-			}
-			return event{kind: evValue, value: v}, nil
+		return s.attribute(at)
+	case b == tokEndAttributes:
+		if err := s.endAttribute(); err != nil {
+			return event{}, err
 		}
+		s.place = inContent
+		return event{kind: evEndAttributes}, nil
+	}
+	return event{}, refuse(at, "%s inside an element's attributes, which ENDATTRIBUTES-TOKEN ends", tokenName(b))
+}
+
+// content reads the token b where the grammar has content (2.1.5).
+func (s *scanner) content(b byte, at int) (event, error) {
+	switch b {
+	case tokElement:
+		return s.startElement(at)
+	case tokEndElement:
+		if s.depth == 0 {
+			return event{}, refuse(at, "ENDELEMENT-TOKEN with no element open")
+		}
+		s.depth--
+		return event{kind: evEndElement}, nil
+	case tokCData:
+		return s.cdata()
+	case tokComment:
+		text, err := s.textdata(false, "a comment")
+		if err != nil {
+			return event{}, err
+		}
+		return event{kind: evComment, text: text}, nil
+	case tokPI:
+		return s.pi()
+	case tokAttribute:
+		return event{}, refuse(at, "ATTRIBUTE-TOKEN where content is read: an attribute comes after its element's qname and before the element's content")
+	case tokEndAttributes:
+		return event{}, refuse(at, "ENDATTRIBUTES-TOKEN with no attribute before it")
+	case tokCDataEnd:
+		return event{}, refuse(at, "CDATAEND-TOKEN with no CDATA section open")
+	case tokXMLDecl:
+		return event{}, refuse(at, "XMLDECL-TOKEN after the document's start: an XML declaration comes first or not at all")
+	}
+	if !atomic[b] {
 		return event{}, refuse(at, "%s where content is read", tokenName(b))
 	}
+	v, err := s.value(Type(b), at)
+	if err != nil {
+		return event{}, err
+	}
+	return event{kind: evValue, value: v}, nil
+}
+
+// pi reads a processing instruction after PI-TOKEN (2.1.4).
+func (s *scanner) pi() (event, error) {
+	target, err := s.name("a processing instruction's target")
+	if err != nil {
+		return event{}, err
+	}
+	text, err := s.textdata(false, "a processing instruction")
+	if err != nil {
+		return event{}, err
+	}
+	return event{kind: evPI, target: target, text: text}, nil
 }
 
 // end is the end of the bytes: the end of the document when nothing is
 // open.
 func (s *scanner) end() (event, error) {
 	switch {
-	case s.phase == inCData:
+	case s.place == inCData:
 		return event{}, s.in.ended("a CDATA section")
-	case s.phase == inAttribute:
+	case s.place == inAttribute:
 		return event{}, s.in.ended("an element's attributes")
 	case s.depth > 0:
 		return event{}, s.in.ended(fmt.Sprintf("an element: %d are open", s.depth))
@@ -328,7 +375,7 @@ func (s *scanner) startElement(at int) (event, error) {
 	}
 	s.depth++
 	s.element = name
-	s.phase = inOpening
+	s.place = inOpening
 	return event{kind: evElement, name: name}, nil
 }
 
@@ -338,7 +385,7 @@ func (s *scanner) cdata() (event, error) {
 	if err != nil {
 		return event{}, err
 	}
-	s.phase = inCData
+	s.place = inCData
 	return event{kind: evCData, text: text}, nil
 }
 
@@ -355,7 +402,7 @@ func (s *scanner) attribute(at int) (event, error) {
 	if err != nil {
 		return event{}, err
 	}
-	if s.phase == inOpening {
+	if s.place == inOpening {
 		// The element's first attribute. The map is made again after an
 		// element that filled it, since emptying a large one costs its
 		// size every time.
@@ -389,7 +436,7 @@ func (s *scanner) attribute(at int) (event, error) {
 			return event{}, err
 		}
 	}
-	s.phase = inAttribute
+	s.place = inAttribute
 	return event{kind: evAttribute, name: name}, nil
 }
 
@@ -445,9 +492,29 @@ func (s *scanner) mapPrefix(at int, prefix, uri string) error {
 	return nil
 }
 
+// extension reads past an extension after EXTN-TOKEN (2.1.10): the decoder
+// understands none.
+func (s *scanner) extension() error {
+	n, err := s.mb32("an extension")
+	if err != nil {
+		return err
+	}
+	_, err = s.in.take(n, "an extension")
+	return err
+}
+
 // nameDef reads a name's definition after NAMEDEF-TOKEN (2.2.1).
 func (s *scanner) nameDef() error {
-	name, err := s.textdata(false, "a name's definition")
+	const what = "a name's definition"
+	at := s.in.offset()
+	n, err := s.mb32(what)
+	if err != nil {
+		return err
+	}
+	if 2*n > maxNameBytes {
+		return refuse(at, "a name of %d UTF-16 code units: a name is at most 1 MiB, which is %d", n, maxNameBytes/2)
+	}
+	name, err := s.text(n, what)
 	if err != nil {
 		return err
 	}

@@ -33,83 +33,105 @@ func (s *scanner) value(typ Type, at int) (Value, error) {
 	if typ >= XSDTimeOffset && typ <= XSDDate2 && s.version < 2 {
 		return Value{}, refuse(at, "an %s, a type of version 2, in a document of version 1", typ)
 	}
-	what := "an " + typ.String()
-	var v any
-	var err error
-	switch typ {
-	case SQLTinyInt:
-		v, err = fixed(s, 1, what, func(p []byte) int8 { return int8(p[0]) })
-	case XSDByte, SQLBit:
-		v, err = fixed(s, 1, what, func(p []byte) uint8 { return p[0] })
-	case XSDBoolean:
-		v, err = fixed(s, 1, what, func(p []byte) bool { return p[0] != 0 })
-	case SQLSmallInt:
-		v, err = fixed(s, 2, what, func(p []byte) int16 { return int16(binary.LittleEndian.Uint16(p)) })
-	case XSDUnsignedShort:
-		v, err = fixed(s, 2, what, binary.LittleEndian.Uint16)
-	case SQLInt, SQLSmallMoney:
-		v, err = fixed(s, 4, what, func(p []byte) int32 { return int32(binary.LittleEndian.Uint32(p)) })
-	case XSDUnsignedInt:
-		v, err = fixed(s, 4, what, binary.LittleEndian.Uint32)
-	case SQLBigInt, SQLMoney:
-		v, err = fixed(s, 8, what, func(p []byte) int64 { return int64(binary.LittleEndian.Uint64(p)) })
-	case XSDUnsignedLong:
-		v, err = fixed(s, 8, what, binary.LittleEndian.Uint64)
-	case SQLReal:
-		v, err = fixed(s, 4, what, func(p []byte) float32 { return math.Float32frombits(binary.LittleEndian.Uint32(p)) })
-	case SQLFloat:
-		v, err = fixed(s, 8, what, func(p []byte) float64 { return math.Float64frombits(binary.LittleEndian.Uint64(p)) })
-	case SQLUUID:
-		v, err = fixed(s, 16, what, func(p []byte) [16]byte { return [16]byte(p) })
-	case SQLDecimal, SQLNumeric, XSDDecimal:
-		v, err = s.decimal(what)
-	case SQLNVarChar, SQLNText:
-		v, err = s.textdata(true, what)
-	case SQLNChar:
-		v, err = s.textdata(false, what)
-	case SQLVarChar, SQLText:
-		v, err = s.codePageText(true, what)
-	case SQLChar:
-		v, err = s.codePageText(false, what)
-	case SQLVarBinary, SQLImage:
-		v, err = s.blob(true, what)
-	case SQLBinary, SQLUDT, XSDBinHex, XSDBase64:
-		v, err = s.blob(false, what)
-	case SQLDateTime:
-		v, err = s.dateTime(what)
-	case SQLSmallDateTime:
-		v, err = s.smallDateTime(what)
-	case XSDDateType:
-		v, err = s.xsdDate(what)
-	case XSDDateTimeType:
-		v, err = s.xsdDateTime(what)
-	case XSDTimeType:
-		v, err = s.xsdTime(what)
-	case XSDDate2:
-		v, err = s.sqlDate(what)
-	case XSDDateTime2, XSDTime2:
-		v, err = s.dateTime2(typ, what)
-	case XSDDateTimeOffset, XSDDateOffset, XSDTimeOffset:
-		v, err = s.dateTimeOffset(typ, what)
-	case XSDQName:
-		v, err = s.qname(what)
-	default:
+	read := readersOfValues[typ]
+	if read == nil {
 		// No byte reaches here that is not in the table of types.
 		return Value{}, refuse(at, "%s where a value is read", tokenName(byte(typ)))
 	}
+	v, err := read(s, typ, "an "+typ.String())
 	if err != nil {
 		return Value{}, err
 	}
 	return Value{Type: typ, V: v}, nil
 }
 
-// fixed reads a value of n bytes.
-func fixed[T any](s *scanner, n uint64, what string, read func([]byte) T) (any, error) {
-	p, err := s.in.take(n, what)
-	if err != nil {
-		return nil, err
+// A readerOfValue reads the value of one atomic type after its token, as the
+// Go type the table of Value gives the type. what names the value in a
+// refusal.
+type readerOfValue func(s *scanner, typ Type, what string) (any, error)
+
+// readersOfValues has the reader of each atomic type, by the type's byte.
+var readersOfValues = func() (readers [256]readerOfValue) {
+	le := binary.LittleEndian
+	set := func(read readerOfValue, types ...Type) {
+		for _, typ := range types {
+			readers[typ] = read
+		}
 	}
-	return read(p), nil
+	set(fixed(1, func(p []byte) int8 { return int8(p[0]) }), SQLTinyInt)
+	set(fixed(1, func(p []byte) uint8 { return p[0] }), XSDByte, SQLBit)
+	set(fixed(1, func(p []byte) bool { return p[0] != 0 }), XSDBoolean)
+	set(fixed(2, func(p []byte) int16 { return int16(le.Uint16(p)) }), SQLSmallInt)
+	set(fixed(2, le.Uint16), XSDUnsignedShort)
+	set(fixed(4, func(p []byte) int32 { return int32(le.Uint32(p)) }), SQLInt, SQLSmallMoney)
+	set(fixed(4, le.Uint32), XSDUnsignedInt)
+	set(fixed(8, func(p []byte) int64 { return int64(le.Uint64(p)) }), SQLBigInt, SQLMoney)
+	set(fixed(8, le.Uint64), XSDUnsignedLong)
+	set(fixed(4, func(p []byte) float32 { return math.Float32frombits(le.Uint32(p)) }), SQLReal)
+	set(fixed(8, func(p []byte) float64 { return math.Float64frombits(le.Uint64(p)) }), SQLFloat)
+	set(fixed(16, func(p []byte) [16]byte { return [16]byte(p) }), SQLUUID)
+	set(method((*scanner).decimal), SQLDecimal, SQLNumeric, XSDDecimal)
+	set(sized(true, (*scanner).textdata), SQLNVarChar, SQLNText)
+	set(sized(false, (*scanner).textdata), SQLNChar)
+	set(sized(true, (*scanner).codePageText), SQLVarChar, SQLText)
+	set(sized(false, (*scanner).codePageText), SQLChar)
+	set(sized(true, (*scanner).blob), SQLVarBinary, SQLImage)
+	set(sized(false, (*scanner).blob), SQLBinary, SQLUDT, XSDBinHex, XSDBase64)
+	set(method((*scanner).dateTime), SQLDateTime)
+	set(method((*scanner).smallDateTime), SQLSmallDateTime)
+	set(method((*scanner).xsdDate), XSDDateType)
+	set(method((*scanner).xsdDateTime), XSDDateTimeType)
+	set(method((*scanner).xsdTime), XSDTimeType)
+	set(method((*scanner).sqlDate), XSDDate2)
+	set(typed((*scanner).dateTime2), XSDDateTime2, XSDTime2)
+	set(typed((*scanner).dateTimeOffset), XSDDateTimeOffset, XSDDateOffset, XSDTimeOffset)
+	set(method((*scanner).qname), XSDQName)
+	return readers
+}()
+
+// fixed is the reader of a value of n bytes.
+func fixed[T any](n uint64, read func([]byte) T) readerOfValue {
+	return func(s *scanner, _ Type, what string) (any, error) {
+		p, err := s.in.take(n, what)
+		if err != nil {
+			return nil, err
+		}
+		return read(p), nil
+	}
+}
+
+// method is the reader of a value one method of the scanner reads.
+func method[T any](read func(*scanner, string) (T, error)) readerOfValue {
+	return func(s *scanner, _ Type, what string) (any, error) {
+		v, err := read(s, what)
+		if err != nil {
+			return nil, err
+		}
+		return v, nil
+	}
+}
+
+// typed is the reader of a value whose method is told the type.
+func typed[T any](read func(*scanner, Type, string) (T, error)) readerOfValue {
+	return func(s *scanner, typ Type, what string) (any, error) {
+		v, err := read(s, typ, what)
+		if err != nil {
+			return nil, err
+		}
+		return v, nil
+	}
+}
+
+// sized is the reader of a value that begins with a length: a length64
+// when long is true, and a length32 otherwise.
+func sized[T any](long bool, read func(*scanner, bool, string) (T, error)) readerOfValue {
+	return func(s *scanner, _ Type, what string) (any, error) {
+		v, err := read(s, long, what)
+		if err != nil {
+			return nil, err
+		}
+		return v, nil
+	}
 }
 
 // length reads a length32, or a length64 when long is true.

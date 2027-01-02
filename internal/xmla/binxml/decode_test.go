@@ -541,3 +541,218 @@ func TestATypeOfVersion2InVersion1IsRefused(t *testing.T) {
 		})
 	}
 }
+
+// A name or a qname is defined anywhere the grammar has metadata (2.2): at
+// the root, in an element's content, before an attribute, between an
+// attribute's values. It is used only once it is defined.
+func TestANameIsDeclaredAnywhere(t *testing.T) {
+	x := `{"type": "SQL-NVARCHAR", "value": "x"}`
+	nv := append([]byte{0x11}, td("x")...)
+	el := func(local, attributes, content string) string {
+		return `{"element": {"uri": "", "prefix": "", "local": "` + local + `"}, "attributes": [` + attributes + `], "content": [` + content + `]}`
+	}
+	attr := func(local, values string) string {
+		return `{"name": {"uri": "", "prefix": "", "local": "` + local + `"}, "values": [` + values + `]}`
+	}
+	// Each definition comes just before its first use, in every place.
+	reads(t, bin(t, header,
+		nv,           // a value at the root
+		nameDef("a"), // name 1, between the root's values
+		nv,
+		"EF 00 00 01", // qname 1
+		"F8 01",       // <a
+		nameDef("b"),  // name 2, before an attribute
+		"EF 00 00 02", // qname 2
+		"F6 02",       //    b=
+		nv,
+		nameDef("c"), // name 3, between an attribute's values
+		nv,
+		"EF 00 00 03", // qname 3, after an attribute's last value
+		"F6 03",       //    c=
+		nameDef("d"),  // name 4, before an attribute's only value
+		nv,
+		"F5",          // >
+		"EF 00 00 04", // qname 4, in an element's content
+		"F8 04", "F7", // <d/>
+		nv,
+		nameDef("e"), // name 5, between an element's values
+		nv,
+		"F4 05", td(""), // <?e?>
+		"F7",                         // </a>
+		"EF 00 00 05", "F8 05", "F7", // qname 5, at the root after an element: <e/>
+	), tree1(x+`, `+x+`, `+
+		el("a", attr("b", x+`, `+x)+`, `+attr("c", x), el("d", ``, ``)+`, `+x+`, `+x+`, {"pi": "e", "data": ""}`)+`, `+
+		el("e", ``, ``)))
+
+	// A definition far into the document, after many values.
+	late := []any{header, nameDef("row"), "EF 00 00 01"}
+	want := []string{}
+	for range 5000 {
+		late = append(late, "F8 01", nv, "F7")
+		want = append(want, el("row", ``, x))
+	}
+	late = append(late, nameDef("late"), "EF 00 00 02", "F8 02", "F7")
+	want = append(want, el("late", ``, ``))
+	reads(t, bin(t, late...), tree1(strings.Join(want, ", ")))
+
+	// Used before it is defined: by the number of its reference.
+	refuses(t, bin(t, header, "F8 01", "F7", nameDef("a"), "EF 00 00 01"), 6, "qname 1, and 0 are defined")
+	refuses(t, bin(t, header, "EF 00 00 01", nameDef("a"), "F8 01", "F7"), 8, "name 1, and 0 are defined")
+	refuses(t, bin(t, header, nameDef("a"), "EF 02 00 01"), 10, "name 2, and 1 are defined")
+	refuses(t, bin(t, header, nameDef("a"), "EF 00 02 01"), 11, "name 2, and 1 are defined")
+	refuses(t, bin(t, header, "F4 01", td("")), 6, "name 1, and 0 are defined")
+	refuses(t, bin(t, header, nameDef("a"), "EF 00 00 01", "F8 00", "F7"), 14, "qname 0")
+	// A name's number 0 is the empty name, with no definition.
+	reads(t, bin(t, header, "EF 00 00 00", "F8 01", "F7", "F4 00", td("")), tree1(el("", ``, ``)+`, {"pi": "", "data": ""}`))
+	// A definition is cut short.
+	refuses(t, bin(t, header, "F0 02 61 00"), 9, "ends")
+	refuses(t, bin(t, header, nameDef("a"), "EF 00 01"), 12, "ends")
+	// A name is text, and is held to being well-formed like any other.
+	refuses(t, bin(t, header, "F0 01 00 D8"), 7, "UTF-16")
+}
+
+// FLUSH-DEFINED-NAME-TOKENS empties both tables (2.2): what was defined is
+// gone, and the next definition is number 1 again. What was read keeps its
+// names.
+func TestFlushedNames(t *testing.T) {
+	el := func(local string) string {
+		return `{"element": {"uri": "", "prefix": "", "local": "` + local + `"}, "attributes": [], "content": []}`
+	}
+	reads(t, bin(t, header,
+		nameDef("a"), "EF 00 00 01", "F8 01", "F7",
+		"E9",
+		nameDef("b"), "EF 00 00 01", "F8 01", "F7",
+	), tree1(el("a")+`, `+el("b")))
+	refuses(t, bin(t, header, nameDef("a"), "EF 00 00 01", "E9", "F8 01", "F7"), 15, "qname 1, and 0 are defined")
+	refuses(t, bin(t, header, nameDef("a"), "E9", "EF 00 00 01"), 13, "name 1, and 0 are defined")
+	// In an element's content, where the open element's name is not lost,
+	// and among its attributes.
+	reads(t, bin(t, header, nameDef("a"), "EF 00 00 01", "F8 01", "E9", nameDef("b"), "EF 00 00 01", "F8 01", "F7", "F7"),
+		tree1(`{"element": {"uri": "", "prefix": "", "local": "a"}, "attributes": [], "content": [`+el("b")+`]}`))
+	reads(t, bin(t, header, nameDef("a"), "EF 00 00 01", "F8 01", "F6 01", "E9", "11", td("x"), "E9", "F5", "F7"),
+		tree1(`{"element": {"uri": "", "prefix": "", "local": "a"}, "attributes": [{"name": {"uri": "", "prefix": "", "local": "a"}, "values": [{"type": "SQL-NVARCHAR", "value": "x"}]}], "content": []}`))
+}
+
+// An extension (2.1.10) is read past wherever the grammar has metadata,
+// whatever it holds, and leaves nothing in the tree.
+func TestExtensions(t *testing.T) {
+	x := `{"type": "SQL-NVARCHAR", "value": "x"}`
+	nv := append([]byte{0x11}, td("x")...)
+	reads(t, bin(t, header, "EA 00", "EA 03 F8 F7 FC", nv, "EA 01 EC"), tree1(x))
+	reads(t, rootDoc(t, "EA 02 F6 01", "F6 01", "EA 01 F5", nv, "EA 00", nv, "EA 01 F7", "F5", "EA 01 F8", "F7"),
+		rootOf(`{"name": {"uri": "", "prefix": "", "local": "root"}, "values": [`+x+`, `+x+`]}`, ``))
+	// An extension of 200 bytes: its length is a multi-byte integer.
+	reads(t, bin(t, header, "EA C8 01", make([]byte, 200), nv), tree1(x))
+	// It is cut short, or is longer than the document.
+	refuses(t, bin(t, header, "EA"), 6, "ends")
+	refuses(t, bin(t, header, "EA 03 00 00"), 9, "ends")
+	refuses(t, bin(t, header, "EA FF FF FF FF 07"), 11, "ends")
+	// Not inside a CDATA section.
+	refuses(t, bin(t, header, "F2", td("a"), "EA 00", "F1"), 9, "EXTN-TOKEN")
+}
+
+// The two things the grammar allows and the decoder refuses on purpose: a
+// document type declaration (2.1.3) and a nested document (2.1.9).
+func TestWhatIsRefusedOnPurpose(t *testing.T) {
+	const doctype, nested = "a document type declaration", "a nested document"
+	refuses(t, bin(t, header, "FC", td("root")), 5, doctype)
+	refuses(t, bin(t, header, "FC", td("root"), "FB", td("s"), "FA", td("p"), "F9", td("i")), 5, doctype)
+	refuses(t, bin(t, header, "FE", td("1.0"), "00", "F3", td("c"), nameDef("root"), "FC", td("root")), 28, doctype)
+	refuses(t, rootDoc(t, "FC", td("root"), "F7"), 21, doctype)
+
+	refuses(t, bin(t, header, "EC", header, "EB"), 5, nested)
+	refuses(t, rootDoc(t, "EC", header, "EB", "F7"), 21, nested)
+	refuses(t, rootDoc(t, "F6 01", "EC", header, "EB", "F5", "F7"), 23, nested)
+}
+
+// Any byte that is not a token the grammar has where it stands is refused,
+// by the place of the byte.
+func TestAByteOutsideTheGrammarIsRefused(t *testing.T) {
+	tokens := map[byte]bool{}
+	for _, typ := range Types() {
+		tokens[byte(typ)] = true
+	}
+	for _, b := range bin(t, "E9 EA EB EC EF F0 F1 F2 F3 F4 F5 F6 F7 F8 F9 FA FB FC FD FE") {
+		tokens[b] = true
+	}
+	if len(tokens) != 62 {
+		t.Fatalf("the grammar has 62 tokens, and this test knows %d", len(tokens))
+	}
+	for b := range 256 {
+		if tokens[byte(b)] {
+			continue
+		}
+		phrase := "0x" + strings.ToUpper(hex.EncodeToString([]byte{byte(b)}))
+		refuses(t, bin(t, header, []byte{byte(b)}), 5, phrase)
+		refuses(t, rootDoc(t, []byte{byte(b)}, "F7"), 21, phrase)
+		refuses(t, rootDoc(t, "F6 01", []byte{byte(b)}, "F5", "F7"), 23, phrase)
+		refuses(t, rootDoc(t, "F2", td(""), []byte{byte(b)}, "F1", "F7"), 23, phrase)
+	}
+	// A token of the grammar where the grammar has none.
+	for token, name := range map[string]string{
+		"EB": "ENDNEST-TOKEN", "F9": "SUBSET-TOKEN", "FA": "PUBLIC-TOKEN", "FB": "SYSTEM-TOKEN", "FD": "ENCODING-TOKEN",
+		"FE": "XMLDECL-TOKEN", "F1": "CDATAEND-TOKEN", "F5": "ENDATTRIBUTES-TOKEN",
+	} {
+		refuses(t, rootDoc(t, "11", td("x"), token, td(""), "F7"), 25, name)
+	}
+	refuses(t, rootDoc(t, "F6 01", "FD", td(""), "F5", "F7"), 23, "ENCODING-TOKEN")
+}
+
+// A document ends where its content does: when every element has ended,
+// and not before or after.
+func TestTheEndOfADocument(t *testing.T) {
+	refuses(t, rootDoc(t), 21, "ends")
+	refuses(t, rootDoc(t, "F8 01", "F7"), 24, "ends")
+	refuses(t, rootDoc(t, "F7", "F7"), 22, "ENDELEMENT-TOKEN")
+	refuses(t, bin(t, header, "F7"), 5, "ENDELEMENT-TOKEN")
+	// More content after an element is content.
+	reads(t, rootDoc(t, "F7", "F3", td("c")), tree1(`{"element": {"uri": "", "prefix": "", "local": "root"}, "attributes": [], "content": []}, {"comment": "c"}`))
+	// Cut anywhere, the document of section 3.1 ends too soon, and the
+	// refusal names its length: but for the three cuts that leave the
+	// header alone, or the header and definitions, which are documents.
+	whole := bin(t, header, nameDef("root"), "EF 00 00 01", "F8 01", "11", td("\n\t"), nameDef("pi"), "F4 02", td("text"),
+		"F3", td("comment"), "F7")
+	for cut := range len(whole) {
+		tree, err := Decode(whole[:cut])
+		if cut == 5 || cut == 15 || cut == 19 {
+			if err != nil || len(tree.Content) != 0 {
+				t.Errorf("cut to %d bytes: %v", cut, err)
+			}
+			continue
+		}
+		var refused *Error
+		if tree != nil || !errors.As(err, &refused) || refused.Offset != cut || !strings.Contains(refused.Reason, "ends") {
+			t.Errorf("cut to %d bytes of %d: %v", cut, len(whole), err)
+		}
+	}
+}
+
+// A multi-byte integer (2.3.2) is at most five bytes and fits a signed 32
+// bits, or for a length64 ten bytes and a signed 64 bits.
+func TestMultiByteIntegers(t *testing.T) {
+	a := strings.Repeat("a", 200)
+	long := `{"type": "SQL-NCHAR", "value": "` + a + `"}`
+	reads(t, bin(t, header, "0E C8 01", units(a)), tree1(long))
+	// The grammar does not hold an integer to its shortest form.
+	reads(t, bin(t, header, "0E C8 81 00", units(a)), tree1(long))
+	reads(t, bin(t, header, "0E 81 80 80 80 00 61 00"), tree1(`{"type": "SQL-NCHAR", "value": "a"}`))
+	refuses(t, bin(t, header, "0E 81 80 80 80 80 00 61 00"), 6, "longer than 5 bytes")
+	refuses(t, bin(t, header, "0E FF FF FF FF 08"), 6, "signed 32 bits")
+	refuses(t, bin(t, header, "0E FF FF FF FF 07"), 11, "ends") // 2,147,483,647 code units
+	refuses(t, bin(t, header, "0E 81 80"), 8, "ends")
+	// A qname's number of two bytes: qname 128 of 128.
+	many := []any{header, nameDef("n")}
+	for range 128 {
+		many = append(many, "EF 00 00 01")
+	}
+	reads(t, bin(t, append(many, "F8 80 01", "F7")...), tree1(`{"element": {"uri": "", "prefix": "", "local": "n"}, "attributes": [], "content": []}`))
+
+	// A length64: an SQL-NVARCHAR's, an SQL-VARBINARY's, an SQL-VARCHAR's.
+	reads(t, bin(t, header, "11 81 80 80 80 80 00 61 00"), tree1(`{"type": "SQL-NVARCHAR", "value": "a"}`))
+	reads(t, bin(t, header, "18 81 80 80 80 80 80 80 80 80 00 61 00"), tree1(`{"type": "SQL-NTEXT", "value": "a"}`))
+	reads(t, bin(t, header, "0F 81 80 80 80 80 80 80 80 80 00 61"), tree1(`{"type": "SQL-VARBINARY", "value": "61"}`))
+	reads(t, bin(t, header, "10 84 80 80 80 80 80 00 E4 04 00 00"), tree1(`{"type": "SQL-VARCHAR", "value": {"codepage": 1252, "bytes": ""}}`))
+	refuses(t, bin(t, header, "11 81 80 80 80 80 80 80 80 80 01 61 00"), 6, "signed 64 bits")
+	refuses(t, bin(t, header, "17 81 80 80 80 80 80 80 80 80 80 00 61"), 6, "longer than 10 bytes")
+	refuses(t, bin(t, header, "11 FF FF FF FF 0F"), 11, "ends") // 2^32-1 code units: past a signed 32 bits, and no more than a length64
+}
