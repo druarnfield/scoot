@@ -15,7 +15,7 @@ type Case struct {
 	Name       string
 	Tries      string   // what the case tries
 	Rests      string   // the section of the documents it rests on
-	Raised     []string // the items of REPORT.md's "Raised" it rests on
+	Raised     []string // the raised things it rests on: "R1" to "R12", set out below
 	Compressed []byte
 	Original   []byte
 	// Check looks at how the reference decompressor read the case and says
@@ -23,21 +23,68 @@ type Case struct {
 	Check func(blocks []xpress.Block) error
 }
 
-// The items raised in REPORT.md.
+// The things raised: places where the documents are silent, unclear or at
+// odds with one another, and the reading the cases take. A case names the
+// ones it rests on. R13 and R14 are readings under which no case is made.
 const (
-	rTwoDocs      = "R1"  // [MS-SSAS] never cites [MS-XCA]; 3.2.5 is taken where they differ
-	rDataSize     = "R2"  // COMPRESSED_SIZE counts DATA alone
-	rFresh        = "R3"  // each block starts the algorithm anew
-	rFlagFill     = "R4"  // flags no item uses may be anything
-	rEnd          = "R5"  // a block ends when ORIGINAL_SIZE bytes are out; DATA may go on
-	rWordSmall    = "R6"  // a 16-bit length below 22
-	rWordZero     = "R7"  // a 16-bit length of 0, and no 32-bit length
-	rEmpty        = "R8"  // a block of no bytes
-	rNoStored     = "R9"  // no stored form: DATA is always compressed data
-	rNoLimit      = "R10" // no limit on a block's size
-	rHalfFill     = "R11" // the unused half of a length byte may be anything
-	rWordNeedless = "R12" // a 16-bit length where a shorter form would do
+	// R1: [MS-SSAS] never cites [MS-XCA], and its algorithm of 3.2.5 differs
+	// from the Plain LZ77 reader of [MS-XCA] 2.4.4 in places; where they
+	// differ the cases follow [MS-SSAS] 3.2.5.
+	rTwoDocs = "R1"
+	// R2: 2.1.4 does not say whether COMPRESSED_SIZE counts the 8 bytes of
+	// the header; it is taken as the length of DATA alone. Every case rests
+	// on this; the cases of more than one block name it.
+	rDataSize = "R2"
+	// R3: the documents do not say that the algorithm starts anew with each
+	// block; it is taken that it does, so that flags, a free half byte and
+	// the bytes a match may copy never pass from one block to the next.
+	rFresh = "R3"
+	// R4: 3.2.5 never looks at the flags of the last flag word that no item
+	// uses, while [MS-XCA] writes ones there and needs them; they are taken
+	// to be free to hold anything.
+	rFlagFill = "R4"
+	// R5: 3.2.5 stops when ORIGINAL_SIZE bytes are out and never looks for
+	// the end of DATA; DATA may end with the last item, without the extra
+	// flag word of [MS-XCA] 2.3.4, or go on after it, and COMPRESSED_SIZE
+	// alone says where the next block begins.
+	rEnd = "R5"
+	// R6: a 16-bit length below 22 is an error in [MS-XCA] 2.4.4, but the
+	// sums of [MS-SSAS] 3.2.5 give it the length of the 16 bits plus 3, and
+	// that is taken.
+	rWordSmall = "R6"
+	// R7: [MS-XCA] follows a 16-bit length of 0 with a 32-bit length;
+	// [MS-SSAS] 3.2.5 has no such step, so 0 is the length 3 and the longest
+	// match is 65,538 bytes.
+	rWordZero = "R7"
+	// R8: nothing sets a least ORIGINAL_SIZE; a block of no bytes is taken
+	// to be one that can be decompressed, to nothing, whatever DATA it has.
+	rEmpty = "R8"
+	// R9: the documents have no stored form; DATA is taken to be compressed
+	// data even when COMPRESSED_SIZE is equal to ORIGINAL_SIZE or larger.
+	rNoStored = "R9"
+	// R10: the documents set no largest block and no window but the 13 bits
+	// of offset; a block may be of any size and a match anywhere in it.
+	rNoLimit = "R10"
+	// R11: the high half of a length byte that no later long match uses is
+	// never read by 3.2.5, and [MS-XCA] leaves it zero; it is taken to be
+	// free to hold anything.
+	rHalfFill = "R11"
+	// R12: a length that a shorter form would hold may still be written in
+	// 16 bits; both documents' readers accept it, though no compressor in
+	// them writes it.
+	rWordNeedless = "R12"
+	// R13: 2.1.4 speaks of "one or more" blocks, so a message of no blocks
+	// is not said to be one that can be decompressed; no case holds one.
+	rNoBlocks = "R13"
+	// R14: 3.2.5 has no failure, so a match that runs past ORIGINAL_SIZE or
+	// reaches before the block's first byte, and DATA that ends early, are
+	// taken not to be messages that can be decompressed; no case holds one.
+	rLeavesBuffer = "R14"
 )
+
+// The two readings under which no case is made are named here only so that
+// the list above is whole.
+var _ = [...]string{rNoBlocks, rLeavesBuffer}
 
 const (
 	sLayout = "[MS-SSAS] 2.1.4"
@@ -251,7 +298,7 @@ func fromDocuments(s *set) {
 
 	soap := []byte(soapRequest)
 	s.add("soap-request",
-		"A whole message as the protocol sends one: the text XML request of [MS-SSAS] 4.1.2, compressed into one block by the compressor of [MS-XCA] 2.3.4.",
+		"A whole message as the protocol sends one: the text XML request of [MS-SSAS] 4.1.2 (its login token replaced by made-up text of the same length), compressed into one block by the compressor of [MS-XCA] 2.3.4.",
 		sParse+", 4.1.2; "+sXcaC, nil, xpress.CompressMessage(soap, len(soap)), soap,
 		all(blockCount(1), is(func(b []xpress.Block) bool { return len(matches(b[0])) > 5 }, "several matches")))
 }
@@ -781,7 +828,7 @@ func manyBlocks(s *set) {
 
 	soap := []byte(soapRequest)
 	s.add("soap-request-in-blocks-of-100",
-		"The request of [MS-SSAS] 4.1.2 divided into blocks of 100, 100, 100 and 16 bytes (\"The message can be divided into multiple compression data blocks\").",
+		"The request of [MS-SSAS] 4.1.2 (its login token replaced by made-up text of the same length) divided into blocks of 100, 100, 100 and 16 bytes (\"The message can be divided into multiple compression data blocks\").",
 		sParse+", 4.1.2", r(rDataSize, rFresh), xpress.CompressMessage(soap, 100), soap, blockCount(4))
 
 	msg, orig = join(nb().Literals(noise(40, 41)), nb().Literal(0).Match(1, 500))

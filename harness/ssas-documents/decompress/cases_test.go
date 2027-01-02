@@ -351,7 +351,7 @@ var wrongReaders = []struct {
 }
 
 // Each wrong reader fails a case: the cases can tell it from a right one.
-// With REPORT=1 the test prints which cases each one fails.
+// With LIST=1 the test prints which cases each one fails.
 func TestWrongReadersFail(t *testing.T) {
 	cases := Cases()
 	for _, w := range wrongReaders {
@@ -365,17 +365,18 @@ func TestWrongReadersFail(t *testing.T) {
 		if len(failed) == 0 {
 			t.Errorf("%s: no case fails it", w.name)
 		}
-		if os.Getenv("REPORT") != "" {
+		if os.Getenv("LIST") != "" {
 			sort.Strings(failed)
 			fmt.Printf("WRONG\t%s\t%d\t%s\n", w.name, len(failed), strings.Join(failed, " "))
 		}
 	}
 }
 
-// With REPORT=1, prints the table of cases for REPORT.md.
-func TestReportTable(t *testing.T) {
-	if os.Getenv("REPORT") == "" {
-		t.Skip("REPORT is not set")
+// With LIST=1, prints a table of the cases: name, what each tries, what it
+// rests on and the raised things it names.
+func TestListCases(t *testing.T) {
+	if os.Getenv("LIST") == "" {
+		t.Skip("LIST is not set")
 	}
 	for _, c := range Cases() {
 		raised := strings.Join(c.Raised, ", ")
