@@ -155,12 +155,16 @@ func isSample(mode xmlatest.ServerKind, cube string) bool {
 	}[mode]
 }
 
-// A server's reply to each statement is the fixture, byte for byte. With
+// A server's reply to each statement is the fixture, byte for byte; on a
+// release other than SSAS 2022, which they are recorded from, but for the
+// namespaces that one side declares and does not use (asCompared). With
 // -update the fixtures are written from the replies instead.
 func TestLiveTheFixturesAreWhatAServerSends(t *testing.T) {
 	for _, mode := range xmlatest.ServerKinds {
 		t.Run(string(mode), func(t *testing.T) {
 			at := liveTarget(t, mode)
+			version := versionOf(t, at.cfg)
+			t.Logf("the server is version %s", version)
 			var rec xmlatest.Recorder
 			record(&at.cfg, &rec)
 			for _, file := range slices.Sorted(maps.Keys(recordings)) {
@@ -182,8 +186,8 @@ func TestLiveTheFixturesAreWhatAServerSends(t *testing.T) {
 				if keepFixture(t, file, replies[0], at.cfg) {
 					continue
 				}
-				if want := fixture(t, file); replies[0] != want {
-					t.Errorf("%s is not what the server sends:\n got %s\nwant %s", file, differ(replies[0], want), differ(want, replies[0]))
+				if got, want := asCompared(version, replies[0]), asCompared(version, fixture(t, file)); got != want {
+					t.Errorf("%s is not what the server sends:\n got %s\nwant %s", file, differ(got, want), differ(want, got))
 				}
 			}
 		})

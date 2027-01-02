@@ -4,7 +4,8 @@
 # ssas-read-floor.yml, whose own databases floor-databases.ps1 then adds. It
 # makes accounts and installs a server: for a throwaway machine only.
 param(
-    [Parameter(Mandatory)][ValidateSet('tabular', 'multidimensional')][string]$Mode
+    [Parameter(Mandatory)][ValidateSet('tabular', 'multidimensional')][string]$Mode,
+    [ValidateSet('2022', '2019')][string]$Release = '2022'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -30,12 +31,12 @@ $readerPassword = New-Account 'scootreader'
 $admin = "$env:COMPUTERNAME\scootadmin"
 $reader = "$env:COMPUTERNAME\scootreader"
 
-# --- SQL Server 2022 Developer, Analysis Services only. The package downloads
+# --- SQL Server Developer, Analysis Services only. The package downloads
 # the ISO: Microsoft's small web installer hangs without a desktop.
 # The administrator is named itself, not through BUILTIN\Administrators: a
 # process started with its credential has a token without that membership.
 $watch = [Diagnostics.Stopwatch]::StartNew()
-choco install sql-server-2022 -y --no-progress --params "'/FEATURES=AS /ASSERVERMODE=$($Mode.ToUpper()) /INSTANCENAME=$instance /ASSYSADMINACCOUNTS=$admin'"
+choco install sql-server-$Release -y --no-progress --params "'/FEATURES=AS /ASSERVERMODE=$($Mode.ToUpper()) /INSTANCENAME=$instance /ASSYSADMINACCOUNTS=$admin'"
 $code = $LASTEXITCODE
 "install took $([int]$watch.Elapsed.TotalSeconds)s, exit code $code"
 if ($code -notin 0, 3010) {
@@ -64,7 +65,7 @@ Copy-Item "$PSScriptRoot\databases.ps1", "$PSScriptRoot\model.tmsl.json" $work
 $credential = [pscredential]::new($admin, (ConvertTo-SecureString $adminPassword -AsPlainText -Force))
 $process = Start-Process (Get-Process -Id $PID).Path -Credential $credential -WorkingDirectory $work -Wait -PassThru `
     -RedirectStandardOutput "$work\out.log" -RedirectStandardError "$work\err.log" `
-    -ArgumentList '-NoProfile', '-NonInteractive', '-File', "$work\databases.ps1", '-Mode', $Mode, '-Reader', $reader
+    -ArgumentList '-NoProfile', '-NonInteractive', '-File', "$work\databases.ps1", '-Mode', $Mode, '-Reader', $reader, '-Release', $Release
 Get-Content "$work\out.log", "$work\err.log"
 if ($process.ExitCode -ne 0) { throw "databases.ps1 failed with exit code $($process.ExitCode)" }
 

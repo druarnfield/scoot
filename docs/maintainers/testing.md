@@ -250,6 +250,20 @@ go test -count=1 -v -run '^Test(Shared|Live)' ./internal/xmla
 
 - The lock conflict case sends the statement again by hand, on the same connection. The engine's own retry of a lock conflict, on a new connection, has run only against the fake (`TestAFailureARetryCanCureIsRetried` and the engine's retry tests): it has not been shown against a real processing commit.
 
+### The live suite against SSAS 2019
+
+The weekly run and a pull request's are against SSAS 2022. To run the suite against SSAS 2019, start the workflow by hand with the release:
+
+```sh
+gh workflow run ssas.yml --ref <branch> -f release=2019
+```
+
+With no `release` it is the run against 2022. The branch must be pushed, and hold the input in its own copy of the workflow. It is two jobs, one for each server mode, of about 5 minutes each. `TestLiveTheFixturesAreWhatAServerSends` logs the version the server gives.
+
+- It is the 2019 of the installer, build 15.0.32.50, without a cumulative update: no later build of 2019 is tried.
+- The runner's Tabular model is at compatibility level 1600, which 2019 refuses, so there it is made at 1500.
+- The fixtures are recorded from 2022, and another release may declare other namespaces in a reply. So on a server that is not 2022, `TestLiveTheFixturesAreWhatAServerSends` takes the namespace declarations that nothing uses out of both sides before it compares them. Any other difference fails it there too (`TestAnyOtherDifferenceFailsOnAnotherReleaseToo`), and on 2022 it compares byte for byte.
+
 ### Compression: the recorded blocks and the documents' cases
 
 Every reply is asked for compressed, so the fake compresses too, as SSAS 2022 was seen to (`internal/xmla/xmlatest/compress.go`): `NoCompression` makes it a server with compression switched off, and `BlockBytes` makes its blocks small. Three things hold the decompressor beyond its own tests:
@@ -292,7 +306,7 @@ Read `docs/agents/ssas-vm.md` first. These run from the dev machine, by hand, an
 
 ### The recorded fixtures
 
-`internal/xmla/testdata/*.xml` are whole replies that SSAS sent, and `internal/xmla/fixtures_test.go` lists the statement behind each, apart from the benchmark workloads' `workload-*.xml`, whose statements are in `internal/xmla/xmlatest/workload.go`. They are recorded through the client's trace hook and never edited. `TestLiveTheFixturesAreWhatAServerSends` sends the listed statements again and compares byte for byte, so a changed server shows there first. The workloads' fixtures are not compared byte for byte: `TestLiveAWorkloadsStatementIsAnsweredInItsForm` holds a server's reply to the form the generator writes.
+`internal/xmla/testdata/*.xml` are whole replies that SSAS sent, and `internal/xmla/fixtures_test.go` lists the statement behind each, apart from the benchmark workloads' `workload-*.xml`, whose statements are in `internal/xmla/xmlatest/workload.go`. They are recorded through the client's trace hook and never edited. `TestLiveTheFixturesAreWhatAServerSends` sends the listed statements again and compares byte for byte, so a changed server shows there first; on a release other than 2022 it compares [a little less](#the-live-suite-against-ssas-2019). The workloads' fixtures are not compared byte for byte: `TestLiveAWorkloadsStatementIsAnsweredInItsForm` holds a server's reply to the form the generator writes.
 
 To add one, add its statement to the list and record, with both servers' variables set to Adventure Works:
 
@@ -300,7 +314,7 @@ To add one, add its statement to the list and record, with both servers' variabl
 go test -count=1 -run '^TestLiveTheFixturesAreWhatAServerSends$' ./internal/xmla -update
 ```
 
-The workloads' fixtures are recorded the same way, by `-run '^TestLiveAWorkloadsStatementIsAnsweredInItsForm$'`. There is one recorder for both. It writes nothing from any other Tabular database, and refuses a reply that holds a login token, a session id, the host or the account. Record from the sample databases only, never from a server that holds real data. A reply no server can be made to send is written by hand, in `testdata/by-hand/` or with the builders of `xmlatest`.
+The workloads' fixtures are recorded the same way, by `-run '^TestLiveAWorkloadsStatementIsAnsweredInItsForm$'`. There is one recorder for both. It writes nothing from any other Tabular database, and refuses a reply that holds a login token, a session id, the host or the account. Record from SSAS 2022, and from the sample databases only, never from a server that holds real data. A reply no server can be made to send is written by hand, in `testdata/by-hand/` or with the builders of `xmlatest`.
 
 `internal/xmla/testdata/binary/` holds replies that SSAS sent in binary XML, each beside its reply in text to the same statement. `internal/xmla/binxml/real_replies_test.go` lists the statement behind each. They are from one run, whose artifacts are not kept, and no test records them again.
 
