@@ -251,7 +251,7 @@ Every reply is asked for compressed, so the fake compresses too, as SSAS 2022 wa
 
 The fake can also write a reply as binary XML (`internal/xmla/xmlatest/binary.go`): `xmlatest.Binary` takes the text reply a test wrote and gives the binary one SSAS would send for it. It is held to real SSAS by length: for twelve replies whose text and binary lengths a run recorded, it writes as many bytes as the server did. `BinaryOptions` makes what the server was not seen to send: a cell of another type (`SendAs`), and a name declared late (`DeclareAfter`). `internal/xmla/binxml/fake_server_test.go` reads every reply of the fake back and compares it with its text. The fake does not yet answer a client in binary XML.
 
-To fuzz the decompressor: `go test -run '^$' -fuzz '^FuzzDecompress$' -fuzztime 1m -fuzzminimizetime 20x ./internal/xmla`.
+To fuzz the decompressor: `go test -run '^$' -fuzz '^FuzzDecompress$' -fuzztime 1m -fuzzminimizetime 20x ./internal/xmla`. To fuzz the binary XML decoder: `go test -run '^$' -fuzz '^FuzzDecode$' -fuzztime 1m ./internal/xmla/binxml`. It holds any bytes at all to the decoder's interface: a tree the cases' form can write, or a refusal that names a byte of the document, and never a panic.
 
 ### The SSAS check on a pull request
 

@@ -1,0 +1,192 @@
+package binxml
+
+// The decoder's limits (the SSAS reader spec #581, section 5): no length
+// read from a document is trusted for an allocation ahead of the bytes
+// that are there, a name is at most 1 MiB, a value has no bound, and
+// elements nest 256 deep at most.
+
+import (
+	"bytes"
+	"runtime"
+	"strings"
+	"testing"
+)
+
+// allocated is how many bytes a call allocates, at its least over a few
+// runs: another goroutine's allocations are counted too, and the least run
+// has the fewest of them.
+func allocated(f func()) uint64 {
+	least := ^uint64(0)
+	var before, after runtime.MemStats
+	for range 5 {
+		runtime.ReadMemStats(&before)
+		f()
+		runtime.ReadMemStats(&after)
+		least = min(least, after.TotalAlloc-before.TotalAlloc)
+	}
+	return least
+}
+
+// A length made by hand, of more than the document holds, is refused as a
+// document that ends too soon, and nothing of that length is allocated for
+// it: in a name, a text, a value of each kind, a CDATA section, an
+// extension and the XML declaration.
+func TestAHandMadeLengthIsRefusedWithoutAnAllocation(t *testing.T) {
+	const (
+		most32 = "FF FF FF FF 07"             // 2,147,483,647
+		most64 = "FF FF FF FF FF FF FF FF 7F" // 2^63-1
+		big64  = "80 80 80 80 80 80 01"       // 2^42: 4 TiB
+		mib32  = "80 80 40"                   // 1 MiB
+		name   = "80 80 20"                   // 524,288 code units: the longest name
+	)
+	for what, rest := range map[string][]any{
+		"a name of the longest length":        {"F0", name},
+		"a comment":                           {"F3", most32},
+		"a comment of 1 MiB":                  {"F3", mib32},
+		"a processing instruction":            {nameDef("pi"), "F4 01", most32},
+		"a CDATA section":                     {"F2", most32},
+		"a CDATA section's second chunk":      {"F2", td("a"), "F2", most32},
+		"an extension":                        {"EA", most32},
+		"the XML declaration's version":       {"FE", most32},
+		"the XML declaration's encoding":      {"FE", td("1.0"), "FD", most32},
+		"an SQL-NCHAR":                        {"0E", most32},
+		"an SQL-NVARCHAR":                     {"11", most64},
+		"an SQL-NVARCHAR of 4 TiB":            {"11", big64},
+		"an SQL-NTEXT":                        {"18", most64},
+		"an SQL-NTEXT with some of its text":  {"18", big64, bytes.Repeat([]byte{0x61, 0}, 1000)},
+		"an SQL-BINARY":                       {"0C", most32},
+		"an SQL-UDT":                          {"1B", most32},
+		"an XSD-BINHEX":                       {"84", most32},
+		"an XSD-BASE64":                       {"85", most32},
+		"an SQL-VARBINARY":                    {"0F", most64},
+		"an SQL-IMAGE":                        {"17", big64},
+		"an SQL-CHAR":                         {"0D", most32, "E4 04 00 00"},
+		"an SQL-VARCHAR":                      {"10", most64, "E4 04 00 00"},
+		"an SQL-TEXT":                         {"16", big64},
+		"an attribute's value":                {nameDef("a"), "EF 00 00 01", "F8 01", "F6 01", "11", most64},
+		"a namespace declaration's value":     {nameDef("xmlns"), "EF 00 01 00", "EF 00 00 00", "F8 02", "F6 01", "11", big64},
+		"a value inside an element's content": {nameDef("a"), "EF 00 00 01", "F8 01", "0F", most64},
+	} {
+		t.Run(what, func(t *testing.T) {
+			document := bin(t, append([]any{header}, rest...)...)
+			refuses(t, document, len(document), "ends")
+			if n := allocated(func() { _, _ = Decode(document) }); n > 16<<10 {
+				t.Errorf("%d bytes were allocated to refuse a document of %d bytes", n, len(document))
+			}
+		})
+	}
+}
+
+// A name is at most 1 MiB as it is stored, which is 524,288 UTF-16 code
+// units: the bound the text reader puts on a tag. A longer one is refused
+// by its length, before any of it is read.
+func TestANameIsBoundedAt1MiB(t *testing.T) {
+	longest := strings.Repeat("n", 1<<19)
+	tree, err := Decode(bin(t, header, "F0 80 80 20", units(longest), "EF 00 00 01", "F8 01", "F7"))
+	if err != nil {
+		t.Fatalf("a name of 1 MiB: %v", err)
+	}
+	if got := tree.Content[0].(*Element).Name.Local; got != longest {
+		t.Errorf("a name of 1 MiB was read as one of %d bytes", len(got))
+	}
+	over := bin(t, header, "F0 81 80 20", units(longest+"n"), "EF 00 00 01", "F8 01", "F7")
+	refuses(t, over, 6, "1 MiB")
+	refuses(t, bin(t, header, "F0 81 80 20"), 6, "1 MiB")
+	refuses(t, bin(t, header, "F0 FF FF FF FF 07"), 6, "1 MiB")
+	if n := allocated(func() { _, _ = Decode(over) }); n > 16<<10 {
+		t.Errorf("%d bytes were allocated to refuse a name of more than 1 MiB", n)
+	}
+}
+
+// A value has no bound: a text, a CDATA section, a comment and a blob of
+// more than a name's 1 MiB are read.
+func TestAValueHasNoBound(t *testing.T) {
+	const units3MiB = "80 80 E0 00" // 1,572,864 code units, 3 MiB as stored
+	text := strings.Repeat("v", 3<<19)
+	for what, c := range map[string]struct {
+		token string
+		read  func(Node) string
+	}{
+		"an SQL-NVARCHAR": {"11", func(n Node) string { return n.(Value).V.(string) }},
+		"an SQL-NCHAR":    {"0E", func(n Node) string { return n.(Value).V.(string) }},
+		"a comment":       {"F3", func(n Node) string { return n.(Comment).Text }},
+	} {
+		tree, err := Decode(bin(t, header, c.token, units3MiB, units(text)))
+		if err != nil {
+			t.Errorf("%s of 3 MiB: %v", what, err)
+			continue
+		}
+		if got := c.read(tree.Content[0]); got != text {
+			t.Errorf("%s of 3 MiB was read as %d bytes", what, len(got))
+		}
+	}
+	tree, err := Decode(bin(t, header, "0F", "80 80 C0 01", make([]byte, 3<<20)))
+	if err != nil || len(tree.Content[0].(Value).V.([]byte)) != 3<<20 {
+		t.Errorf("an SQL-VARBINARY of 3 MiB: %v", err)
+	}
+}
+
+// nested is a document of elements one inside another, depth deep, each
+// ended.
+func nested(t testing.TB, depth int) []byte {
+	return bin(t, header, nameDef("e"), "EF 00 00 01", bytes.Repeat([]byte{0xF8, 0x01}, depth), bytes.Repeat([]byte{0xF7}, depth))
+}
+
+// Elements nest 256 deep at most. The element that would be the 257th is
+// refused at its token, by the bound's name, however many more follow it.
+func TestNestingIsBounded(t *testing.T) {
+	tree, err := Decode(nested(t, 256))
+	if err != nil {
+		t.Fatalf("256 elements deep: %v", err)
+	}
+	depth := 0
+	for content := tree.Content; len(content) == 1; content = content[0].(*Element).Content {
+		depth++
+	}
+	if depth != 256 {
+		t.Errorf("256 elements deep were read as %d", depth)
+	}
+	// The 257th ELEMENT-TOKEN is 256 elements of two bytes after the first,
+	// which is at byte 13.
+	refuses(t, nested(t, 257), 13+2*256, "256 deep")
+	deep := nested(t, 1<<20)
+	refuses(t, deep, 13+2*256, "256 deep")
+	if n := allocated(func() { _, _ = Decode(deep) }); n > 256<<10 {
+		t.Errorf("%d bytes were allocated to refuse a document that nests a million deep", n)
+	}
+	// As deep as the bound, again and again, is no deeper.
+	reads(t, bin(t, header, nameDef("e"), "EF 00 00 01", bytes.Repeat(bin(t, "F8 01 F8 01 F7 F7"), 300)),
+		tree1(strings.Repeat(`{"element": {"uri": "", "prefix": "", "local": "e"}, "attributes": [], "content": [{"element": {"uri": "", "prefix": "", "local": "e"}, "attributes": [], "content": []}]}, `, 299)+
+			`{"element": {"uri": "", "prefix": "", "local": "e"}, "attributes": [], "content": [{"element": {"uri": "", "prefix": "", "local": "e"}, "attributes": [], "content": []}]}`))
+}
+
+// What a refusal costs is in proportion to the bytes that are there: a
+// document of many names, each of a length it does not hold, and one of an
+// element with many attributes, each with a prefix of its own.
+func TestADocumentOfManySmallItemsIsReadInProportion(t *testing.T) {
+	var parts []any
+	parts = append(parts, header)
+	const n = 20000
+	for i := range n {
+		// A prefix of its own and a namespace of its own to each
+		// attribute: names 2i+1 and 2i+2, qname i+2.
+		parts = append(parts, nameDef("p"+strings.Repeat("x", i%7)+string(rune('a'+i%26))+string(rune('a'+i/26%26))+string(rune('a'+i/676%26))))
+		parts = append(parts, nameDef("u"), []byte{0xEF}, mb(uint64(2*i+2)), mb(uint64(2*i+1)), mb(uint64(2*i+2)))
+	}
+	parts = append(parts, nameDef("e"), []byte{0xEF, 0x00, 0x00}, mb(2*n+1), []byte{0xF8}, mb(n+1))
+	for i := range n {
+		parts = append(parts, []byte{0xF6}, mb(uint64(i+1)))
+	}
+	parts = append(parts, "F5 F7")
+	document := bin(t, parts...)
+	tree, err := Decode(document)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := len(tree.Content[0].(*Element).Attributes); got != n {
+		t.Errorf("%d attributes were read as %d", n, got)
+	}
+	if got := allocated(func() { _, _ = Decode(document) }); got > uint64(64*len(document)) {
+		t.Errorf("%d bytes were allocated to read a document of %d bytes", got, len(document))
+	}
+}

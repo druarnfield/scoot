@@ -325,7 +325,7 @@ func TestWhatIsNotInTheFormIsNotRead(t *testing.T) {
 		"a boolean as a number":           {tree(`{"type": "XSD-BOOLEAN", "value": 1}`), "true or false"},
 		"a decimal's value as a number":   {tree(`{"type": "SQL-DECIMAL", "value": {"precision": 1, "scale": 0, "negative": false, "value": 1}}`), "a string"},
 		"a decimal's value past 16 bytes": {tree(`{"type": "SQL-DECIMAL", "value": {"precision": 1, "scale": 0, "negative": false, "value": "340282366920938463463374607431768211456"}}`), "16 bytes"},
-		"a date offset with a time":       {tree(`{"type": "XSD-DATEOFFSET", "value": {"precision": 0, "time": "0", "date": 1, "timezone": 0}}`), `"precision"`},
+		"a date offset with a time":       {tree(`{"type": "XSD-DATEOFFSET", "value": {"precision": 0, "time": "0", "date": 1, "timezone": 0}}`), `its keys are "date", "timezone"`},
 		"a time as a number":              {tree(`{"type": "XSD-TIME2", "value": {"precision": 0, "time": 1, "date": 1}}`), "a string"},
 		"an unpaired surrogate":           {tree(`{"type": "SQL-NVARCHAR", "value": "\ud800"}`), "surrogate"},
 	} {
