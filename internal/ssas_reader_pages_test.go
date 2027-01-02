@@ -148,3 +148,64 @@ func TestTheDeparturesPageHasEveryRuling(t *testing.T) {
 		"`match-length-24-in-16-bits`", "`match-length-11-in-16-bits`", "`match-length-3-in-16-bits`")
 	pageLacks(t, departuresPage, "None yet.\n", "does not look at what the algorithm left unread", "**The size of a block.**")
 }
+
+// What the second decoder read, and where: a block that came stored is held to
+// its own bytes, and the long reply has another number of rows in each mode.
+// The Multidimensional figure is the sample cube's, which the live test logs
+// and does not hold.
+func TestThePagesSayWhatTheSecondDecoderRead(t *testing.T) {
+	t.Parallel()
+	if !strings.Contains(readDoc(t, "internal/xmla/blocks_test.go"), "const wideRows = 150_000\n") {
+		t.Error("the long Tabular reply no longer has 150,000 rows")
+	}
+	pageHas(t, whatIsTestedPage, "## An SSAS source",
+		"every compressed block of them was read to the same bytes by a second decompressor", "150,000 rows on Tabular and 44,734 on Multidimensional", "is held to its own bytes")
+	pageHas(t, testingPage, "### Compression: the recorded blocks and the documents' cases",
+		"Every compressed block among the recorded ones", "knows no stored block", "150,000 rows on Tabular and 44,734 on Multidimensional")
+	pageLacks(t, whatIsTestedPage, "and of text that does not compress are each read")
+	pageLacks(t, testingPage, "Every recorded block, every block")
+}
+
+// A network was crossed by hand, and what was not tried stays declared.
+func TestTheTestedPageSaysWhichNetworkWasCrossed(t *testing.T) {
+	t.Parallel()
+	pageHas(t, whatIsTestedPage, "## An SSAS source",
+		"2 January 2027", "2,415,920 rows", "3.40 GB", "on Azure", "Neither test checks that the replies came compressed",
+		"Not tested: a compression setting other than the installer's, your own network, and real data.")
+	pageLacks(t, whatIsTestedPage, "a real network, and real data")
+}
+
+// The VM's targets: where the socket is cut, and how long each took with
+// compressed replies.
+func TestTheTestingPageHasTheVMsCutAndItsTimes(t *testing.T) {
+	t.Parallel()
+	if !strings.Contains(readDoc(t, "internal/engine/local/ssas_dropped_test.go"), "c.recovers(t, 1<<16, xmlatest.InternetSalesRows") {
+		t.Error("the VM's socket is no longer cut after 64 KiB")
+	}
+	pageHas(t, testingPage, "### The SSAS test VM's targets",
+		"cut after 64 KiB of compressed replies", "83 and 69 seconds on 2 January 2027", "152 and 179 seconds on 2 January 2027")
+	pageLacks(t, testingPage, "cut after 1 MB")
+}
+
+// Each variable that the runner's scripts hand to the later steps of a job is
+// in the table of them.
+func TestTheTestingPageHasTheVariablesOfTheLineFromLinux(t *testing.T) {
+	t.Parallel()
+	set := regexp.MustCompile(`"(SCOOT_TEST_SSAS_\w+)=`).FindAllStringSubmatch(readDoc(t, "scripts/ssas-runner/wsl.ps1"), -1)
+	if len(set) != 2 {
+		t.Fatalf("wsl.ps1 sets %d variables, want 2", len(set))
+	}
+	for _, m := range set {
+		if !regexp.MustCompile("(?m)^\\| .*`" + m[1] + "`.* \\|").MatchString(docSection(t, testingPage, "## The live SSAS suite")) {
+			t.Errorf("%s: %s is not in the table of variables", testingPage, m[1])
+		}
+	}
+}
+
+// The harness is a module of its own, which no other command tests.
+func TestTheHarnesssOwnTestsAreRun(t *testing.T) {
+	t.Parallel()
+	holds(t, "scripts/ssas-documents.sh", readDoc(t, "scripts/ssas-documents.sh"), "GOWORK=off GOPROXY=off go test ./...")
+	holds(t, "the Checks job", readDoc(t, ".github/workflows/pull-request.yml"), "run: make test-xmla-documents")
+	pageHas(t, testingPage, "### Compression: the recorded blocks and the documents' cases", "runs the module's own tests")
+}

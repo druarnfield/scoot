@@ -6,10 +6,11 @@
 # out.
 #
 # It also holds the program to the standard library: its module is written by
-# an author who is kept from scoot's code, and imports nothing of it.
+# an author who is kept from scoot's code, and imports nothing of it. And it
+# runs the module's own tests, which the repository's go test does not reach.
 #
-# It fails when there is no module or when the program wrote no case: a check
-# in which nothing ran is not a pass.
+# It fails when there is no module, when none of its tests ran or when the
+# program wrote no case: a check in which nothing ran is not a pass.
 #
 # Run: scripts/ssas-documents.sh [MODULE [CASES]]
 set -euo pipefail
@@ -31,6 +32,16 @@ if [ -n "$outside" ]; then
   exit 1
 fi
 
+tested=$(cd "$module" && GOWORK=off GOPROXY=off go test ./... 2>&1) || {
+  echo "ssas-documents: the module's own tests fail:" >&2
+  echo "$tested" >&2
+  exit 1
+}
+if ! grep '^ok' <<<"$tested" | grep -vF '[no tests to run]' >/dev/null; then
+  echo "ssas-documents: the module has no test that ran" >&2
+  exit 1
+fi
+
 made=$(mktemp -d)
 trap 'rm -rf "$made"' EXIT
 (cd "$module" && GOWORK=off GOPROXY=off go run . "$made") >/dev/null
@@ -44,4 +55,4 @@ if ! diff -r --brief --exclude=README.md --exclude=.gitattributes "$made" "$case
   echo "ssas-documents: the committed cases under $cases are not what the program makes (shown above: left is made, right is committed)" >&2
   exit 1
 fi
-echo "ssas-documents: $count files, each as the program makes it"
+echo "ssas-documents: the module's tests pass, and $count files are each as the program makes them"
