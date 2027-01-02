@@ -58,7 +58,7 @@ func (f *playingBack) read(_ line, a arm, digest bool) (reading, error) {
 
 // The build that measures reads first, since its read that is not counted
 // records the reply the playback sends.
-func TestALineOfTheHeadroomRecordsBeforeItPlaybacks(t *testing.T) {
+func TestALineOfTheHeadroomRecordsBeforeItPlaysBack(t *testing.T) {
 	f := &playingBack{}
 	if o := measure(besideItsPlayback, f.read); o.err != nil {
 		t.Fatal(o.err)
