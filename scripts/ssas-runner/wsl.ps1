@@ -65,5 +65,6 @@ try {
 } catch {
     Write-Lap 'the setup of WSL 2 failed'
     "SCOOT_TEST_SSAS_WSL_FAILED=$("$_" -replace '\s+', ' ')" >> $env:GITHUB_ENV
+    & wsl --shutdown # nor then does it run beside what follows
     throw
 }
