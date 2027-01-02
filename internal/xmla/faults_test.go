@@ -116,24 +116,28 @@ func TestALateErrorShowsInRowsErrAndLeavesTheConnectionUsable(t *testing.T) {
 		"an Exception that names no error":    {xmlatest.AfterRows(threeRows(), xmlatest.Exception()), 3, "", false},
 		"under a namespace prefix of its own": {xmlatest.AfterRows(threeRows(), `<e:Messages xmlns:e="urn:schemas-microsoft-com:xml-analysis:exception"><e:Error ErrorCode="3241804130" Description="Query (1, 74) boom at the end"><e:Location>&lt;</e:Location></e:Error></e:Messages>`), 3, "0xC13A0162", false},
 	} {
-		t.Run(name, func(t *testing.T) {
-			srv := xmlatest.Start(t, xmlatest.Options{FrameBytes: 61, RecordBytes: 37})
-			srv.Reply("bad", tc.document)
-			conn := open(t, srv)
+		for form, opts := range forms {
+			t.Run(name+", "+form, func(t *testing.T) {
+				opts.FrameBytes, opts.RecordBytes = 61, 37
+				srv := xmlatest.Start(t, opts)
+				srv.Reply("bad", tc.document)
+				conn := open(t, srv)
 
-			n, fromQuery, err := failure(conn, "bad")
-			if err == nil {
-				t.Fatalf("the rows ended cleanly after %d", n)
-			}
-			if fromQuery || n != tc.rows {
-				t.Errorf("read %d rows, error from Query: %v; want %d rows and an error from Rows.Err", n, fromQuery, tc.rows)
-			}
-			wantKind(t, err, xmla.Statement)
-			if xe := asError(t, err); xe.Code != tc.code || xe.Transient != tc.transient {
-				t.Errorf("code %q, transient %v; want %q, %v", xe.Code, xe.Transient, tc.code, tc.transient)
-			}
-			wantUsable(t, srv, conn)
-		})
+				n, fromQuery, err := failure(conn, "bad")
+				if err == nil {
+					t.Fatalf("the rows ended cleanly after %d", n)
+				}
+				if fromQuery || n != tc.rows {
+					t.Errorf("read %d rows, error from Query: %v; want %d rows and an error from Rows.Err", n, fromQuery, tc.rows)
+				}
+				wantKind(t, err, xmla.Statement)
+				if xe := asError(t, err); xe.Code != tc.code || xe.Transient != tc.transient {
+					t.Errorf("code %q, transient %v; want %q, %v", xe.Code, xe.Transient, tc.code, tc.transient)
+				}
+				wantUsable(t, srv, conn)
+				wantReplyForm(t, srv, form)
+			})
+		}
 	}
 }
 

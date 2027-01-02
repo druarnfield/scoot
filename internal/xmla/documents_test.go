@@ -44,6 +44,14 @@ var decompressRulings = map[string]ruling{
 	// A block whose two sizes are equal: the documents know only compressed
 	// data, and SSAS 2022 sends such a block stored.
 	"compressed-size-equals-original-size": serverDeparts,
+	// Data left in a block after its original size is reached: the
+	// documents' algorithm stops there and does not look at it. It is
+	// refused, but for the four bytes of a flag word that SSAS 2022 leaves
+	// when the last item used up the word before (the owner's ruling of 2
+	// January 2027). A block that says fewer original bytes than its data
+	// holds would otherwise be read short, with no error.
+	"trailing-bytes-after-last-item": refusedByDesign,
+	"block-after-trailing-bytes":     refusedByDesign,
 }
 
 // decompressCases reads the pairs of a folder of decompressor cases. A file

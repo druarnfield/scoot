@@ -63,3 +63,12 @@ func DecompressFrom(r io.Reader) ([]byte, error) {
 	}
 	return out.Bytes(), nil
 }
+
+// DecodeStage is the decode stage of a compressed message over r, as a
+// connection keeps it, and the function that starts it on the next message,
+// as receive does.
+func DecodeStage(r io.Reader) (stage io.Reader, next func(io.Reader)) {
+	b := &blockReader{}
+	b.reset(r)
+	return b, b.reset
+}

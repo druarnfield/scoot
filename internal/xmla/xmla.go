@@ -294,11 +294,57 @@ func (c *Conn) receive() (io.Reader, error) {
 	case typeTextXML:
 		return r, nil
 	case typeCompressedXML:
-		c.blocks.r, c.blocks.n, c.blocks.rest = r, 0, nil
+		c.blocks.reset(r)
 		c.blocks.traced, c.blocks.seen = c.traced, blockSeen
 		return &c.blocks, nil
 	}
 	return nil, responseError("the server replied with content type %q; only %s and %s are read", m.Type, typeTextXML, typeCompressedXML)
+}
+
+// smallReplyMax is the most text read of a reply of the login or of the
+// instance lookup. A real one is a few hundred bytes, or a few KB with a
+// Kerberos token in it.
+const smallReplyMax = 1 << 20
+
+// receiveSmall is receive for a reply of the login or of the instance
+// lookup, which what names: its text is read up to smallReplyMax bytes, and
+// a longer one is a Response error. These replies come before anything is
+// sealed or staged, the lookup's from a peer that has proved nothing, and a
+// compressed one of a few KB can be hundreds of MiB as text. A statement's
+// reply has no such bound.
+func (c *Conn) receiveSmall(what string) (io.Reader, error) {
+	r, err := c.receive()
+	if err != nil {
+		return nil, err
+	}
+	return &boundedReply{r: r, left: smallReplyMax, what: what}, nil
+}
+
+// boundedReply reads r for left bytes and then refuses it.
+type boundedReply struct {
+	r    io.Reader
+	left int
+	what string
+}
+
+func (b *boundedReply) Read(p []byte) (int, error) {
+	if b.left == 0 {
+		// One byte more tells a reply of exactly the bound from a longer
+		// one.
+		var one [1]byte
+		for {
+			n, err := b.r.Read(one[:])
+			if n > 0 {
+				return 0, responseError("%s is more than 1 MiB as text, and is not read", b.what)
+			}
+			if err != nil {
+				return 0, err
+			}
+		}
+	}
+	n, err := b.r.Read(p[:min(len(p), b.left)])
+	b.left -= n
+	return n, err
 }
 
 // replySeen and blockSeen, when set, are given the TYPE of every message

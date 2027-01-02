@@ -7,6 +7,7 @@ package xmla_test
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -182,24 +183,76 @@ func TestTheTraceOfACompressedReplyIsItsPlaintext(t *testing.T) {
 	}
 }
 
-// Spec #581, section 3, as SSAS 2022 answers: with compression asked for on
-// every record, the first reply of a connection is still plain, and every
-// reply after the login is compressed: the session's beginning, the
-// statement's and the session's end. The fake answers the same way.
-//
-// What the login's later replies come as is logged and held to nothing: on
-// the first run against a Multidimensional server one more plain reply was
-// seen before the compressed ones, and the client reads either.
-func TestSharedEveryReplyAfterTheLoginComesCompressed(t *testing.T) {
-	shared(t, func(t *testing.T, at target) {
-		type reply struct {
-			activity xmla.Activity
-			kind     string
+// connReply is one reply as a connection received it.
+type connReply struct {
+	activity xmla.Activity
+	kind     string // its TYPE
+}
+
+// notAsSSASAnswers says what is wrong with the replies of one connection
+// that opened, asked one statement and closed, or "" when they came as SSAS
+// 2022 sends them in both modes (runs 53224764535 and 53242046646): the
+// login's first plain, and then four compressed ones, the login's second,
+// the session's beginning, which the login's activity takes in, the
+// statement's and the session's end.
+func notAsSSASAnswers(replies []connReply) string {
+	const plain, compressed = "text/xml", "application/xml+xpress"
+	activities := []xmla.Activity{xmla.ActivityLogin, xmla.ActivityLogin, xmla.ActivityLogin, xmla.ActivityStatement, xmla.ActivityClose}
+	if len(replies) != len(activities) {
+		return fmt.Sprintf("%d replies, want %d", len(replies), len(activities))
+	}
+	for i, r := range replies {
+		want := compressed
+		if i == 0 {
+			want = plain
 		}
+		if r.activity != activities[i] {
+			return fmt.Sprintf("reply %d is of the activity %v, want %v", i+1, r.activity, activities[i])
+		}
+		if r.kind != want {
+			return fmt.Sprintf("reply %d came as %q, want %q", i+1, r.kind, want)
+		}
+	}
+	return ""
+}
+
+// The live case below is only as strict as its check: a server that sent
+// the login's second reply plain must not pass it.
+func TestTheCheckOfALiveConnectionsRepliesRefusesAPlainOneAfterTheFirst(t *testing.T) {
+	const plain, compressed = "text/xml", "application/xml+xpress"
+	asSSAS := []connReply{
+		{xmla.ActivityLogin, plain}, {xmla.ActivityLogin, compressed}, {xmla.ActivityLogin, compressed},
+		{xmla.ActivityStatement, compressed}, {xmla.ActivityClose, compressed},
+	}
+	if why := notAsSSASAnswers(asSSAS); why != "" {
+		t.Errorf("what SSAS 2022 sends is refused: %s", why)
+	}
+	for i := 1; i < len(asSSAS); i++ {
+		replies := append([]connReply(nil), asSSAS...)
+		replies[i].kind = plain
+		if notAsSSASAnswers(replies) == "" {
+			t.Errorf("reply %d of %d came plain and the check passed", i+1, len(replies))
+		}
+	}
+	if notAsSSASAnswers(asSSAS[1:]) == "" {
+		t.Error("a first reply that came compressed passed the check")
+	}
+	if notAsSSASAnswers(append([]connReply{{xmla.ActivityLogin, plain}}, asSSAS...)) == "" {
+		t.Error("a login of four replies passed the check")
+	}
+}
+
+// Spec #581, section 3, as SSAS 2022 answers, in both modes: with
+// compression asked for on every record, the first reply of a connection is
+// still plain, and every reply after it is compressed: the login's second,
+// the session's beginning, the statement's and the session's end. The fake
+// answers the same way.
+func TestSharedEveryReplyButTheConnectionsFirstComesCompressed(t *testing.T) {
+	shared(t, func(t *testing.T, at target) {
 		// By connection: a reply of another connection's is not this one's.
-		seen := map[*xmla.Conn][]reply{}
+		seen := map[*xmla.Conn][]connReply{}
 		xmla.SeeReplies(t, func(c *xmla.Conn, activity xmla.Activity, contentType string) {
-			seen[c] = append(seen[c], reply{activity, contentType})
+			seen[c] = append(seen[c], connReply{activity, contentType})
 		})
 		conn, err := xmla.Open(context.Background(), at.cfg)
 		if err != nil {
@@ -210,22 +263,10 @@ func TestSharedEveryReplyAfterTheLoginComesCompressed(t *testing.T) {
 			t.Fatalf("Close: %v", err)
 		}
 
-		const plain, compressed = "text/xml", "application/xml+xpress"
 		replies := seen[conn]
 		t.Logf("%d connections answered; this one's replies: %v", len(seen), replies)
-		if len(replies) < 5 || replies[0].kind != plain {
-			t.Fatalf("the connection's replies came as %v, want a plain one first and at least four more", replies)
-		}
-		// The last three: the session's beginning, which the login's
-		// activity takes in, the statement and the session's end.
-		after := replies[len(replies)-3:]
-		if after[0].activity != xmla.ActivityLogin || after[1].activity != xmla.ActivityStatement || after[2].activity != xmla.ActivityClose {
-			t.Fatalf("the last three replies are %v, want the session's beginning, the statement's and the session's end", after)
-		}
-		for _, r := range after {
-			if r.kind != compressed {
-				t.Errorf("a reply after the login came as %q, want %q: %v", r.kind, compressed, replies)
-			}
+		if why := notAsSSASAnswers(replies); why != "" {
+			t.Errorf("the connection's replies came as %v: %s", replies, why)
 		}
 	})
 }

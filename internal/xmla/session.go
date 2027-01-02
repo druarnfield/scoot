@@ -30,7 +30,7 @@ func (c *Conn) beginSession() error {
 	if err := c.send(sessionEnvelope(`<BeginSession xmlns="` + nsXMLA + `" mustUnderstand="1"/>`)); err != nil {
 		return err
 	}
-	r, err := c.receive()
+	r, err := c.receiveSmall("the server's reply to BeginSession")
 	if err != nil {
 		return err
 	}

@@ -131,6 +131,12 @@ func (s *Server) serveBrowser(conn net.Conn) {
 			}
 			reply = instances(fmt.Sprintf("<row><INSTANCE_NAME>%s</INSTANCE_NAME><INSTANCE_PORT_NUMBER>%s</INSTANCE_PORT_NUMBER><INSTANCE_STATE>%d</INSTANCE_STATE></row>",
 				b.Instance, port, state))
+			if e := s.opts.Expanding; e != nil && e.Reply == ExpandLookup {
+				if p.sendData(expanding(strings.Replace(reply, "<row>", "<Padding>"+expandAt+"</Padding><row>", 1), e.Bytes)) != nil {
+					return
+				}
+				continue
+			}
 		default:
 			reply = instances("")
 		}
