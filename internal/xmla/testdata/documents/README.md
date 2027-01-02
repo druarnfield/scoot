@@ -1,8 +1,8 @@
 # Cases made from Microsoft's documents
 
-The files in the folders beside this page are test cases for a reader of the SQL Server Analysis Services protocol. Each case is made from Microsoft's published documents and from nothing else, by a program whose author has not seen the reader. The reader's own tests run every case.
+The files in the folders beside this page are test cases for a reader of the SQL Server Analysis Services protocol. Each case is made from Microsoft's published documents and from what this page describes, and from nothing else, by a program whose author has not seen how the reader works. The reader's own tests run every case.
 
-This page says what a case is, so that someone who has only this page and the documents can make one.
+This page says what a case is, so that someone who has only this page, the one file it hands over and the documents can make one.
 
 ## The decompressor
 
@@ -35,7 +35,7 @@ A case of the decompressor is two files with one name, in the folder `decompress
 
 - `<name>` is made of lower-case letters, digits and hyphens, and says what the case tries: `one-literal`, `match-overlaps-itself`, `two-blocks`.
 - A file holds the bytes themselves: no header, no encoding as text, no line ending added. An `.original` file may be empty.
-- Every case is a message the documents say can be decompressed. The test passes a case when the function returns the bytes of `.original` and no error.
+- Every case is a message the documents say can be decompressed. The test passes a case when the function returns the bytes of `.original` and no error, unless the case was ruled on: then it passes by its ruling.
 - A case tries one thing where it can. Many small cases say more than one large one when a case fails.
 - A file is at most 1 MiB, and all the cases together at most 8 MiB: they are committed to a repository.
 

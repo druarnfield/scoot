@@ -33,8 +33,8 @@ A departure known before any case met it is recorded the same way, without a cas
 - **The document.** [MS-SSAS] section 2.1.5, the table of binary XML data types, gives `xsd:double` as `SQL-REAL` and `xsd:float` as `SQL-FLOAT`. In [MS-BINXML] `SQL-REAL` is 4 bytes and `SQL-FLOAT` is 8.
 - **The server.** SSAS 2022 sends a column declared `xsd:double` as `SQL-FLOAT`, 8 bytes, and one declared `xsd:float` as `SQL-REAL`, 4 bytes. The two rows of the table are the wrong way round.
 - **The reason.** A double read as 4 bytes would be another number. The server's pairing is also the one that loses nothing: a double is 8 bytes on the wire.
-- **The capture.** The run of #572, on branch `research/ssas-binxml`: two decoders written apart read 96 statements in both server modes with the server's pairing. In the run of #578, on branch `ssas-readers/578`, Microsoft's native provider handed over the same cells from the same bytes.
-- **The case.** None among the documents' cases: the decoder's are made from [MS-BINXML], which gives `SQL-FLOAT` 8 bytes as the server sends it, and the table that is the wrong way round is [MS-SSAS]'s. `TestSQLFloatIs8BytesAndSQLRealIs4` in `internal/xmla/binxml` holds the decoder to the two sizes.
+- **The capture.** The run of #572, on branch `research/ssas-binxml`: two decoders written apart read 96 statements, 47 on Multidimensional and 49 on Tabular, with the server's pairing. In the run of #578, on branch `ssas-readers/578`, Microsoft's native provider handed over the same cells from the same bytes. An `xsd:float` was seen in two places in each mode: a cell of an MDX statement (#572), and the column `POPULARITY` of the server's own list of databases (#578).
+- **The case.** None: a case of the decoder's gives a value's type on the wire and never the type a column is declared, so none meets the table. `ssas-message` holds a value of each type the table lists, `SQL-REAL` in 4 bytes and `SQL-FLOAT` in 8 as [MS-BINXML] has them, and the decoder reads it. `TestSQLFloatIs8BytesAndSQLRealIs4` in `internal/xmla/binxml` holds the decoder to the two sizes.
 
 ### A block whose two sizes are equal is stored
 
@@ -66,15 +66,15 @@ A departure known before any case met it is recorded the same way, without a cas
 - **The document.** [MS-BINXML] section 2.1.3 gives a document a document type declaration after its header: `DOCTYPEDECL-TOKEN`, a name, and the system identifier, the public identifier and the internal subset if there are any.
 - **What scoot refuses.** A document that holds `DOCTYPEDECL-TOKEN`, at the token's byte: "a document type declaration is not read".
 - **The reason.** The tree the decoder returns has no place for one, and nothing scoot reads from a reply is in one. A declaration's internal subset is a language of its own, and a reader that does not need it is safer without it.
-- **What the server sends.** None. The reader of #572, on branch `research/ssas-binxml`, refused the token too, and read the replies to 96 statements in both server modes.
+- **What the server sends.** None was seen. The reader of #572, on branch `research/ssas-binxml`, refused the token too, and read the replies to 96 statements in both server modes.
 - **The case.** The decoder's interface, `internal/xmla/binxml/binxml.go`, says the refusal, and the documents' cases are made with it: a case that holds a declaration expects to be refused, so none needs a ruling. `TestWhatIsRefusedOnPurpose` in `internal/xmla/binxml` holds the decoder to it. The owner agreed on 2 January 2027.
 
 ### A nested document
 
 - **The document.** [MS-BINXML] section 2.1.9 lets a document hold another, whole, between `NEST-TOKEN` and `ENDNEST-TOKEN`, with tables of names of its own.
 - **What scoot refuses.** A document that holds `NEST-TOKEN`, at the token's byte: "a nested document is not read".
-- **The reason.** The tree has no place for one. A nested document has its own header and its own version, and by the document's note 25 Microsoft's parser reads the rest of the outer document by the inner one's version: a rule no reply needs scoot to follow.
-- **What the server sends.** None, in the same run of #572.
+- **The reason.** The tree has no place for one. A nested document has its own header and its own version, and by the document's note 25 Microsoft's parser reads the rest of the outer document by the inner one's version: a rule no reply that was seen needs scoot to follow.
+- **What the server sends.** None was seen, in the same run of #572.
 - **The case.** As for a document type declaration: the interface says it, the cases expect it, and `TestWhatIsRefusedOnPurpose` holds the decoder to it. The owner agreed on 2 January 2027.
 
 ### A name of more than 1 MiB, and elements more than 256 deep
@@ -82,8 +82,8 @@ A departure known before any case met it is recorded the same way, without a cas
 - **The document.** [MS-BINXML] gives a name's length 31 bits and gives nesting no limit. Its section 2 lets a parser set limits of its own.
 - **What scoot refuses.** The definition of a name longer than 1 MiB as it is stored, which is 524,288 UTF-16 code units, at the byte of its length and before any of it is read. And an element inside 256 open ones, at its token.
 - **The reason.** Both are kept for as long as a reply is read, and no length read from the wire is trusted that far. 1 MiB is the bound the text reader puts on a tag. A value is not a name and has no bound, as in text.
-- **What the server sends.** Not measured: the decoder reads no reply of a real server before the rowset reader is built on it. A reply's names are its schema's element and attribute names, and its nesting is the schema's.
-- **The case.** None: no case of the documents' nests more than 100 deep, which the cases' page promises their author. `TestANameIsBoundedAt1MiB` and `TestNestingIsBounded` in `internal/xmla/binxml` hold the two figures.
+- **What the server sends.** Not measured: the decoder reads no reply of a real server before the rowset reader is built on it. The recorded text replies, written in binary XML by the fake server, are read with both limits in place (`TestEachReplyOfTheFakeServerIsReadAsItsTextTwin`).
+- **The case.** None: the cases' page lets no case nest more than 100 deep and no file be larger than 1 MiB. The deepest, `nested-100-deep`, is read. `TestANameIsBoundedAt1MiB` and `TestNestingIsBounded` in `internal/xmla/binxml` hold the two figures.
 
 ## Where two documents disagree
 
