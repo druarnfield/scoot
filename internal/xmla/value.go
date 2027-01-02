@@ -25,7 +25,9 @@ const (
 	Null
 	// Int: xsd:long and every narrower integer type, as an int64.
 	Int
-	// Float: xsd:double and xsd:float, as a float64. INF and NaN are Go's.
+	// Float: xsd:double and xsd:float, as a float64. An xsd:float is the
+	// 4-byte real itself, widened. INF is Go's, a NaN is Go's one NaN
+	// whatever bits the server held, and negative zero is 0 (ADR 0030).
 	Float
 	// Decimal: xsd:decimal as its printed text, checked to be a well-formed
 	// decimal. Its scale is the caller's to decide.
@@ -128,9 +130,18 @@ func cellKind(xsiType []byte) Kind {
 // to send one, so it is refused and not guessed at.
 var errZoned = fmt.Errorf("an xsd:dateTime with a zone offset is not read")
 
-// parseValue reads a cell's text, already unescaped, as the kind. The error
-// never holds the text: a cell's value stays out of error messages.
-func parseValue(kind Kind, text string) (Value, error) {
+// xsdFloat is the declared type of a 4-byte real. The name is the wire's:
+// xsd:float is SQL-REAL and xsd:double is the 8-byte one.
+const xsdFloat = "xsd:float"
+
+// isReal reports whether a type, as a schema block or a cell's xsi:type
+// writes it, is the 4-byte real.
+func isReal[T string | []byte](xsdType T) bool { return string(xsdType) == xsdFloat }
+
+// parseValue reads a cell's text, already unescaped, as the kind. A Float is
+// read as a 4-byte real when real is set, and as a double otherwise. The
+// error never holds the text: a cell's value stays out of error messages.
+func parseValue(kind Kind, real bool, text string) (Value, error) {
 	switch kind {
 	case String, Other:
 		if !utf8.ValidString(text) {
@@ -150,9 +161,13 @@ func parseValue(kind Kind, text string) (Value, error) {
 		}
 		return Value{Kind: Int, Int: n}, nil
 	case Float:
-		f, ok := parseDouble(s)
+		bits, what := 64, "a double"
+		if real {
+			bits, what = 32, "a 4-byte real"
+		}
+		f, ok := parseFloat(s, bits)
 		if !ok {
-			return Value{}, fmt.Errorf("the value is not a double")
+			return Value{}, fmt.Errorf("the value is not %s", what)
 		}
 		return Value{Kind: Float, Float: f}, nil
 	case Decimal:
@@ -178,9 +193,15 @@ func parseValue(kind Kind, text string) (Value, error) {
 	return Value{}, fmt.Errorf("no reading for kind %v", kind)
 }
 
-// parseDouble reads the lexical form of xsd:double: INF, -INF and NaN, or a
-// decimal with an optional exponent. SSAS prints 0.1 as "1.E-1".
-func parseDouble(s string) (float64, bool) {
+// parseFloat reads the lexical form of xsd:double and xsd:float: INF, -INF
+// and NaN, or a decimal with an optional exponent. SSAS prints 0.1 as
+// "1.E-1". With 32 bits the value is the 4-byte real nearest the text,
+// widened, and a number past a real's range is not one: the nine digits SSAS
+// prints name one real, and read as a double they are another value.
+//
+// Negative zero, and a negative number too small to be held, are 0: the
+// sign of a zero is not handed on.
+func parseFloat(s string, bits int) (float64, bool) {
 	switch s {
 	case "INF":
 		return math.Inf(1), true
@@ -190,11 +211,14 @@ func parseDouble(s string) (float64, bool) {
 		return math.NaN(), true
 	}
 	// strconv also reads hexadecimal floats and the words inf and nan in
-	// any case, none of which xsd:double allows.
+	// any case, none of which the two types allow.
 	if strings.ContainsAny(s, "xXpPiInN_") {
 		return 0, false
 	}
-	f, err := strconv.ParseFloat(s, 64)
+	f, err := strconv.ParseFloat(s, bits)
+	if f == 0 {
+		return 0, err == nil
+	}
 	return f, err == nil
 }
 

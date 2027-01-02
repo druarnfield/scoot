@@ -227,10 +227,10 @@ func (r *Rows) cell(i int, form int, attrs []byte) error {
 	// on the cell itself is not looked at. A column that declares none is read
 	// cell by cell, by each one's own type. The attributes are valid only until
 	// the next read.
-	kind := r.cols[i].Type
+	kind, real := r.cols[i].Type, isReal(r.cols[i].XSDType)
 	undeclared := kind == None
 	if undeclared {
-		kind = cellKind(own)
+		kind, real = cellKind(own), isReal(own)
 	}
 	text := []byte(nil)
 	if form == tagStart {
@@ -271,7 +271,7 @@ func (r *Rows) cell(i int, form int, attrs []byte) error {
 		return nil // the row was filled with nulls
 	}
 	printed := string(text)
-	v, err := parseValue(kind, printed)
+	v, err := parseValue(kind, real, printed)
 	if err != nil {
 		return r.cellError(i, err)
 	}
