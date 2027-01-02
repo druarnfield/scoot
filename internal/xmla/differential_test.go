@@ -226,6 +226,28 @@ type compared struct {
 	met map[string]int
 }
 
+// movingColumns names each column of the statement whose figure moves that
+// the text read does not have, and says what each read gave for those it
+// has, for the log.
+func movingColumns(st diffStatement, text, binary reading) (missing []string, said string) {
+	for _, name := range st.moves {
+		found := text.err != nil
+		for i, c := range text.columns {
+			if c.Name != name {
+				continue
+			}
+			found = true
+			if len(text.rows) > 0 && len(binary.rows) > 0 && len(binary.columns) == len(text.columns) {
+				said += fmt.Sprintf("; %s, which may move: %s and %s", name, showCell(text.rows[0][i]), showCell(binary.rows[0][i]))
+			}
+		}
+		if !found {
+			missing = append(missing, fmt.Sprintf("the statement names %q as a column whose figure moves, and the text read has no such column: %+v", name, text.columns))
+		}
+	}
+	return missing, said
+}
+
 // compareStatement reads the statement both ways and holds the two reads to
 // the statement's outcome.
 func compareStatement(cfg xmla.Config, st diffStatement) (out compared) {
@@ -264,22 +286,8 @@ func compareStatement(cfg xmla.Config, st diffStatement) (out compared) {
 	if len(text.rows) == 1 && len(text.columns) == 1 && len(binary.rows) == 1 && len(binary.columns) == 1 {
 		out.said += "; the cell: " + showCell(text.rows[0][0]) + " and " + showCell(binary.rows[0][0])
 	}
-	for _, name := range st.moves {
-		found := text.err != nil
-		for _, c := range text.columns {
-			found = found || c.Name == name
-		}
-		if !found {
-			wrong("the statement names %q as a column whose figure moves, and the text read has no such column: %+v", name, text.columns)
-		}
-	}
-	for i, c := range text.columns {
-		for _, name := range st.moves {
-			if c.Name == name && len(text.rows) > 0 && len(binary.rows) > 0 && len(binary.columns) == len(text.columns) {
-				out.said += fmt.Sprintf("; %s, which may move: %s and %s", name, showCell(text.rows[0][i]), showCell(binary.rows[0][i]))
-			}
-		}
-	}
+	missing, moved := movingColumns(st, text, binary)
+	out.wrong, out.said = append(out.wrong, missing...), out.said+moved
 	unexpected := func(want string) {
 		wrong("want %s; the text read %s; the binary read %s", want, describe(text), describe(binary))
 	}
