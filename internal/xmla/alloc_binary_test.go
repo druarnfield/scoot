@@ -62,9 +62,16 @@ func TestReadingARowOfBinaryXMLAllocatesNoMoreThanItsCeiling(t *testing.T) {
 func TestAWorkloadReadsTheSameFromBinaryXML(t *testing.T) {
 	for _, w := range xmlatest.Workloads {
 		t.Run(w.Name, func(t *testing.T) {
-			const rows = 600
-			text, binary := streamed(t, w, rows), streamedBinary(t, w, rows)
-			sameRead(t, readOf{columns: text.Columns(), rows: readAll(t, text)}, readOf{columns: binary.Columns(), rows: readAll(t, binary)})
+			inBothEncodings(t, func(t *testing.T, as *encoding) {
+				const rows = 600
+				read := streamed
+				if as.binary() {
+					read = streamedBinary
+				}
+				if got := as.whole(t, read(t, w, rows), nil); got.err != nil || len(got.rows) != rows {
+					t.Fatalf("read %d rows and %v, want %d", len(got.rows), got.err, rows)
+				}
+			})
 		})
 	}
 }

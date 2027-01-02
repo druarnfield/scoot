@@ -675,6 +675,12 @@ func TestARowsetThatEndsEarlyIsAnErrorNotAShortRead(t *testing.T) {
 	})
 }
 
+// In the binary run the fake reads the references, the white space in tags
+// and the line ends, when it writes the reply again: that run is no test of
+// the binary reader reading them. What it shows of the binary reader is
+// that a string's own spaces and line ends arrive as they are, a character
+// beyond the BMP, cells out of the schema's order, and a cell that carries
+// attributes.
 func TestTheRowReaderReadsTextAsAnXMLParserDoes(t *testing.T) {
 	inBothEncodings(t, func(t *testing.T, as *encoding) {
 		fields := []xmlatest.Field{{Name: "t[s]", Type: "xsd:string"}, {Name: "t[n]", Type: "xsd:long"}}

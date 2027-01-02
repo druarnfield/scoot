@@ -19,8 +19,9 @@ import (
 	"github.com/druarnfield/scoot/internal/xmla/xmlatest"
 )
 
-// The helper these tests read through, inBoth, readAs and sameRead, is in
-// both_test.go.
+// These tests read through the one helper, inBothEncodings (both_test.go):
+// what the two readers hand on is compared there, and a test of what the
+// binary reader alone does says so through binaryOnly.
 
 // realBinaryReplies are the replies SSAS 2022 sent for one statement as
 // binary XML and as text, by name: testdata/binary.
@@ -51,19 +52,18 @@ func realBinaryReplies(t *testing.T) map[string][2][]byte {
 func TestARealReplyReadsTheSameFromBinaryXMLAsFromText(t *testing.T) {
 	for name, reply := range realBinaryReplies(t) {
 		t.Run(name, func(t *testing.T) {
-			srv := xmlatest.Start(t, xmlatest.Options{})
-			srv.ReplyInBinary("EVALUATE t", string(reply[0]), reply[1])
-			text, binary := readAs(t, srv, xmla.Text), readAs(t, srv, xmla.Binary)
-			sameRead(t, text, binary)
-			if got := srv.Stats().BinaryReplies; got != 1 {
-				t.Fatalf("%d replies went out as binary XML, want 1", got)
-			}
-			var te, be *xmla.Error
-			if errors.As(text.err, &te) {
-				if !errors.As(binary.err, &be) || be.Kind != te.Kind || be.Code != te.Code || be.Message != te.Message || be.Transient != te.Transient {
-					t.Errorf("the binary read failed as %+v, and the text read as %+v", be, te)
+			inBothEncodings(t, func(t *testing.T, as *encoding) {
+				srv := xmlatest.Start(t, xmlatest.Options{})
+				srv.ReplyInBinary("EVALUATE t", string(reply[0]), reply[1])
+				as.readFrom(t, srv)
+				want := 0
+				if as.binary() {
+					want = 1
 				}
-			}
+				if got := srv.Stats().BinaryReplies; got != want {
+					t.Fatalf("%d replies went out as binary XML, want %d", got, want)
+				}
+			})
 		})
 	}
 }
@@ -72,36 +72,46 @@ func TestARealReplyReadsTheSameFromBinaryXMLAsFromText(t *testing.T) {
 // nothing: twelve columns under their real names, carried by C00 to C11;
 // a negative zero, which is 0; a NaN; a 4-byte real, widened.
 func TestTheRealRepliesHoldWhatTheyAreKeptFor(t *testing.T) {
-	read := func(name string) readOf {
-		reply := realBinaryReplies(t)[name]
-		srv := xmlatest.Start(t, xmlatest.Options{})
-		srv.ReplyInBinary("EVALUATE t", string(reply[0]), reply[1])
-		return readAs(t, srv, xmla.Binary)
-	}
-	types := read("md-mdx-types")
-	if len(types.columns) != 12 || types.columns[0] != (xmla.Column{Name: "[Measures].[p_int]", Type: xmla.None}) {
-		t.Errorf("md-mdx-types: the columns are %+v", types.columns)
-	}
-	wantRows(t, types.rows, [][]xmla.Value{{
-		integer(42), integer(9007199254740993), double(0.1), double(1.0 / 3), double(1.5e300), double(16777217.5),
-		text("héllo <&> 日本 😀"), text(""), leapDay, boolean(true), boolean(false), null,
-	}})
-	zero := read("md-dax-negative-zero")
-	if len(zero.rows) != 1 || zero.rows[0][0].Kind != xmla.Float || zero.rows[0][0].Float != 0 || math.Signbit(zero.rows[0][0].Float) {
-		t.Errorf("a negative zero was read as %+v", zero.rows)
-	}
-	// The server's NaN has bits of its own, FFF8000000000000: they are not
-	// kept.
-	nan := read("tabular-dax-nan")
-	wantRows(t, nan.rows, [][]xmla.Value{{double(math.NaN())}})
-	if got, plain := math.Float64bits(nan.rows[0][0].Float), math.Float64bits(math.NaN()); got != plain {
-		t.Errorf("the NaN was handed on with the bits %016X, want Go's plain %016X", got, plain)
-	}
-	wantRows(t, read("md-mdx-real").rows, [][]xmla.Value{{double(float64(float32(0.1)))}})
-	wantRows(t, read("md-mdx-byte").rows, [][]xmla.Value{{integer(200)}})
-	if fault := read("md-dax-fault"); fault.err == nil || !strings.Contains(fault.err.Error(), "0xC10E0002") {
-		t.Errorf("the fault was read as %v", fault.err)
-	}
+	inBothEncodings(t, func(t *testing.T, as *encoding) {
+		read := func(name string) readOf {
+			reply := realBinaryReplies(t)[name]
+			srv := xmlatest.Start(t, xmlatest.Options{})
+			srv.ReplyInBinary("EVALUATE t", string(reply[0]), reply[1])
+			got := as.readFrom(t, srv)
+			// The printed text, which only the text reader hands on, is
+			// held in undeclared_test.go.
+			for _, row := range got.rows {
+				for i := range row {
+					row[i].Text = ""
+				}
+			}
+			return got
+		}
+		types := read("md-mdx-types")
+		if len(types.columns) != 12 || types.columns[0] != (xmla.Column{Name: "[Measures].[p_int]", Type: xmla.None}) {
+			t.Errorf("md-mdx-types: the columns are %+v", types.columns)
+		}
+		wantRows(t, types.rows, [][]xmla.Value{{
+			integer(42), integer(9007199254740993), double(0.1), double(1.0 / 3), double(1.5e300), double(16777217.5),
+			text("héllo <&> 日本 😀"), text(""), leapDay, boolean(true), boolean(false), null,
+		}})
+		zero := read("md-dax-negative-zero")
+		if len(zero.rows) != 1 || zero.rows[0][0].Kind != xmla.Float || zero.rows[0][0].Float != 0 || math.Signbit(zero.rows[0][0].Float) {
+			t.Errorf("a negative zero was read as %+v", zero.rows)
+		}
+		// The server's NaN has bits of its own, FFF8000000000000: they are not
+		// kept.
+		nan := read("tabular-dax-nan")
+		wantRows(t, nan.rows, [][]xmla.Value{{double(math.NaN())}})
+		if got, plain := math.Float64bits(nan.rows[0][0].Float), math.Float64bits(math.NaN()); got != plain {
+			t.Errorf("the NaN was handed on with the bits %016X, want Go's plain %016X", got, plain)
+		}
+		wantRows(t, read("md-mdx-real").rows, [][]xmla.Value{{double(float64(float32(0.1)))}})
+		wantRows(t, read("md-mdx-byte").rows, [][]xmla.Value{{integer(200)}})
+		if fault := read("md-dax-fault"); fault.err == nil || !strings.Contains(fault.err.Error(), "0xC10E0002") {
+			t.Errorf("the fault was read as %v", fault.err)
+		}
+	})
 }
 
 // pairCase is one pair of the table of the spec's section 5: a declared
@@ -140,12 +150,13 @@ func oneCellOf(declared, printed string) string {
 func TestEachTypePairOfTheTableIsRead(t *testing.T) {
 	for _, c := range pairCases {
 		t.Run(c.declared, func(t *testing.T) {
-			text, binary := inBoth(t, oneCellOf(c.declared, c.printed), xmlatest.BinaryOptions{
-				// The type is named, so that the case says what was sent.
-				SendAs: func(string, int) xmlatest.BinaryType { return c.sentAs },
+			inBothEncodings(t, func(t *testing.T, as *encoding) {
+				got := as.read(t, oneCellOf(c.declared, c.printed), xmlatest.BinaryOptions{
+					// The type is named, so that the case says what was sent.
+					SendAs: func(string, int) xmlatest.BinaryType { return c.sentAs },
+				})
+				wantRows(t, got.rows, [][]xmla.Value{{c.want}})
 			})
-			sameRead(t, text, binary)
-			wantRows(t, binary.rows, [][]xmla.Value{{c.want}})
 		})
 	}
 }
@@ -181,55 +192,61 @@ func wantRefusedPair(t *testing.T, got readOf, words string) {
 // exactly (section 10): the column's name as it is, with no quotes, and no
 // row in front. The row is in the error's field.
 func TestTheWordsOfTheRefusalOfATypePair(t *testing.T) {
-	_, binary := inBoth(t, oneCellOf("xsd:long", "7"), xmlatest.BinaryOptions{
-		SendAs: func(string, int) xmlatest.BinaryType { return xmlatest.SQLInt },
-	})
-	wantRefusedPair(t, binary, "xmla: column t[c] is declared `xsd:long` and a cell of it was sent as `SQL-INT`, "+
-		"which scoot does not read from binary XML: set `response_encoding: text` on the source to read it as text")
+	inBothEncodings(t, func(t *testing.T, as *encoding) {
+		as.binaryOnly(t, aRefusedPair)
+		got := as.read(t, oneCellOf("xsd:long", "7"), xmlatest.BinaryOptions{
+			SendAs: func(string, int) xmlatest.BinaryType { return xmlatest.SQLInt },
+		})
+		wantRefusedPair(t, got, "xmla: column t[c] is declared `xsd:long` and a cell of it was sent as `SQL-INT`, "+
+			"which scoot does not read from binary XML: set `response_encoding: text` on the source to read it as text")
 
-	_, binary = inBoth(t, oneCellOf("", "7"), xmlatest.BinaryOptions{
-		SendAs: func(string, int) xmlatest.BinaryType { return xmlatest.SQLTinyInt },
+		got = as.read(t, oneCellOf("", "7"), xmlatest.BinaryOptions{
+			SendAs: func(string, int) xmlatest.BinaryType { return xmlatest.SQLTinyInt },
+		})
+		wantRefusedPair(t, got, "xmla: column t[c] declares no type and a cell of it was sent as `SQL-TINYINT`, "+
+			"which scoot does not read from binary XML: set `response_encoding: text` on the source to read it as text")
 	})
-	wantRefusedPair(t, binary, "xmla: column t[c] declares no type and a cell of it was sent as `SQL-TINYINT`, "+
-		"which scoot does not read from binary XML: set `response_encoding: text` on the source to read it as text")
 }
 
 // A pair is exact: a cell of a declared type that is sent as the type of
 // another row of the table has no entry, and fails the read by name. A typed
-// value in a column declared a string is such a pair until #598. The text
-// read of the same reply is what it always was.
+// value in a column declared a string is such a pair until #598.
 func TestAPairIsExact(t *testing.T) {
-	for _, declared := range pairCases {
-		for _, sent := range pairCases {
-			if declared.sentAs == sent.sentAs {
-				continue
-			}
-			t.Run(declared.declared+" sent as "+sent.sentAs.String(), func(t *testing.T) {
-				// The cell's text is one the sent type can hold.
-				srv := xmlatest.Start(t, xmlatest.Options{BinaryReplies: xmlatest.BinaryOptions{
-					SendAs: func(string, int) xmlatest.BinaryType { return sent.sentAs },
-				}})
-				srv.Reply("EVALUATE t", oneCellOf(declared.declared, sent.printed))
-				binary := readAs(t, srv, xmla.Binary)
-				wantRefusedPair(t, binary, refusalOf("t[c]", "is declared `"+declared.declared+"`", sent.sentAs))
-				if strings.Contains(binary.err.Error(), sent.printed) {
-					t.Errorf("the refusal holds the cell's value: %v", binary.err)
+	inBothEncodings(t, func(t *testing.T, as *encoding) {
+		as.binaryOnly(t, aRefusedPair)
+		for _, declared := range pairCases {
+			for _, sent := range pairCases {
+				if declared.sentAs == sent.sentAs {
+					continue
 				}
-			})
+				t.Run(declared.declared+" sent as "+sent.sentAs.String(), func(t *testing.T) {
+					// The cell's text is one the sent type can hold.
+					got := as.read(t, oneCellOf(declared.declared, sent.printed), xmlatest.BinaryOptions{
+						SendAs: func(string, int) xmlatest.BinaryType { return sent.sentAs },
+					})
+					wantRefusedPair(t, got, refusalOf("t[c]", "is declared `"+declared.declared+"`", sent.sentAs))
+					if strings.Contains(got.err.Error(), sent.printed) {
+						t.Errorf("the refusal holds the cell's value: %v", got.err)
+					}
+				})
+			}
 		}
-	}
+	})
 }
 
 // A declared type that is not of the table has no entry whatever its cell
 // is sent as: xsd:unsignedLong sent as SQL-BIGINT, which one of the
 // server's own rowsets held, and as XSD-UNSIGNEDLONG.
 func TestADeclaredTypeOutsideTheTableHasNoEntry(t *testing.T) {
-	for _, sent := range []xmlatest.BinaryType{xmlatest.SQLBigInt, xmlatest.XSDUnsignedLong, xmlatest.SQLNVarChar} {
-		_, binary := inBoth(t, oneCellOf("xsd:unsignedLong", "7"), xmlatest.BinaryOptions{
-			SendAs: func(string, int) xmlatest.BinaryType { return sent },
-		})
-		wantRefusedPair(t, binary, refusalOf("t[c]", "is declared `xsd:unsignedLong`", sent))
-	}
+	inBothEncodings(t, func(t *testing.T, as *encoding) {
+		as.binaryOnly(t, aRefusedPair)
+		for _, sent := range []xmlatest.BinaryType{xmlatest.SQLBigInt, xmlatest.XSDUnsignedLong, xmlatest.SQLNVarChar} {
+			got := as.read(t, oneCellOf("xsd:unsignedLong", "7"), xmlatest.BinaryOptions{
+				SendAs: func(string, int) xmlatest.BinaryType { return sent },
+			})
+			wantRefusedPair(t, got, refusalOf("t[c]", "is declared `xsd:unsignedLong`", sent))
+		}
+	})
 }
 
 // The refusal is the statement's end and not a lost connection: it is said
@@ -237,29 +254,32 @@ func TestADeclaredTypeOutsideTheTableHasNoEntry(t *testing.T) {
 // any cell that does not fit, so nothing reads the statement again as text
 // by itself.
 func TestARefusedPairIsNotReadAgain(t *testing.T) {
-	srv := xmlatest.Start(t, xmlatest.Options{BinaryReplies: xmlatest.BinaryOptions{
-		SendAs: func(string, int) xmlatest.BinaryType { return xmlatest.SQLInt },
-	}})
-	srv.Reply("EVALUATE t", oneCellOf("xsd:long", "7"))
-	conn := open(t, srv)
-	rows, err := conn.QueryAs(context.Background(), "EVALUATE t", xmla.Binary)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if rows.Next() {
-		t.Fatal("a row was handed on")
-	}
-	first := rows.Err()
-	wantKind(t, first, xmla.Response)
-	if rows.Next() || rows.Err() != first {
-		t.Errorf("a second Next gave %v", rows.Err())
-	}
-	if _, err := conn.Query(context.Background(), "EVALUATE t"); !errors.Is(err, xmla.ErrBroken) {
-		t.Errorf("the next statement on the connection gave %v, want ErrBroken", err)
-	}
-	if got := srv.Stats().Statements; got != 1 {
-		t.Errorf("the server was sent %d statements, want 1", got)
-	}
+	inBothEncodings(t, func(t *testing.T, as *encoding) {
+		as.binaryOnly(t, aRefusedPair)
+		srv := xmlatest.Start(t, xmlatest.Options{BinaryReplies: xmlatest.BinaryOptions{
+			SendAs: func(string, int) xmlatest.BinaryType { return xmlatest.SQLInt },
+		}})
+		srv.Reply("EVALUATE t", oneCellOf("xsd:long", "7"))
+		conn := open(t, srv)
+		rows, err := as.send(context.Background(), conn, "EVALUATE t")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if rows.Next() {
+			t.Fatal("a row was handed on")
+		}
+		first := rows.Err()
+		wantKind(t, first, xmla.Response)
+		if rows.Next() || rows.Err() != first {
+			t.Errorf("a second Next gave %v", rows.Err())
+		}
+		if _, err := conn.Query(context.Background(), "EVALUATE t"); !errors.Is(err, xmla.ErrBroken) {
+			t.Errorf("the next statement on the connection gave %v, want ErrBroken", err)
+		}
+		if got := srv.Stats().Statements; got != 1 {
+			t.Errorf("the server was sent %d statements, want 1", got)
+		}
+	})
 }
 
 // An undeclared MDX cell has its own type and value: each type of the table
@@ -282,12 +302,18 @@ func TestAnUndeclaredCellIsReadFromBinaryXMLByItsOwnType(t *testing.T) {
 	rows = append(rows, "<"+name+"/>", "")
 	want = append(want, []xmla.Value{text("")}, []xmla.Value{null})
 
-	text, binary := inBoth(t, xmlatest.Rowset(fields, rows...), xmlatest.BinaryOptions{})
-	sameRead(t, text, binary)
-	wantRows(t, binary.rows, want)
-	if binary.columns[0].Type != xmla.None || binary.columns[0].XSDType != "" {
-		t.Errorf("the column is %+v", binary.columns[0])
-	}
+	inBothEncodings(t, func(t *testing.T, as *encoding) {
+		got := as.read(t, xmlatest.Rowset(fields, rows...), xmlatest.BinaryOptions{})
+		// The printed text, which the text reader hands on too, is held in
+		// undeclared_test.go.
+		for i := range got.rows {
+			got.rows[i][0].Text = ""
+		}
+		wantRows(t, got.rows, want)
+		if got.columns[0].Type != xmla.None || got.columns[0].XSDType != "" {
+			t.Errorf("the column is %+v", got.columns[0])
+		}
+	})
 }
 
 // The values handed on are those after the rulings of section 6, from both
@@ -298,7 +324,7 @@ func TestTheValuesOfABinaryReplyAreThoseAfterTheRulings(t *testing.T) {
 		{Name: "t[d]", Type: "xsd:dateTime"}, {Name: "t[c]", Type: "xsd:decimal"},
 		{Name: "t[r]", Type: "xsd:float"}, {Name: "t[f]", Type: "xsd:double"},
 	}
-	text, binary := inBoth(t, xmlatest.Rowset(fields,
+	document := xmlatest.Rowset(fields,
 		cells(fields, "2024-01-01T00:00:00.003333", "2", "3.40282347E38", "INF"),
 		cells(fields, "2024-01-01T00:00:00.006667", "1.5", "-3.40282347E38", "-INF"),
 		cells(fields, "2024-01-01T12:34:56.79", "1234.5", "1.40129846E-45", "NaN"),
@@ -306,66 +332,71 @@ func TestTheValuesOfABinaryReplyAreThoseAfterTheRulings(t *testing.T) {
 		cells(fields, "1899-12-31T00:00:00", "-0.5", "1.6777216E7", "1.E-1"),
 		cells(fields, "9999-12-31T23:59:59", "922337203685477.5807", "-", "-"),
 		cells(fields, "0001-01-01T00:00:00", "0", "-", "-"),
-	), xmlatest.BinaryOptions{})
-	sameRead(t, text, binary)
-	wantRows(t, binary.rows, [][]xmla.Value{
-		{at(2024, 1, 1, 0, 0, 0, 3333000), decimal("2"), double(math.MaxFloat32), double(math.Inf(1))},
-		{at(2024, 1, 1, 0, 0, 0, 6667000), decimal("1.5"), double(-math.MaxFloat32), double(math.Inf(-1))},
-		{at(2024, 1, 1, 12, 34, 56, 790000000), decimal("1234.5"), double(math.SmallestNonzeroFloat32), double(math.NaN())},
-		{at(2024, 1, 1, 23, 59, 59, 996667000), decimal("0.0001"), double(0), double(math.SmallestNonzeroFloat64)},
-		{at(1899, 12, 31, 0, 0, 0, 0), decimal("-0.5"), double(16777216), double(0.1)},
-		{at(9999, 12, 31, 23, 59, 59, 0), decimal("922337203685477.5807"), null, null},
-		{at(1, 1, 1, 0, 0, 0, 0), decimal("0"), null, null},
+	)
+	inBothEncodings(t, func(t *testing.T, as *encoding) {
+		wantRows(t, as.read(t, document, xmlatest.BinaryOptions{}).rows, [][]xmla.Value{
+			{at(2024, 1, 1, 0, 0, 0, 3333000), decimal("2"), double(math.MaxFloat32), double(math.Inf(1))},
+			{at(2024, 1, 1, 0, 0, 0, 6667000), decimal("1.5"), double(-math.MaxFloat32), double(math.Inf(-1))},
+			{at(2024, 1, 1, 12, 34, 56, 790000000), decimal("1234.5"), double(math.SmallestNonzeroFloat32), double(math.NaN())},
+			{at(2024, 1, 1, 23, 59, 59, 996667000), decimal("0.0001"), double(0), double(math.SmallestNonzeroFloat64)},
+			{at(1899, 12, 31, 0, 0, 0, 0), decimal("-0.5"), double(16777216), double(0.1)},
+			{at(9999, 12, 31, 23, 59, 59, 0), decimal("922337203685477.5807"), null, null},
+			{at(1, 1, 1, 0, 0, 0, 0), decimal("0"), null, null},
+		})
 	})
 }
 
 // An empty result is the schema block with no rows, in binary XML as in
 // text, and leaves the connection usable.
 func TestAnEmptyResultIsReadFromBinaryXML(t *testing.T) {
-	fields := []xmlatest.Field{{Name: "t[n]", Type: "xsd:long"}, {Name: "t[s]", Type: "xsd:string"}}
-	srv := xmlatest.Start(t, xmlatest.Options{})
-	srv.Reply("EVALUATE t", xmlatest.Rowset(fields))
-	conn := open(t, srv)
-	for range 2 {
-		rows, err := conn.QueryAs(context.Background(), "EVALUATE t", xmla.Binary)
-		if err != nil {
-			t.Fatal(err)
+	inBothEncodings(t, func(t *testing.T, as *encoding) {
+		fields := []xmlatest.Field{{Name: "t[n]", Type: "xsd:long"}, {Name: "t[s]", Type: "xsd:string"}}
+		srv := xmlatest.Start(t, xmlatest.Options{})
+		srv.Reply("EVALUATE t", xmlatest.Rowset(fields))
+		conn := open(t, srv)
+		for range 2 {
+			rows, err := as.send(context.Background(), conn, "EVALUATE t")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, want := rows.Columns(), []xmla.Column{
+				{Name: "t[n]", Type: xmla.Int, XSDType: "xsd:long"}, {Name: "t[s]", Type: xmla.String, XSDType: "xsd:string"},
+			}; !reflect.DeepEqual(got, want) {
+				t.Errorf("the columns are %+v", got)
+			}
+			if rows.More() {
+				t.Error("More says a row follows")
+			}
+			wantRows(t, readAll(t, rows), nil)
 		}
-		if got, want := rows.Columns(), []xmla.Column{
-			{Name: "t[n]", Type: xmla.Int, XSDType: "xsd:long"}, {Name: "t[s]", Type: xmla.String, XSDType: "xsd:string"},
-		}; !reflect.DeepEqual(got, want) {
-			t.Errorf("the columns are %+v", got)
-		}
-		if rows.More() {
-			t.Error("More says a row follows")
-		}
-		wantRows(t, readAll(t, rows), nil)
-	}
+	})
 }
 
 // A name may be declared anywhere in a reply: the columns' names after the
 // schema block, inside a row, or each right before its first use.
 func TestAColumnsNameDeclaredLateIsRead(t *testing.T) {
-	for _, after := range []int{1, 2, 3, 1 << 30} {
-		text, binary := inBoth(t, smallRowset, xmlatest.BinaryOptions{DeclareAfter: after})
-		sameRead(t, text, binary)
-		wantRows(t, binary.rows, smallRowsetRead)
-	}
+	inBothEncodings(t, func(t *testing.T, as *encoding) {
+		for _, after := range []int{1, 2, 3, 1 << 30} {
+			wantRows(t, as.read(t, smallRowset, xmlatest.BinaryOptions{DeclareAfter: after}).rows, smallRowsetRead)
+		}
+	})
 }
 
 // More says whether a row follows and reads none of it, in binary XML as in
 // text.
 func TestMoreReadsNoRowOfABinaryReply(t *testing.T) {
-	_, rows := queryAs(t, xmlatest.Options{}, smallRowset, xmla.Binary)
-	var got [][]xmla.Value
-	for rows.More() {
-		if !rows.More() || !rows.Next() {
-			t.Fatalf("More said a row follows, and Next gave none: %v", rows.Err())
+	inBothEncodings(t, func(t *testing.T, as *encoding) {
+		rows := as.mustQuery(t, smallRowset)
+		var got [][]xmla.Value
+		for rows.More() {
+			if !rows.More() || !rows.Next() {
+				t.Fatalf("More said a row follows, and Next gave none: %v", rows.Err())
+			}
+			got = append(got, append([]xmla.Value(nil), rows.Row()...))
 		}
-		got = append(got, append([]xmla.Value(nil), rows.Row()...))
-	}
-	if rows.Next() || rows.Err() != nil {
-		t.Fatalf("after More said no row follows, Next gave one, or failed: %v", rows.Err())
-	}
-	wantRows(t, got, smallRowsetRead)
+		if rows.Next() || rows.Err() != nil {
+			t.Fatalf("after More said no row follows, Next gave one, or failed: %v", rows.Err())
+		}
+		wantRows(t, got, smallRowsetRead)
+	})
 }

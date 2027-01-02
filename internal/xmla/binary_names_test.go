@@ -8,7 +8,6 @@ package xmla_test
 
 import (
 	"errors"
-	"reflect"
 	"strings"
 	"testing"
 
@@ -53,30 +52,27 @@ func TestARowAndACellAreKnownByTheSameNamesInBothEncodings(t *testing.T) {
 		},
 	} {
 		t.Run(what, func(t *testing.T) {
-			text, binary := inBoth(t, reply(c.second), xmlatest.BinaryOptions{})
-			if c.inBinary == "" {
-				sameRead(t, text, binary)
-			}
-			if c.fails == "" {
-				if text.err != nil || len(text.rows) != 2 {
-					t.Fatalf("the text read gave %d rows and %v, want both rows", len(text.rows), text.err)
-				}
-				return
-			}
-			for i, got := range []readOf{text, binary} {
+			inBothEncodings(t, func(t *testing.T, as *encoding) {
 				words := c.fails
-				if i == 1 && c.inBinary != "" {
-					words = c.inBinary
+				if c.inBinary != "" {
+					as.ownWords(t, "a binary reply writes a cell's element as its column's number, so that is the name there is to give")
+					if as.binary() {
+						words = c.inBinary
+					}
+				}
+				got := as.read(t, reply(c.second), xmlatest.BinaryOptions{})
+				if c.fails == "" {
+					if got.err != nil || len(got.rows) != 2 {
+						t.Fatalf("the read gave %d rows and %v, want both rows", len(got.rows), got.err)
+					}
+					return
 				}
 				var e *xmla.Error
 				if !errors.As(got.err, &e) || e.Kind != xmla.Response || e.Error() != "xmla: "+words {
-					t.Errorf("read %d ended with %v, want the Response error %q", i, got.err, words)
-				}
-				if !reflect.DeepEqual(got.columns, text.columns) {
-					t.Errorf("read %d gave the columns %+v", i, got.columns)
+					t.Errorf("the read ended with %v, want the Response error %q", got.err, words)
 				}
 				wantRows(t, got.rows, [][]xmla.Value{{integer(1), {Kind: xmla.String, Str: "one"}}})
-			}
+			})
 		})
 	}
 }
