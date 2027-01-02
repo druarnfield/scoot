@@ -85,6 +85,7 @@ func TestAFaultAnywhereInTheStreamIsAStatementError(t *testing.T) {
 	})
 }
 
+// The statement is never sent, so no reply comes in either encoding.
 func TestAStatementXMLCannotCarryIsRefusedAndNotRewritten(t *testing.T) {
 	for name, statement := range map[string]string{
 		"a control character":      "EVALUATE ROW(\"a\", \"\x01\")",

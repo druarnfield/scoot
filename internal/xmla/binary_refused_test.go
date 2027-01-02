@@ -112,23 +112,8 @@ func TestABinaryReplyWithNoRowsetIsRefused(t *testing.T) {
 	}
 }
 
-// A reply that ends inside its document, with its message ended and the
-// socket open, is a Response error in the text reader's words, wherever it
-// is cut: in the head, in the schema block, in a row, in a value, before
-// the ends that close it. It is never a shorter result.
-func TestABinaryReplyThatEndsTooSoonIsNeverAShorterResult(t *testing.T) {
-	whole := binaryOf(t, smallRowset)
-	for cut := 6; cut < len(whole); cut++ {
-		got := readBinary(t, whole[:cut])
-		var e *xmla.Error
-		if !errors.As(got.err, &e) || e.Kind != xmla.Response {
-			t.Fatalf("cut at byte %d of %d: the read ended with %v after %d rows", cut, len(whole), got.err, len(got.rows))
-		}
-		if !strings.Contains(e.Error(), "the reply ends before its document is closed") && !strings.Contains(e.Error(), "holds no rowset") {
-			t.Fatalf("cut at byte %d: %v", cut, e)
-		}
-	}
-}
+// A reply that ends inside its document is cut at every byte, in both
+// encodings, in cut_every_byte_test.go.
 
 // A cell holds one value or none. Two values side by side are no value a
 // row can hand on.

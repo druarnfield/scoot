@@ -79,6 +79,7 @@ func TestCancelBeforeTheFirstByteStopsQuery(t *testing.T) {
 
 		var err error
 		within(t, "Query", func() { _, err = as.send(ctx, conn, "slow") })
+		_ = as.told(t, 0, err)
 
 		if !errors.Is(err, context.Canceled) {
 			t.Fatalf("Query returned %v, want an error that is context.Canceled", err)
@@ -127,6 +128,7 @@ func TestCancelMidRowsetStopsTheRows(t *testing.T) {
 
 		var more bool
 		within(t, "Next", func() { more = rows.Next() })
+		_ = as.told(t, 2, rows.Err())
 
 		if more {
 			t.Fatal("Next gave a row the server never sent")
@@ -179,6 +181,7 @@ func TestTheDeadlineBeforeTheFirstByteIsItsOwnError(t *testing.T) {
 
 		var err error
 		within(t, "Query", func() { _, err = as.send(ctx, conn, "slow") })
+		_ = as.told(t, 0, err)
 
 		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatalf("Query returned %v, want an error that is context.DeadlineExceeded", err)
@@ -200,6 +203,7 @@ func TestTheDeadlineMidRowsetIsItsOwnError(t *testing.T) {
 
 		var more bool
 		within(t, "Next", func() { more = rows.Next() })
+		_ = as.told(t, 2, rows.Err())
 
 		if more {
 			t.Fatal("Next gave a row the server never sent")
@@ -315,6 +319,7 @@ func TestALostSocketBreaksTheConnection(t *testing.T) {
 
 			var err error
 			within(t, "Query", func() { _, err = as.send(context.Background(), conn, "slow") })
+			_ = as.told(t, 0, err)
 
 			wantKind(t, err, xmla.Connection)
 			wantBrokenAndAlone(t, srv, conn)
@@ -325,6 +330,7 @@ func TestALostSocketBreaksTheConnection(t *testing.T) {
 
 			var more bool
 			within(t, "Next", func() { more = rows.Next() })
+			_ = as.told(t, 2, rows.Err())
 
 			if more {
 				t.Fatal("Next gave a row the server never sent")
@@ -418,6 +424,7 @@ func TestASilentServerIsWaitedFor(t *testing.T) {
 }
 
 // Spec section 6: the time limit is the caller's context and nothing else.
+// It reads no reply, so it has no response encoding.
 func TestTheClientHasNoTimeLimitSettingOfItsOwn(t *testing.T) {
 	cfg := reflect.TypeOf(xmla.Config{})
 	for i := range cfg.NumField() {
@@ -441,6 +448,7 @@ func TestACancelsOwnCauseIsKept(t *testing.T) {
 
 		var err error
 		within(t, "Query", func() { _, err = as.send(ctx, conn, "slow") })
+		_ = as.told(t, 0, err)
 
 		if !errors.Is(err, context.Canceled) || !errors.Is(err, another) {
 			t.Fatalf("Query returned %v, want an error that is context.Canceled and the cause", err)

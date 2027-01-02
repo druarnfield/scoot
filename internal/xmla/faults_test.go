@@ -356,6 +356,8 @@ func TestAnUnknownDatabaseFailsTheFirstQueryAndNotOpen(t *testing.T) {
 	})
 }
 
+// A login has no response encoding: binary XML is asked for on a statement
+// alone.
 func TestAFaultInReplyToTheLoginIsARefusal(t *testing.T) {
 	fault := xmlatest.Fault(xmlatest.Error{Code: 0xC11C0009, Description: "Not you."})
 	for name, opts := range map[string]xmlatest.Options{

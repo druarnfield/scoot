@@ -76,7 +76,8 @@ func openCut(srv *xmlatest.Server, reply, bytes int, err error) (*xmla.Conn, *cu
 }
 
 // Only the first read after AUTHENTICATE is a refusal. A reply that began and
-// was cut is a lost connection, as it is anywhere else in the login.
+// was cut is a lost connection, as it is anywhere else in the login. A login
+// has no response encoding: binary XML is asked for on a statement alone.
 func TestACutDuringTheLoginIsARefusalOnlyOnTheFirstReadAfterAuthenticate(t *testing.T) {
 	for _, tc := range []struct {
 		name         string

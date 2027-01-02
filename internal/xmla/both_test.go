@@ -336,3 +336,32 @@ const (
 // met, an element or a value, as what follows the rows, and the text reader
 // has words for text between elements and for a reply that carries on.
 const afterTheRows = "what stands among the rows or after the document is named by each reader in its own words"
+
+// The helper's own test: the run named binary is answered in binary XML
+// and the run named text in text, so a test that passes in both has read
+// both.
+func TestTheHelperReadsEachEncodingsReply(t *testing.T) {
+	inBothEncodings(t, func(t *testing.T, as *encoding) {
+		var types []string
+		xmla.SeeReplies(t, func(_ *xmla.Conn, activity xmla.Activity, contentType string) {
+			if activity == xmla.ActivityStatement {
+				types = append(types, contentType)
+			}
+		})
+		srv := xmlatest.Start(t, xmlatest.Options{})
+		srv.Reply("EVALUATE t", smallRowset)
+		conn := open(t, srv)
+		wantRows(t, readAll(t, as.mustQuery(t, smallRowset)), smallRowsetRead)
+		if n, _, err := as.failure(t, conn, "EVALUATE t"); n != 3 || err != nil {
+			t.Fatalf("read %d rows and %v", n, err)
+		}
+		as.wantUsable(t, srv, conn)
+		want := "application/xml+xpress"
+		if as.binary() {
+			want = "application/sx+xpress"
+		}
+		if !reflect.DeepEqual(types, []string{want, want, want}) {
+			t.Errorf("the replies came as %q, want three of %q", types, want)
+		}
+	})
+}
