@@ -435,8 +435,9 @@ func TestACharacterXMLCannotCarryIsReadFromTheFakeServer(t *testing.T) {
 	readsAs(t, fakeBinary(t, xmlatest.Rowset(field, aCell("[s]", "", "a&#x1;b")), xmlatest.BinaryOptions{}), want)
 }
 
-// The names of the columns are declared after each token of the rows in
-// turn, to as late as each name's first use.
+// The names of the columns are declared before the schema block, right after
+// it, and after each token of the rows in turn, to as late as each name's
+// first use.
 func TestANameDeclaredLateInAReplyIsRead(t *testing.T) {
 	fields := []xmlatest.Field{{Name: "[a]", Type: "xsd:long"}, {Name: "[b]"}, {Name: "[c]", Type: "xsd:string"}}
 	text := xmlatest.AfterRows(xmlatest.Rowset(fields,
@@ -450,8 +451,8 @@ func TestANameDeclaredLateInAReplyIsRead(t *testing.T) {
 		t.Run(strconv.Itoa(after), func(t *testing.T) { readsAs(t, document, want) })
 	}
 	// Row one is 5 tokens, row two 11 and row three begins with one.
-	if len(seen) < 17 {
-		t.Errorf("the names were declared in %d places, want each of the 17 before the last name's first use", len(seen))
+	if len(seen) < 18 {
+		t.Errorf("the names were declared in %d places, want the one before the schema block and each of the 17 from its end to the last name's first use", len(seen))
 	}
 }
 
