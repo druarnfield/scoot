@@ -68,11 +68,14 @@ func summarise(done []outcome, versions map[arm]string, processor string) string
 		"The time is from opening the connection to the last row: for scoot, the last row in the extract table, so its time is the extract stage's. "+
 		"A ratio is the middle one of the rounds' ratios. This job holds nothing: it reports.\n\n", runtime.GOMAXPROCS(0), processor)
 
-	var held, reported []outcome
+	var held, reported, playedBack []outcome
 	for _, o := range done {
-		if o.reported {
+		switch {
+		case o.headroom:
+			playedBack = append(playedBack, o)
+		case o.reported:
 			reported = append(reported, o)
-		} else {
+		default:
 			held = append(held, o)
 		}
 	}
@@ -104,11 +107,12 @@ func summarise(done []outcome, versions map[arm]string, processor string) string
 		}
 		b.WriteString("\n" + notes(reported))
 	}
+	b.WriteString(headrooms(playedBack))
 	b.WriteString("### Peak memory, and the server's CPU\n\n" +
 		"The memory is the reading process's own peak, which for scoot takes in DuckDB's table. The CPU is what the server's process used over the read, its login and the statement's own work included. Both are the middle of the counted rounds.\n\n" +
 		"| line | read by | peak memory | server's CPU (least to most) |\n|---|---|---|---|\n")
 	for _, o := range done {
-		if o.err != nil {
+		if o.err != nil || o.headroom {
 			continue
 		}
 		for _, a := range o.arms {
@@ -118,7 +122,7 @@ func summarise(done []outcome, versions map[arm]string, processor string) string
 		}
 	}
 	b.WriteString("\n")
-	for _, a := range []arm{released, thisBuild, driver, releasedLinux, thisBuildLinux} {
+	for _, a := range []arm{released, thisBuild, measured, driver, releasedLinux, thisBuildLinux} {
 		if said := versions[a]; said != "" {
 			fmt.Fprintf(&b, "- %s is %s.\n", a.name, said)
 		}

@@ -115,6 +115,7 @@ func (m *dimeMessage) header(first bool) error {
 	if first {
 		m.Type = string(typ[:typeLen])
 	}
+	heardRecord(first, m)
 	return nil
 }
 

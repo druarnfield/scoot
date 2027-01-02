@@ -203,7 +203,7 @@ func Start(tb testing.TB, opts Options) *Server {
 			tb.Fatalf("xmlatest: %v", err)
 		}
 	}
-	s := &Server{opts: opts, ln: ln, split: Split{opts.FrameBytes, opts.RecordBytes, opts.WriteBytes}, conns: map[net.Conn]struct{}{}, sessions: map[string]bool{}, replies: map[string]reply{}, raw: map[string][]byte{}}
+	s := newServer(opts, ln)
 	s.handlers.Add(1)
 	go s.accept(ln, func(conn net.Conn) {
 		s.count(func(st *Stats) { st.Connections++ })
@@ -292,6 +292,8 @@ type reply struct {
 	badBlock int
 	// stream, when set, writes the document in place of document.
 	stream func(w io.Writer) error
+	// recorded, when set, is played back in place of document (recorded.go).
+	recorded *Recorded
 }
 
 func (s *Server) setReply(statement string, r reply) {
@@ -565,6 +567,9 @@ func (p *peer) answer(body []byte) bool {
 			r = reply{document: envelope("", cellset)}
 		}
 		time.Sleep(r.delay)
+		if r.recorded != nil {
+			return p.playBack(r.recorded) == nil
+		}
 		if r.stream != nil {
 			return p.stream(r.stream, o.ContentType) == nil
 		}

@@ -428,11 +428,14 @@ func (a *attempt) FillChunk(chunk duckdb.DataChunk) error {
 			b    *Batch
 			more bool
 		)
+		mark(PartWaiting)
 		select {
 		case b, more = <-a.queue:
 		case <-a.ctx.Done():
+			mark(PartDuckDB)
 			return a.fail(context.Cause(a.ctx))
 		}
+		mark(PartDuckDB)
 		if !more {
 			a.mu.Lock()
 			a.ended = true
@@ -446,7 +449,10 @@ func (a *attempt) FillChunk(chunk duckdb.DataChunk) error {
 		if b.rows == 0 {
 			continue
 		}
-		if err := a.write(chunk, b); err != nil {
+		mark(PartCopying)
+		err := a.write(chunk, b)
+		mark(PartDuckDB)
+		if err != nil {
 			return a.fail(err)
 		}
 		// DuckDB has the rows: the batch lets go of their text now, not when

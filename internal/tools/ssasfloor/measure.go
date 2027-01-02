@@ -19,6 +19,10 @@ type reading struct {
 	// Version is a program's that is not scoot, in place of Commit and DuckDB.
 	Version string `json:"version"`
 
+	// Split and Below are the build's that measures (read/main.go).
+	Split *split `json:"split"`
+	Below *below `json:"below"`
+
 	ServerCPU float64 `json:"-"` // seconds the server's process used over the read (withCPU)
 	Carried   int64   `json:"-"` // bytes the relay carried to the reader, through one
 }
@@ -34,7 +38,10 @@ type outcome struct {
 	line
 	columns int
 	counted map[string][]reading // by arm
-	err     error
+	// recorded is the reply of a line of the headroom, as its first arm
+	// heard it below the seal.
+	recorded *below
+	err      error
 }
 
 // measure reads a line's statement: once by each arm, which is not counted
@@ -58,6 +65,11 @@ func measure(l line, read reader) outcome {
 		if digest && !a.drops && r.Digest == "" {
 			return r, fmt.Errorf("%s gave no digest of what it landed", a.name)
 		}
+		if a.splits {
+			if err := r.measuredWell(digest); err != nil {
+				return r, fmt.Errorf("%s %w", a.name, err)
+			}
+		}
 		return r, nil
 	}
 	var lander string // the first arm that lands its rows
@@ -67,6 +79,16 @@ func measure(l line, read reader) outcome {
 		if err != nil {
 			o.err = err
 			return o
+		}
+		if a.splits {
+			// The first such arm recorded the reply, and the others were
+			// sent the recording.
+			if o.recorded == nil {
+				o.recorded = r.Below
+			} else if *r.Below != *o.recorded {
+				o.err = fmt.Errorf("the playback was not heard as the bytes that were recorded: %s heard %+v, and %+v was recorded", a.name, *r.Below, *o.recorded)
+				return o
+			}
 		}
 		if i == 0 {
 			o.columns = r.Columns

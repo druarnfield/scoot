@@ -273,6 +273,7 @@ func (c *Conn) receive() (io.Reader, error) {
 	if err != nil {
 		return nil, err
 	}
+	heardMessage(c, m)
 	if replySeen != nil {
 		replySeen(c, c.activity, m.Type)
 	}

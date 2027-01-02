@@ -75,6 +75,13 @@ GOLANGCI_LINT           = $(CURDIR)/.cache/bin/golangci-lint-$(GOLANGCI_LINT_VER
 # Nothing that is released is built with it.
 STAGE_POINTS_TAG = scoot_stagepoints
 
+# The build tag of the SSAS read floor's build that measures: with it an SSAS
+# read marks which of its parts it is in, and hears its reply below the seal
+# (docs/maintainers/benchmarks.md). Nothing that is released is built with it.
+READ_SPLIT_TAG = scoot_readsplit
+# What the tag changes, and the program that is built with it.
+READ_SPLIT_PACKAGES = ./internal/xmla ./internal/ssas ./internal/tablefunc ./internal/tools/ssasfloor/read
+
 # What gofmt reads: scoot's own files. The changed drivers in third_party/
 # are other modules, which go vet and the lint pass by as well; the rebuild
 # check holds them instead.
@@ -85,11 +92,13 @@ check: lint lint-workflows lint-shell
 	@test -z "$$(gofmt -l $(GOFMT_PATHS))" || { echo "gofmt needed:"; gofmt -l $(GOFMT_PATHS); exit 1; }
 	go vet ./...
 	go vet -tags $(STAGE_POINTS_TAG) ./...
+	go vet -tags $(READ_SPLIT_TAG) ./...
 
-## lint: golangci-lint at the pinned version, over the code built both without and with the stage points
+## lint: golangci-lint at the pinned version, over the code built without a tag, with the stage points, and as the SSAS read floor's build that measures
 lint: $(GOLANGCI_LINT)
 	$(GOLANGCI_LINT) run ./...
 	$(GOLANGCI_LINT) run --build-tags $(STAGE_POINTS_TAG) ./...
+	$(GOLANGCI_LINT) run --build-tags $(READ_SPLIT_TAG) $(addsuffix /...,$(READ_SPLIT_PACKAGES))
 
 # The archive is checked against the pinned hash before anything is taken out
 # of it, and the binary appears under its name only when whole.
@@ -195,9 +204,10 @@ LICENCES        ?= .cache/THIRD_PARTY_LICENCES.txt
 licences:
 	go run ./internal/tools/licences -goos $(LICENCES_GOOS) -goarch $(LICENCES_GOARCH) -o "$(LICENCES)"
 
-## test: the Go tests; the tests that need a database skip themselves
+## test: the Go tests; the tests that need a database skip themselves. Then the packages that the SSAS read floor's build that measures changes, built as it is
 test:
 	go test ./...
+	go test -tags $(READ_SPLIT_TAG) $(READ_SPLIT_PACKAGES)
 
 ## databases: start the test databases and wait until each answers; DATABASE_SET=2 to 9 starts a set of its own, beside the shared one
 # The first start of a set makes Oracle's database, which on a busy disk took
@@ -328,7 +338,7 @@ test-excel-read-floor:
 	cd internal/fileread/testdata/messy-workbooks && go run . -large -rows $(ROWS) -out '$(EXCEL_FLOOR_LEDGER)'
 	SCOOT_EXCEL_FLOOR_LEDGER='$(EXCEL_FLOOR_LEDGER)' SCOOT_EXCEL_FLOOR_ROWS=$(ROWS) go test -count=1 -v -timeout 15m -run '^TestExcelReadFloor$$' ./internal/extract
 
-## test-ssas-floor: the SSAS read floor, four MDX statements through this build and through the 0.3.2 release, and the lines reported beside them (docs/maintainers/benchmarks.md), on a runner that scripts/ssas-runner/ set up. MODE is the server mode, tabular or multidimensional, PART one of its two parts alone, floor or reported, and STATEMENT one line alone, by its name in the summary: make test-ssas-floor MODE=tabular STATEMENT='dense at 100 Mbit/s'. Both builds are made first, into .cache/ssas-read-floor, and the .NET driver's program. floor.sh takes STATEMENT from the environment, where make puts it, and no recipe may paste it: in the workflow it is free text
+## test-ssas-floor: the SSAS read floor, four MDX statements through this build and through the 0.3.2 release, each of them again beside a playback of the server's reply, for the headroom, and the lines reported beside them (docs/maintainers/benchmarks.md), on a runner that scripts/ssas-runner/ set up. MODE is the server mode, tabular or multidimensional, PART one of its two parts alone, floor or reported, and STATEMENT one line alone, by its name in the summary: make test-ssas-floor MODE=tabular STATEMENT='dense at 100 Mbit/s'. Both builds are made first, into .cache/ssas-read-floor, and the .NET driver's program. floor.sh takes STATEMENT from the environment, where make puts it, and no recipe may paste it: in the workflow it is free text
 test-ssas-floor:
 	scripts/ssas-runner/floor.sh '$(MODE)' '$(PART)'
 

@@ -85,7 +85,10 @@ type frameReader struct {
 
 func (f *frameReader) Read(p []byte) (int, error) {
 	for len(f.plain) == 0 {
-		if err := f.next(); err != nil {
+		was := enter(PartUnseal)
+		err := f.next()
+		leave(was)
+		if err != nil {
 			return 0, err
 		}
 	}
@@ -119,6 +122,7 @@ func (f *frameReader) next() error {
 	if err != nil {
 		return &Error{Kind: Response, text: "a frame failed to unseal", err: err}
 	}
+	heardFrame(plain, tokenSize)
 	if f.traced != nil {
 		f.traced(false, plain)
 	}

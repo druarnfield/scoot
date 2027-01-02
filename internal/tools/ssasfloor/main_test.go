@@ -169,7 +169,7 @@ func TestAJobOfNoStatementFails(t *testing.T) {
 func TestTheFloorsLines(t *testing.T) {
 	var got []string
 	for _, l := range lines {
-		if l.reported {
+		if l.reported || l.headroom {
 			continue
 		}
 		text, err := l.text()
@@ -193,13 +193,13 @@ func TestTheFloorsLines(t *testing.T) {
 	if got := chosen(multidimensional, "", "dense"); len(got) != 1 || got[0].file != "multidimensional-dense.mdx" {
 		t.Errorf("one mode's one statement: %v", got)
 	}
-	if got := chosen(tabular, "", ""); len(got) != 7 || got[0].reported || got[1].reported {
+	if got := chosen(tabular, "", ""); len(got) != 9 || got[0].reported || got[1].reported {
 		t.Errorf("a mode's lines: %v", got)
 	}
 	// The two parts of a mode, a job each, are all its lines and share none.
 	for _, mode := range []string{tabular, multidimensional} {
 		floors, reported := chosen(mode, partFloor, ""), chosen(mode, partReported, "")
-		if len(floors) != 2 || len(floors)+len(reported) != len(chosen(mode, "", "")) {
+		if len(floors) != 4 || len(floors)+len(reported) != len(chosen(mode, "", "")) {
 			t.Errorf("%s: %d lines of the floor and %d reported, of %d", mode, len(floors), len(reported), len(chosen(mode, "", "")))
 		}
 		for _, l := range floors {
