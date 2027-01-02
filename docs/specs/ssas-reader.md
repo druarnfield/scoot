@@ -253,7 +253,7 @@ The names below become a contract once released (ADR 0007).
 
 **Where and how it is measured.**
 
-- By the workflow `SSAS read floor`, on a `windows-2022` runner, one job for each server mode, started by hand (`gh workflow run "SSAS read floor"`) or by a push to a branch named `ssas-floor/<name>`. No pull request runs it. The measurement is run by `make test-ssas-floor`. It is recorded in `docs/maintainers/benchmarks.md`, as the other floors are.
+- By the workflow `SSAS read floor`, on a `windows-2022` runner, two jobs for each server mode, one for the four statements of the floor and one for what is reported, started by hand (`gh workflow run "SSAS read floor"`) or by a push to a branch named `ssas-floor/<name>`. No pull request runs it. The measurement is run by `make test-ssas-floor`. It is recorded in `docs/maintainers/benchmarks.md`, as the other floors are.
 - No self-hosted runner and no Azure machine. Both sides are scoot builds on one machine in one job, and the ratios across a network on Azure were close to those on `localhost` (**run**, #550).
 - **The 0.3.2 side** is built in the job from the tag `v0.3.2`, with the floor's small harness program laid over that checkout. Not the released `scoot.exe`, which cannot stop at the extract stage.
 - **What is timed** is the extract stage on scoot's default path: a process for each read, the clock from opening the connection to the last row landed in the extract table. Process start and opening DuckDB are left out, for every arm alike.
@@ -277,7 +277,7 @@ The names below become a contract once released (ADR 0007).
 
 **Tightening.** After the finished reader's first two attempts the owner tightens the mark once, by hand: the worst statement's middle ratio over both attempts, plus 0.10, one mark for all four statements, and never looser than 0.75. On the one run so far (**run**, #578, the throwaway reader: 0.46, 0.61, 0.38, 0.39) that gives 0.71, set by the mostly empty Tabular statement. The price is on the larger cube: from 0.38 its read could lose much of its speed before the floor fails.
 
-**Reported in the same job and held to nothing.** Three counted rounds each. Slice 1's job carries every line below that does not need the binary reader, which is all of them but the lines under `binary`; slice 4 adds those.
+**Reported in the same workflow and held to nothing.** Three counted rounds each. Slice 1's job carries every line below that does not need the binary reader, which is all of them but the lines under `binary`; slice 4 adds those.
 
 - The four statements under each value of the key the build accepts. From slice 4 that is `binary` and `text`, so the finished reader's first landed figures exist before it becomes the default; after slice 6 the line is `text`, the way back.
 - **A read held to 100 Mbit/s:** the dense statement of each mode, the default path against 0.3.2, both read through a small relay on the runner that holds what it forwards to the rate. Neither build has a hook in its sockets. It holds bandwidth only: no latency, no loss.

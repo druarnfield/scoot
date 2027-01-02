@@ -182,13 +182,13 @@ At earlier commits of the same work:
 An SSAS source is read by scoot's own XMLA client. Its floor (the SSAS reader spec, `docs/specs/ssas-reader.md`, section 11) is a ratio against an older scoot: each of four MDX statements is to land in no more than 0.75 of the time the 0.3.2 release takes to land it. **The job holds nothing yet.** It reports the four figures, and a figure over 0.75 does not fail it. It holds 0.75 from the change that makes compressed binary XML the default.
 
 - It is measured on a GitHub runner, not a development machine, by the workflow `SSAS read floor`, which is started by hand (`gh workflow run "SSAS read floor"`). No pull request runs it. Before its file is on `main`, push a branch named `ssas-floor/<name>`.
-- It has one job for each server mode, on `windows-2022`, with the server on `localhost`. `scripts/ssas-runner/setup.ps1` installs the server, as it does for the live suite, and `floor-databases.ps1` beside it makes the floor's database. Every value is made from its row's number. Nothing is stored in the repository or in a release.
-- The measurement is `internal/tools/ssasfloor`, run by `make test-ssas-floor MODE=tabular`, or `MODE=multidimensional`. `STATEMENT=dense`, or `STATEMENT='mostly empty'`, reads one statement alone.
+- It has two jobs for each server mode, one for the floor's own statements and one for [what is reported beside them](#what-is-reported-beside-them), on `windows-2022`, with the server on `localhost`. `scripts/ssas-runner/setup.ps1` installs the server, as it does for the live suite, and `floor-databases.ps1` beside it makes the floor's database. Every value is made from its row's number. Nothing is stored in the repository or in a release.
+- The measurement is `internal/tools/ssasfloor`, run by `make test-ssas-floor MODE=tabular`, or `MODE=multidimensional`. `PART=floor`, or `PART=reported`, measures one of the two parts. `STATEMENT=dense` measures one line alone, by its name in the summary.
 - Both sides are scoot builds of the one small program `internal/tools/ssasfloor/read`, built in the job by `scripts/ssas-runner/floor-build.sh`: one from this checkout, one from the tag `v0.3.2` with the program laid over it. The released `scoot.exe` is not used, since it cannot stop at the extract stage. The program may therefore use only what both versions have of the packages it imports.
 - What is timed is the extract stage as a pipeline runs it with no key set: from opening the connection to the last row in the extract table. Each read is a process of its own. Starting it and opening DuckDB are left out, for both sides alike.
 - Each statement is read once by each side, not counted, and then five times by each, the side that goes first changing every round. The figure is the middle one of the five rounds' ratios, this build's time over 0.3.2's.
-- On the read that is not counted the two extract tables must give the same digest, which is of the columns, their types and the rows in any order. Where they do not, or where a statement lands another number of rows than it should, or a read fails or is tried again, the job fails whatever the times.
-- The summary names the runner's processor, and the two jobs often draw different ones. The times move with it. Compare ratios, and within a job.
+- On the read that is not counted the two extract tables must give the same digest, which is of the columns, their types and the rows in any order. Where they do not, or where a statement lands another number of rows than it should, or a read fails or is tried again, the job fails whatever the times. It fails for the same reasons on a line that is only reported.
+- The summary names the runner's processor, and the jobs often draw different ones. The times move with it. Compare ratios, and within a job.
 - A change to the XMLA client, to either reader, to the decoder or to the table function, or a move of Go or DuckDB, is a reason to measure it again. A move of Go changes both sides, since one Go builds both. A move of DuckDB changes this build's alone.
 
 | Mode | Data | Statement | Rows |
@@ -198,9 +198,60 @@ An SSAS source is read by scoot's own XMLA client. Its floor (the SSAS reader sp
 | Multidimensional | The cube `Bench` in the database `benchmd`: four dimensions and three measures over a fact table of 2,000,000 rows | `dense`: customers by days, empty rows left out | 2,000,000 |
 | Multidimensional | The same | `mostly empty`: products by channels by days, empty rows kept, three in four of them empty | 2,000,000 |
 
-A job takes about 14 minutes, and the two jobs run side by side (Actions run 53221927955).
+### What is reported beside them
 
-That run measured a build whose reader was still 0.3.2's own, so its ratios show how far two equal sides can stand apart (#584, at `9c93b0c`, the middle of five rounds):
+The workflow also measures these lines, in a job of their own for each server mode, since one job of everything takes over 30 minutes. Each line is this build's time over the other arm's, both read in that job, in three counted rounds after the read that is not counted. They are held to nothing, now and when the floor holds.
+
+| Mode | Line | The other arm | What is read |
+|---|---|---|---|
+| Both | `dense at 100 Mbit/s` | 0.3.2 | The dense statement, both builds through a relay that holds what it forwards to the rate |
+| Both | `dense beside the .NET driver`, `mostly empty beside the .NET driver` | ADOMD.NET on .NET 8 | The floor's four statements |
+| Tabular | `DAX fact table` | 0.3.2 | The fact table of `bench` whole: 5,000,000 rows |
+| Multidimensional | `DAX customers table` | 0.3.2 | The customers of the sample cube, the Adventure Works database `awmd` that `setup.ps1` restores: 18,484 rows |
+| Multidimensional | `sample cube sales` | 0.3.2 | Sales by customer, date and product: 60,391 rows |
+| Multidimensional | `sample cube mostly empty` | 0.3.2 | Customers by product subcategories, empty rows kept: 683,908 rows |
+
+- **The relay** is a part of `internal/tools/ssasfloor` and runs on the same runner. Neither build knows of it. It holds bandwidth only, with no latency and no loss. The summary says how much it carried for each build.
+- **The .NET driver** is read by `internal/tools/ssasfloor/adomdread`, through a data reader, in a process that logs in as the same account. It takes every cell to its value and drops its rows while scoot lands them, so it does less than scoot does. Each process of it pays over a second for its start, so it is read on no statement that takes it under about 4 seconds.
+- **The sample cube's statements** are mostly the server's own work, which a faster reader does not shorten.
+- **Each arm's peak memory** is its process's own peak working set, until the last row. For scoot it takes in DuckDB's table.
+- **The server's CPU** is what its process, `msmdsrv`, used over each read. Where that cannot be read, or has not moved over a read, the job stops the timing and fails.
+
+What is measured is declared in `internal/tools/ssasfloor/lines.go`.
+
+### What it has measured
+
+The four jobs run side by side. A job of the floor's statements took 9 to 14 minutes, and one of what is reported 19 to 23.
+
+Compressed text, read by the text reader (#585, at `0659f38`, Actions runs 53232357494 and 53232358220, the middle of the rounds):
+
+| The floor's statements | Attempt | Processor | 0.3.2 | That build | Ratio, middle (least to most) |
+|---|---|---|---|---|---|
+| Tabular, `dense` | 1 | AMD EPYC 9V45 | 11.67 s | 7.67 s | 0.65 (0.63 to 0.66) |
+| | 2 | AMD EPYC 9V45 | 12.23 s | 8.21 s | 0.66 (0.66 to 0.67) |
+| Tabular, `mostly empty` | 1 | AMD EPYC 9V45 | 10.44 s | 7.76 s | 0.74 (0.73 to 0.74) |
+| | 2 | AMD EPYC 9V45 | 10.74 s | 7.96 s | 0.74 (0.74 to 0.75) |
+| Multidimensional, `dense` | 1 | AMD EPYC 9V74 | 16.09 s | 10.78 s | 0.67 (0.66 to 0.68) |
+| | 2 | AMD EPYC 9V74 | 16.04 s | 10.78 s | 0.67 (0.66 to 0.68) |
+| Multidimensional, `mostly empty` | 1 | AMD EPYC 9V74 | 13.29 s | 7.76 s | 0.58 (0.58 to 0.61) |
+| | 2 | AMD EPYC 9V74 | 13.12 s | 7.75 s | 0.59 (0.58 to 0.60) |
+
+| Reported, and held to nothing | The other arm | Ratio, attempt 1 | Ratio, attempt 2 |
+|---|---|---|---|
+| Tabular, `dense at 100 Mbit/s` | 0.3.2 | 0.22 | 0.17 |
+| Tabular, `dense beside the .NET driver` | ADOMD.NET | 1.04 | 0.97 |
+| Tabular, `mostly empty beside the .NET driver` | ADOMD.NET | 1.01 | 0.98 |
+| Tabular, `DAX fact table` | 0.3.2 | 0.69 | 0.74 |
+| Multidimensional, `dense at 100 Mbit/s` | 0.3.2 | 0.10 | 0.10 |
+| Multidimensional, `dense beside the .NET driver` | ADOMD.NET | 0.64 | 0.63 |
+| Multidimensional, `mostly empty beside the .NET driver` | ADOMD.NET | 0.66 | 0.61 |
+| Multidimensional, `sample cube sales` | 0.3.2 | 0.86 | 0.83 |
+| Multidimensional, `sample cube mostly empty` | 0.3.2 | 0.92 | 0.91 |
+| Multidimensional, `DAX customers table` | 0.3.2 | 0.59 | 0.61 |
+
+The reported jobs drew an Intel Xeon Platinum 8573C in attempt 1. In attempt 2 they drew an AMD EPYC 9V74 (Tabular) and a 9V45 (Multidimensional).
+
+An earlier run, 53221927955, measured a build whose reader was still 0.3.2's own, so its ratios show how far two equal sides can stand apart (#584, at `9c93b0c`, the middle of five rounds):
 
 | Statement | Processor | 0.3.2 | That build | Ratio, middle (least to most) |
 |---|---|---|---|---|

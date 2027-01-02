@@ -1,7 +1,8 @@
 // Ssasfloor measures the SSAS read floor (docs/maintainers/benchmarks.md) for
-// one server mode: each statement of lines.go through the extract stage of
-// this build and of 0.3.2, a process for each read, on one machine. Run by
-// make test-ssas-floor, in the workflow "SSAS read floor".
+// one server mode: each line of lines.go, a statement read by two arms, a
+// process for each read, on one machine. An arm is the extract stage of this
+// build or of 0.3.2, or Microsoft's .NET driver. Run by make test-ssas-floor,
+// in the workflow "SSAS read floor".
 //
 // The server is the one SCOOT_TEST_SSAS_* name, which
 // scripts/ssas-runner/setup.ps1 sets, with the databases
@@ -14,6 +15,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -23,21 +25,22 @@ import (
 
 func main() {
 	mode := flag.String("mode", "", "the server mode: tabular or multidimensional")
+	part := flag.String("part", "", "floor, for the floor's own statements, or reported, for what is held to nothing; empty measures both")
 	programs := flag.String("programs", "", "the folder of the builds of read")
-	only := flag.String("only", "", "the one statement to read, by its name: dense, or mostly empty")
+	only := flag.String("only", "", "the one line to measure, by its name in lines.go, such as dense, or dense at 100 Mbit/s")
 	flag.Parse()
-	if err := run(*mode, *programs, *only); err != nil {
+	if err := run(*mode, *part, *programs, *only); err != nil {
 		fmt.Fprintln(os.Stderr, "ssasfloor:", err)
 		os.Exit(1)
 	}
 }
 
-func run(mode, programs, only string) error {
-	of := chosen(mode, only)
+func run(mode, part, programs, only string) error {
+	of := chosen(mode, part, only)
 	if len(of) == 0 {
-		return fmt.Errorf("no statement is %q in the mode %q", only, mode)
+		return fmt.Errorf("no line is %q in the part %q of the mode %q", only, part, mode)
 	}
-	server, err := server(mode)
+	at, err := findServer(mode)
 	if err != nil {
 		return err
 	}
@@ -45,7 +48,8 @@ func run(mode, programs, only string) error {
 	if err != nil {
 		return err
 	}
-	summary, failed := floor(of, process(programs, server), chip, os.Stdout)
+	read := withCPU(process(programs, at), func() (float64, error) { return cpuUsed(serverProgram) })
+	summary, failed := floor(of, read, chip, os.Stdout)
 	fmt.Println("\n" + summary)
 	if file := os.Getenv("GITHUB_STEP_SUMMARY"); file != "" {
 		if err := os.WriteFile(file, []byte(summary), 0o644); err != nil {
@@ -55,36 +59,58 @@ func run(mode, programs, only string) error {
 	return failed
 }
 
-// server is where the mode's server is, as the program read takes it.
-func server(mode string) ([]string, error) {
-	flag, variable := "-port", "SCOOT_TEST_SSAS_TABULAR_PORT"
+// server is where the mode's server is: its port, or the instance that the
+// SQL Server Browser gives the port of.
+type server struct{ host, port, instance string }
+
+func findServer(mode string) (server, error) {
+	at, variable := server{host: os.Getenv("SCOOT_TEST_SSAS_HOST")}, "SCOOT_TEST_SSAS_TABULAR_PORT"
+	where := &at.port
 	if mode == multidimensional {
-		flag, variable = "-instance", "SCOOT_TEST_SSAS_MULTIDIMENSIONAL_INSTANCE"
+		where, variable = &at.instance, "SCOOT_TEST_SSAS_MULTIDIMENSIONAL_INSTANCE"
 	}
-	host, where := os.Getenv("SCOOT_TEST_SSAS_HOST"), os.Getenv(variable)
-	if host == "" || where == "" {
-		return nil, fmt.Errorf("SCOOT_TEST_SSAS_HOST and %s are not both set: the floor is measured on a runner that scripts/ssas-runner/setup.ps1 set up", variable)
+	if *where = os.Getenv(variable); at.host == "" || *where == "" {
+		return at, fmt.Errorf("SCOOT_TEST_SSAS_HOST and %s are not both set: the floor is measured on a runner that scripts/ssas-runner/setup.ps1 set up", variable)
 	}
-	return []string{"-host", host, flag, where}, nil
+	return at, nil
+}
+
+// address is the server's host and port, for a relay to forward to. A named
+// instance's port is the one its process listens on.
+func (s server) address() (string, error) {
+	if s.port != "" {
+		return net.JoinHostPort(s.host, s.port), nil
+	}
+	port, err := powershell(`Get-NetTCPConnection -State Listen -OwningProcess (Get-Process msmdsrv).Id | Where-Object LocalAddress -in '0.0.0.0', '::' | Sort-Object LocalPort | Select-Object -First 1 -ExpandProperty LocalPort`)
+	if err != nil {
+		return "", fmt.Errorf("the port of the instance %s: %w", s.instance, err)
+	}
+	return net.JoinHostPort(s.host, port), nil
 }
 
 // process reads through the program of an arm, in a process of its own.
-func process(programs string, server []string) reader {
-	return func(a arm, s statement, digest bool) (reading, error) {
-		var r reading
-		text, err := s.text()
+func process(programs string, direct server) reader {
+	return func(l line, a arm, digest bool) (r reading, err error) {
+		text, err := l.text()
 		if err != nil {
 			return r, err
 		}
-		arguments := append([]string{"-database", s.database}, server...)
-		if digest {
-			arguments = append(arguments, "-digest")
+		at := direct
+		if l.mbit > 0 {
+			address, err := direct.address()
+			if err != nil {
+				return r, err
+			}
+			through, err := startRelay(address, l.mbit)
+			if err != nil {
+				return r, err
+			}
+			defer func() { r.Carried = through.stop() }()
+			// The address and not a name: a name's other address, where the
+			// relay does not listen, costs a second or more to find closed.
+			at = server{host: "127.0.0.1", port: through.port()}
 		}
-		program := filepath.Join(programs, a.program)
-		if runtime.GOOS == "windows" {
-			program += ".exe"
-		}
-		cmd := exec.Command(program, arguments...)
+		cmd := command(programs, at, l, a, digest)
 		var said bytes.Buffer
 		cmd.Stdin, cmd.Stderr = strings.NewReader(text), &said
 		out, err := cmd.Output()
@@ -95,16 +121,55 @@ func process(programs string, server []string) reader {
 	}
 }
 
+// command starts an arm's read: the statement comes on its standard input,
+// and it writes one line of JSON (reading).
+func command(programs string, at server, l line, a arm, digest bool) *exec.Cmd {
+	if a.kind == dotnet {
+		where := at.host + `\` + at.instance
+		if at.instance == "" {
+			where = net.JoinHostPort(at.host, at.port)
+		}
+		return exec.Command("pwsh", "-NoProfile", "-NonInteractive", "-File", "scripts/ssas-runner/floor-driver.ps1", "-Server", where, "-Database", l.database)
+	}
+	arguments := []string{"-host", at.host, "-database", l.database, "-language", l.language()}
+	if at.instance != "" {
+		arguments = append(arguments, "-instance", at.instance)
+	} else {
+		arguments = append(arguments, "-port", at.port)
+	}
+	if digest {
+		arguments = append(arguments, "-digest")
+	}
+	program := filepath.Join(programs, a.program)
+	if runtime.GOOS == "windows" {
+		program += ".exe"
+	}
+	return exec.Command(program, arguments...)
+}
+
+// powershell gives what a command writes, which is something or an error.
+func powershell(command string) (string, error) {
+	out, err := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", command).Output()
+	if err != nil {
+		return "", err
+	}
+	said := strings.TrimSpace(string(out))
+	if said == "" {
+		return "", errors.New("PowerShell gave nothing")
+	}
+	return said, nil
+}
+
 // processor is the processor's name: a ratio moves little with it, a time
 // much.
 func processor() (string, error) {
 	var name string
 	if runtime.GOOS == "windows" {
-		out, err := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", "(Get-CimInstance Win32_Processor | Select-Object -First 1).Name").Output()
+		out, err := powershell("(Get-CimInstance Win32_Processor | Select-Object -First 1).Name")
 		if err != nil {
 			return "", fmt.Errorf("the processor's name: %w", err)
 		}
-		name = string(out)
+		name = out
 	} else {
 		text, err := os.ReadFile("/proc/cpuinfo")
 		if err != nil {

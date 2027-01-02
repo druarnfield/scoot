@@ -18,7 +18,7 @@ type fake struct {
 	asked   []string
 }
 
-func (f *fake) read(a arm, _ statement, digest bool) (reading, error) {
+func (f *fake) read(_ line, a arm, digest bool) (reading, error) {
 	n := 0
 	for _, was := range f.asked {
 		if strings.HasPrefix(was, a.name+" ") {
@@ -33,8 +33,8 @@ func (f *fake) read(a arm, _ statement, digest bool) (reading, error) {
 	if what == f.fails {
 		return reading{}, errors.New("the server went away")
 	}
-	r := reading{Rows: f.rows, Columns: 5, Seconds: f.seconds[a.name][n], Commit: "c0ffee", DuckDB: "v9"}
-	if digest {
+	r := reading{Rows: f.rows, Columns: 5, Seconds: f.seconds[a.name][n], PeakMemory: 100 << 20, Commit: "c0ffee", DuckDB: "v9"}
+	if digest && !a.drops {
 		r.Digest = "same"
 		if d := f.digests[a.name]; d != "" {
 			r.Digest = d
@@ -107,8 +107,8 @@ func TestAStatementWhoseRowsAreNotRightFails(t *testing.T) {
 	} {
 		f := slow()
 		c.change(f)
-		o := measure(grid, func(a arm, s statement, digest bool) (reading, error) {
-			r, err := f.read(a, s, digest)
+		o := measure(grid, func(l line, a arm, digest bool) (reading, error) {
+			r, err := f.read(l, a, digest)
 			if r.Digest == "none" {
 				r.Digest = ""
 			}
@@ -142,11 +142,11 @@ func TestAFailedStatementFailsTheJobAndLeavesTheOthersMeasured(t *testing.T) {
 	bad.digests = map[string]string{"this build": "other"}
 	empty := grid
 	empty.name = "mostly empty"
-	text, err := floor([]line{grid, empty}, func(a arm, s statement, digest bool) (reading, error) {
-		if s.name == "dense" {
-			return bad.read(a, s, digest)
+	text, err := floor([]line{grid, empty}, func(l line, a arm, digest bool) (reading, error) {
+		if l.name == "dense" {
+			return bad.read(l, a, digest)
 		}
-		return good.read(a, s, digest)
+		return good.read(l, a, digest)
 	}, "A Processor 9000", &strings.Builder{})
 	if err == nil || !strings.Contains(err.Error(), "dense") || strings.Contains(err.Error(), "mostly empty") {
 		t.Errorf("the job's error is %v", err)
@@ -169,6 +169,9 @@ func TestAJobOfNoStatementFails(t *testing.T) {
 func TestTheFloorsLines(t *testing.T) {
 	var got []string
 	for _, l := range lines {
+		if l.reported {
+			continue
+		}
 		text, err := l.text()
 		if err != nil || !strings.HasPrefix(text, "SELECT") {
 			t.Errorf("%s, %s: the statement is %q, %v", l.mode, l.name, text, err)
@@ -187,10 +190,25 @@ func TestTheFloorsLines(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("the lines are %q, want %q", got, want)
 	}
-	if got := chosen(multidimensional, "dense"); len(got) != 1 || got[0].file != "multidimensional-dense.mdx" {
+	if got := chosen(multidimensional, "", "dense"); len(got) != 1 || got[0].file != "multidimensional-dense.mdx" {
 		t.Errorf("one mode's one statement: %v", got)
 	}
-	if got := chosen(tabular, ""); len(got) != 2 {
-		t.Errorf("a mode's statements: %v", got)
+	if got := chosen(tabular, "", ""); len(got) != 6 || got[0].reported || got[1].reported {
+		t.Errorf("a mode's lines: %v", got)
+	}
+	// The two parts of a mode, a job each, are all its lines and share none.
+	for _, mode := range []string{tabular, multidimensional} {
+		floors, reported := chosen(mode, partFloor, ""), chosen(mode, partReported, "")
+		if len(floors) != 2 || len(floors)+len(reported) != len(chosen(mode, "", "")) {
+			t.Errorf("%s: %d lines of the floor and %d reported, of %d", mode, len(floors), len(reported), len(chosen(mode, "", "")))
+		}
+		for _, l := range floors {
+			if l.reported {
+				t.Errorf("%s: %s is reported, and among the floor's", mode, l.title())
+			}
+		}
+	}
+	if got := chosen(tabular, "reproted", ""); len(got) != 0 {
+		t.Errorf("a part there is not: %v", got)
 	}
 }

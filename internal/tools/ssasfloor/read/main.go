@@ -52,7 +52,10 @@ type result struct {
 	Rows    int64   `json:"rows"`
 	Columns int     `json:"columns"`
 	Seconds float64 `json:"seconds"` // from opening the connection to the last row landed
-	Digest  string  `json:"digest,omitempty"`
+	// What the process held at most, DuckDB's table in it, until the last row
+	// landed: the digest comes after.
+	PeakMemory int64  `json:"peak_memory"`
+	Digest     string `json:"digest,omitempty"`
 }
 
 func main() {
@@ -132,6 +135,9 @@ func read(ctx context.Context, r request) (result, error) {
 	}
 	if again := retried.Load(); again != nil {
 		return res, fmt.Errorf("an attempt was tried again, so the time is not of one read: %w", again.Err)
+	}
+	if res.PeakMemory, err = peakMemory(); err != nil {
+		return res, err
 	}
 	if r.digest {
 		res.Digest, err = digest(ctx, db)
