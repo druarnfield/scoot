@@ -77,6 +77,14 @@ A departure known before any case met it is recorded the same way, without a cas
 - **What the server sends.** None was seen, in the same run of #572.
 - **The case.** As for a document type declaration: the interface says it, the cases expect it, and `TestWhatIsRefusedOnPurpose` holds the decoder to it. The owner agreed on 2 January 2027.
 
+### An extension, in a reply's rows
+
+- **The document.** [MS-BINXML] section 2.1.10 gives a document extensions, each `EXTN-TOKEN`, a length and that many bytes, and says a parser that does not know an extension must read past it.
+- **What scoot refuses.** A statement's reply that holds `EXTN-TOKEN`, at the token's byte: "an extension is not read". Only the reader of a reply's rows refuses it: `Decode` reads past one, as the document says, and so does a `Reader` that is not told to refuse (`Reader.RefuseExtensions`).
+- **The reason.** What is inside an extension's length is not read. Among the rows of a reply, one byte could so hide rows, and the result would be shorter with no error.
+- **What the server sends.** SSAS was never seen to send one: none is in the 185 binary replies of the captures of #572.
+- **The case.** None is ruled: the documents' cases with an extension are read by `Decode`, and by a `Reader` that is not told, as they expect. `TestAReaderToldToRefusesAnExtension` in `internal/xmla/binxml` holds the refusal, and `TestAnExtensionTokenAmongTheRowsIsRefusedByName` in `internal/xmla` holds the row reader to it. The owner ruled on 2 January 2027.
+
 ### An unpaired surrogate, a namespace declaration's value of another type, and version 0
 
 - **The document.** Each is a choice the document leaves to a parser. [MS-BINXML] section 2.3.8 says text SHOULD be valid UTF-16, and a parser MAY not check it. By section 2.1.7 a parser MAY accept a namespace declaration's value of other types than `SQL-NVARCHAR`, `SQL-NCHAR` and `SQL-NTEXT`. By section 2.1.1 it MAY read version 0 as version 1.

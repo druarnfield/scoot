@@ -20,6 +20,7 @@ func TestTheDeparturesPageHasTheDecodersRefusals(t *testing.T) {
 	for _, in := range []string{
 		`"DOCTYPEDECL-TOKEN: a document type declaration is not read"`,
 		`"NEST-TOKEN: a nested document is not read"`,
+		`"EXTN-TOKEN: an extension is not read"`,
 		"maxNameBytes = 1 << 20\n",
 		"maxDepth = 256\n",
 		"maxNames = 1 << 16\n",
@@ -35,6 +36,8 @@ func TestTheDeparturesPageHasTheDecodersRefusals(t *testing.T) {
 	pageHas(t, departuresPage, "## Refused by design",
 		"### A document type declaration", "[MS-BINXML] section 2.1.3", "\"a document type declaration is not read\"",
 		"### A nested document", "[MS-BINXML] section 2.1.9", "\"a nested document is not read\"",
+		"### An extension, in a reply's rows", "[MS-BINXML] section 2.1.10", "\"an extension is not read\"", "`Reader.RefuseExtensions`",
+		"none is in the 185 binary replies", "`TestAReaderToldToRefusesAnExtension`", "`TestAnExtensionTokenAmongTheRowsIsRefusedByName`",
 		"### An unpaired surrogate, a namespace declaration's value of another type, and version 0",
 		"[MS-BINXML] section 2.3.8", "section 2.1.7", "section 2.1.1",
 		"\"is not well-formed UTF-16: a surrogate without its pair\"",
@@ -55,6 +58,14 @@ func TestTheDeparturesPageHasTheDecodersRefusals(t *testing.T) {
 			t.Errorf("the decoder has no test %s: the departures page names it", name)
 		}
 		pageHas(t, departuresPage, "", "`"+name+"`")
+	}
+	for file, name := range map[string]string{
+		"internal/xmla/binxml/reader_test.go":  "TestAReaderToldToRefusesAnExtension",
+		"internal/xmla/binary_refused_test.go": "TestAnExtensionTokenAmongTheRowsIsRefusedByName",
+	} {
+		if !strings.Contains(readDoc(t, file), "func "+name+"(") {
+			t.Errorf("%s has no test %s: the departures page names it", file, name)
+		}
 	}
 	if !strings.Contains(readDoc(t, "internal/xmla/binxml/fuzz_test.go"), "func FuzzDecode(") {
 		t.Error("the decoder has no fuzz target FuzzDecode: the testing page gives the command that runs it")
@@ -116,6 +127,7 @@ func TestTheSSASReaderSpecHasTheRulingsOnTheDecoder(t *testing.T) {
 	t.Parallel()
 	const reader = "### 5. The binary reader"
 	pageHas(t, ssasReaderSpec, reader,
+		"The reader of a reply's rows also refuses an extension token by name",
 		"96 statements, 47 on Multidimensional and 49 on Tabular", "No reply of nine columns was seen",
 		"at byte 4,507,730 of that reply's 4,507,750",
 		"A name is bounded at 1 MiB", "at most 65,536 names and qnames together between two flushes", "at most 16 MiB together", "at most 256 deep",

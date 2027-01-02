@@ -2,14 +2,18 @@
 // Services over the native TCP binding with NTLM and keeps a sealed
 // connection (spec #123, sections 3 and 4). A named instance's port is asked of
 // the SQL Server Browser first (lookup.go). It imports the standard library
-// and Azure/go-ntlmssp only, and nothing of scoot's, so that it can be lifted
-// into a module of its own.
+// and Azure/go-ntlmssp only, and of scoot's nothing but its own binary XML
+// decoder, the package binxml beneath it, so that the two can be lifted into
+// a module of their own.
 //
 // The layers, from the socket up: DIME records ([MS-SSAS] 2.1.1, dime.go),
 // sealed frames ([MS-SSAS] 2.1.3, frame.go), the decode stage chosen by each
 // message's content type (decompress.go for a compressed one), then XML: encoding/xml up to the end of a rowset's
-// schema block (query.go), and a narrow tokenizer for its rows (rows.go). The
-// errors a server reports are read in faults.go. A response is read once, as
+// schema block (query.go), and a narrow tokenizer for its rows (rows.go). A
+// statement's reply that comes as binary XML is read by the twins of those
+// two (binhead.go, binrows.go, with the table of type pairs in binvalue.go),
+// from the items of the decoder in binxml, behind the same Rows. The
+// errors a server reports are read in faults.go and binfaults.go. A response is read once, as
 // its bytes arrive, and is never held whole. The login (login.go) and the
 // seal are written against two unexported interfaces, mechanism and sealer;
 // NTLM (ntlm.go) is the one implementation of each.
@@ -86,6 +90,10 @@ type Conn struct {
 
 	// body buffers the plaintext of the response being read.
 	body *bufio.Reader
+	// replyType is the TYPE of the last message received.
+	replyType string
+	// binary reads a response that came as binary XML.
+	binary *binaryRows
 	// rows is the rowset being read, if one is open.
 	rows *Rows
 	// stmt is the statement in flight, from its send to its last row.
@@ -233,7 +241,13 @@ func (c *Conn) Close() error {
 }
 
 // send writes one message as one DIME record, sealed once the login is done.
-func (c *Conn) send(document []byte) error {
+// Its reply is asked for as compressed text, as every reply but a
+// statement's is.
+func (c *Conn) send(document []byte) error { return c.sendAsking(document, requestOptions) }
+
+// sendAsking is send for a message whose OPTIONS byte, less the NEGO bit, is
+// asks: what its reply is asked to come as.
+func (c *Conn) sendAsking(document []byte, asks byte) error {
 	payload, frame := document, len(document)
 	if c.seal != nil {
 		var err error
@@ -242,7 +256,7 @@ func (c *Conn) send(document []byte) error {
 		}
 		frame = c.seal.MaxChunk()
 	}
-	options := requestOptions
+	options := asks
 	if c.negotiated {
 		options |= optionNegotiated
 	}
@@ -260,27 +274,51 @@ func (c *Conn) send(document []byte) error {
 	return nil
 }
 
-// receive returns the plaintext of the next message as a stream: the DIME
+// receive returns the next message as a stream of text XML: the DIME
 // records, unsealed frame by frame once the login is done, through the
 // decode stage its content type names. The stream must be read to its end
 // before the next message.
 //
 // The message is read as what its TYPE says and never as what was asked
 // (spec #581, section 3): a server with compression switched off answers a
-// request for a compressed reply with a plain one.
+// request for a compressed reply with a plain one. Only a statement asks for
+// binary XML, and only a statement's reply is read from it.
 func (c *Conn) receive() (io.Reader, error) {
+	r, binary, err := c.receiveReply()
+	if err == nil && binary {
+		return nil, responseError("the server replied with content type %q to a message that is not a statement; binary XML is read only of a statement's reply", c.replyType)
+	}
+	return r, err
+}
+
+// receiveReply is receive for a statement's reply, which may be binary XML:
+// binary says whether the stream is.
+func (c *Conn) receiveReply() (r io.Reader, binary bool, err error) {
 	m, err := readDIMEMessage(c.br)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	heardMessage(c, m)
+	c.replyType = m.Type
 	if replySeen != nil {
 		replySeen(c, c.activity, m.Type)
 	}
+	compressed := false
+	switch m.Type {
+	case typeTextXML:
+	case typeCompressedXML:
+		compressed = true
+	case typeBinaryXML:
+		binary = true
+	case typeCompressedBinaryXML:
+		compressed, binary = true, true
+	default:
+		return nil, false, responseError("the server replied with content type %q; only %s, %s, %s and %s are read",
+			m.Type, typeTextXML, typeCompressedXML, typeBinaryXML, typeCompressedBinaryXML)
+	}
 	// The trace is of plaintext: a compressed message is traced by its
 	// decode stage, a block at a time, and not below it.
-	compressed := m.Type == typeCompressedXML
-	var r io.Reader = m
+	r = m
 	switch {
 	case c.seal != nil:
 		c.frames.r, c.frames.plain, c.frames.traced = m, nil, c.traced
@@ -291,15 +329,12 @@ func (c *Conn) receive() (io.Reader, error) {
 	case c.trace != nil && !compressed:
 		r = &tracedMessage{c: c, m: m}
 	}
-	switch m.Type {
-	case typeTextXML:
-		return r, nil
-	case typeCompressedXML:
+	if compressed {
 		c.blocks.reset(r)
 		c.blocks.traced, c.blocks.seen = c.traced, blockSeen
-		return &c.blocks, nil
+		r = &c.blocks
 	}
-	return nil, responseError("the server replied with content type %q; only %s and %s are read", m.Type, typeTextXML, typeCompressedXML)
+	return r, binary, nil
 }
 
 // smallReplyMax is the most text read of a reply of the login or of the

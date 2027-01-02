@@ -256,14 +256,18 @@ var allowed = map[string][]string{
 	"internal/sqltext": {},
 	"internal/numtext": {},
 
-	// "xmla imports the standard library and Azure/go-ntlmssp only." Its
-	// fake server is written against the specs alone and imports the
-	// standard library only.
-	"internal/xmla":          {},
+	// "xmla imports the standard library and Azure/go-ntlmssp only", and of
+	// scoot its own binary XML decoder, which is a package beneath it and
+	// goes wherever it does: the rows of a binary XML reply are read from
+	// the decoder's items (the SSAS reader spec #581, section 5). Its fake
+	// server is written against the specs alone and imports the standard
+	// library only: it shares no code with the decoder.
+	"internal/xmla":          {"internal/xmla/binxml"},
 	"internal/xmla/xmlatest": {},
 	// binxml is the binary XML decoder (the SSAS reader spec #581, section
-	// 5): the bytes of a document in, a tree out. It is proved alone, and
-	// imports the standard library only.
+	// 5): the bytes of a document in, a tree out, or its items one at a
+	// time as it arrives. It is proved alone, and imports the standard
+	// library only.
 	"internal/xmla/binxml": {},
 
 	// workbook is the Excel format reader (ADR 0027), proved alone: it

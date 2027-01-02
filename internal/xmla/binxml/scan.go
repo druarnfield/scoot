@@ -80,31 +80,6 @@ func tokenName(b byte) string {
 	return fmt.Sprintf("the byte 0x%02X, which is no token of the grammar", b)
 }
 
-// kind is what the scanner read.
-type kind uint8
-
-const (
-	evElement       kind = iota + 1 // an element begins: name
-	evAttribute                     // an attribute of the open element begins: name
-	evEndAttributes                 // the open element's attributes have ended
-	evEndElement                    // the open element ends
-	evValue                         // an atomic value, of the attribute or of the content: value
-	evCData                         // one chunk of a CDATA section: text
-	evCDataEnd                      // the CDATA section has ended
-	evComment                       // a comment: text
-	evPI                            // a processing instruction: target, text
-	evEnd                           // the document has ended
-)
-
-// event is one item of a document, in the document's order.
-type event struct {
-	kind   kind
-	name   QName
-	value  Value
-	text   string
-	target string
-}
-
 // place is where in the grammar the scanner stands.
 type place uint8
 
@@ -138,10 +113,13 @@ const (
 // taken before its rule is held, so a scanner that read on after a refusal
 // would hand over an element with no value.
 type scanner struct {
-	in      input
-	err     error // the first error, which every later call returns
-	version int
-	xmlDecl *XMLDecl
+	in  input
+	err error // the first error, which every later call returns
+	// refuseExtensions has an extension refused by name: a Reader sets it
+	// when its caller asks (Reader.RefuseExtensions). Decode never does.
+	refuseExtensions bool
+	version          int
+	xmlDecl          *XMLDecl
 
 	names     []string
 	qnames    []QName
@@ -232,27 +210,31 @@ func (s *scanner) readHeader() error {
 }
 
 // next reads up to the next item and returns it.
-func (s *scanner) next() (event, error) {
+func (s *scanner) next() (Item, error) {
 	if s.err != nil {
-		return event{}, s.err
+		return Item{}, s.err
 	}
 	ev, err := s.read()
 	s.err = err
 	return ev, err
 }
 
-func (s *scanner) read() (event, error) {
+func (s *scanner) read() (Item, error) {
 	for {
 		if !s.in.more() {
 			return s.end()
 		}
 		at := s.in.offset()
-		b, _ := s.in.byte("")
+		b, err := s.in.byte("")
+		if err != nil {
+			// The source failed: a document in memory has a byte here.
+			return Item{}, err
+		}
 		if s.place == inCData {
 			return s.afterCData(b, at)
 		}
 		if metadata, err := s.metadata(b, at); err != nil {
-			return event{}, err
+			return Item{}, err
 		} else if metadata {
 			continue
 		}
@@ -292,6 +274,9 @@ func (s *scanner) metadata(b byte, at int) (bool, error) {
 		s.names, s.qnames, s.nameBytes = nil, nil, 0
 		return true, nil
 	case tokExtn:
+		if s.refuseExtensions {
+			return false, refuse(at, "EXTN-TOKEN: an extension is not read")
+		}
 		return true, s.extension()
 	case tokDoctypeDecl:
 		return false, refuse(at, "DOCTYPEDECL-TOKEN: a document type declaration is not read")
@@ -302,132 +287,128 @@ func (s *scanner) metadata(b byte, at int) (bool, error) {
 }
 
 // afterCData reads the token b after a chunk of a CDATA section (2.1.8).
-func (s *scanner) afterCData(b byte, at int) (event, error) {
+func (s *scanner) afterCData(b byte, at int) (Item, error) {
 	switch b {
 	case tokCData:
 		return s.cdata()
 	case tokCDataEnd:
 		s.place = inContent
-		return event{kind: evCDataEnd}, nil
+		return Item{Kind: CDataEnd}, nil
 	}
-	return event{}, refuse(at, "%s inside a CDATA section, which CDATAEND-TOKEN ends", tokenName(b))
+	return Item{}, refuse(at, "%s inside a CDATA section, which CDATAEND-TOKEN ends", tokenName(b))
 }
 
 // afterAttribute reads the token b after an attribute's qname or one of its
 // values (2.1.6).
-func (s *scanner) afterAttribute(b byte, at int) (event, error) {
+func (s *scanner) afterAttribute(b byte, at int) (Item, error) {
 	switch {
 	case atomic[b]:
 		return s.attributeValue(Type(b), at)
 	case b == tokAttribute:
 		if err := s.endAttribute(); err != nil {
-			return event{}, err
+			return Item{}, err
 		}
 		return s.attribute(at)
 	case b == tokEndAttributes:
 		if err := s.endAttribute(); err != nil {
-			return event{}, err
+			return Item{}, err
 		}
 		s.place = inContent
-		return event{kind: evEndAttributes}, nil
+		return Item{Kind: AttributesEnd}, nil
 	}
-	return event{}, refuse(at, "%s inside an element's attributes, which ENDATTRIBUTES-TOKEN ends", tokenName(b))
+	return Item{}, refuse(at, "%s inside an element's attributes, which ENDATTRIBUTES-TOKEN ends", tokenName(b))
 }
 
 // content reads the token b where the grammar has content (2.1.5).
-func (s *scanner) content(b byte, at int) (event, error) {
+func (s *scanner) content(b byte, at int) (Item, error) {
 	switch b {
 	case tokElement:
 		return s.startElement(at)
 	case tokEndElement:
 		if s.depth == 0 {
-			return event{}, refuse(at, "ENDELEMENT-TOKEN with no element open")
+			return Item{}, refuse(at, "ENDELEMENT-TOKEN with no element open")
 		}
 		s.depth--
-		return event{kind: evEndElement}, nil
+		return Item{Kind: ElementEnd}, nil
 	case tokCData:
 		return s.cdata()
 	case tokComment:
 		text, err := s.textdata(false, "a comment")
 		if err != nil {
-			return event{}, err
+			return Item{}, err
 		}
-		return event{kind: evComment, text: text}, nil
+		return Item{Kind: CommentItem, Text: text}, nil
 	case tokPI:
 		return s.pi()
 	case tokAttribute:
-		return event{}, refuse(at, "ATTRIBUTE-TOKEN where content is read: an attribute comes after its element's qname and before the element's content")
+		return Item{}, refuse(at, "ATTRIBUTE-TOKEN where content is read: an attribute comes after its element's qname and before the element's content")
 	case tokEndAttributes:
-		return event{}, refuse(at, "ENDATTRIBUTES-TOKEN with no attribute before it")
+		return Item{}, refuse(at, "ENDATTRIBUTES-TOKEN with no attribute before it")
 	case tokCDataEnd:
-		return event{}, refuse(at, "CDATAEND-TOKEN with no CDATA section open")
+		return Item{}, refuse(at, "CDATAEND-TOKEN with no CDATA section open")
 	case tokXMLDecl:
-		return event{}, refuse(at, "XMLDECL-TOKEN after the document's start: an XML declaration comes first or not at all")
+		return Item{}, refuse(at, "XMLDECL-TOKEN after the document's start: an XML declaration comes first or not at all")
 	}
 	if !atomic[b] {
-		return event{}, refuse(at, "%s where content is read", tokenName(b))
+		return Item{}, refuse(at, "%s where content is read", tokenName(b))
 	}
-	v, err := s.value(Type(b), at)
-	if err != nil {
-		return event{}, err
-	}
-	return event{kind: evValue, value: v}, nil
+	return s.value(Type(b), at)
 }
 
 // pi reads a processing instruction after PI-TOKEN (2.1.4).
-func (s *scanner) pi() (event, error) {
+func (s *scanner) pi() (Item, error) {
 	target, err := s.name("a processing instruction's target")
 	if err != nil {
-		return event{}, err
+		return Item{}, err
 	}
 	text, err := s.textdata(false, "a processing instruction")
 	if err != nil {
-		return event{}, err
+		return Item{}, err
 	}
-	return event{kind: evPI, target: target, text: text}, nil
+	return Item{Kind: PIItem, Target: target, Text: text}, nil
 }
 
 // end is the end of the bytes: the end of the document when nothing is
 // open.
-func (s *scanner) end() (event, error) {
+func (s *scanner) end() (Item, error) {
 	switch {
 	case s.place == inCData:
-		return event{}, s.in.ended("a CDATA section")
+		return Item{}, s.in.ended("a CDATA section")
 	case s.place == inAttribute:
-		return event{}, s.in.ended("an element's attributes")
+		return Item{}, s.in.ended("an element's attributes")
 	case s.depth > 0:
-		return event{}, s.in.ended(fmt.Sprintf("an element: %d are open", s.depth))
+		return Item{}, s.in.ended(fmt.Sprintf("an element: %d are open", s.depth))
 	}
-	return event{kind: evEnd}, nil
+	return Item{Kind: End}, nil
 }
 
 // startElement reads an element's qname after ELEMENT-TOKEN, which was at
 // the byte at (2.1.6).
-func (s *scanner) startElement(at int) (event, error) {
+func (s *scanner) startElement(at int) (Item, error) {
 	name, err := s.qname("an element's name")
 	if err != nil {
-		return event{}, err
+		return Item{}, err
 	}
 	if name.Prefix != "" && name.URI == "" {
-		return event{}, refuse(at, "an element's prefix %s is mapped to the empty namespace", quotePrefix(name.Prefix))
+		return Item{}, refuse(at, "an element's prefix %s is mapped to the empty namespace", quotePrefix(name.Prefix))
 	}
 	if s.depth == maxDepth {
-		return event{}, refuse(at, "an element inside %d open ones: elements nest %d deep at most", maxDepth, maxDepth)
+		return Item{}, refuse(at, "an element inside %d open ones: elements nest %d deep at most", maxDepth, maxDepth)
 	}
 	s.depth++
 	s.element = name
 	s.place = inOpening
-	return event{kind: evElement, name: name}, nil
+	return Item{Kind: ElementStart, Name: name}, nil
 }
 
 // cdata reads one chunk of a CDATA section after CDATA-TOKEN (2.1.8).
-func (s *scanner) cdata() (event, error) {
+func (s *scanner) cdata() (Item, error) {
 	text, err := s.textdata(false, "a CDATA section")
 	if err != nil {
-		return event{}, err
+		return Item{}, err
 	}
 	s.place = inCData
-	return event{kind: evCData, text: text}, nil
+	return Item{Kind: CDataChunk, Text: text}, nil
 }
 
 // isNamespaceDeclaration says whether an attribute's qname is a namespace
@@ -438,10 +419,10 @@ func isNamespaceDeclaration(q QName) bool {
 
 // attribute reads an attribute's qname after ATTRIBUTE-TOKEN, which was at
 // the byte at, and holds it to the rules of 2.1.6 and 2.1.7.
-func (s *scanner) attribute(at int) (event, error) {
+func (s *scanner) attribute(at int) (Item, error) {
 	name, err := s.qname("an attribute's name")
 	if err != nil {
-		return event{}, err
+		return Item{}, err
 	}
 	if s.place == inOpening {
 		// The element's first attribute. The map is made again after an
@@ -461,46 +442,46 @@ func (s *scanner) attribute(at int) (event, error) {
 	case isNamespaceDeclaration(name):
 		s.attr.namespace = true
 		if name.Local != "" {
-			return event{}, refuse(at, "a namespace declaration with a local name: its prefix is %s, and its local name is empty", quotePrefix(name.Prefix))
+			return Item{}, refuse(at, "a namespace declaration with a local name: its prefix is %s, and its local name is empty", quotePrefix(name.Prefix))
 		}
 		if name.URI != "" {
-			return event{}, refuse(at, "a namespace declaration with a namespace URI: its prefix is %s, and its namespace URI is empty", quotePrefix(name.Prefix))
+			return Item{}, refuse(at, "a namespace declaration with a namespace URI: its prefix is %s, and its namespace URI is empty", quotePrefix(name.Prefix))
 		}
 	case name.Prefix == "":
 		if name.URI != "" {
-			return event{}, refuse(at, "an attribute with no prefix is in a namespace")
+			return Item{}, refuse(at, "an attribute with no prefix is in a namespace")
 		}
 	case name.URI == "":
-		return event{}, refuse(at, "an attribute's prefix %s is mapped to the empty namespace", quotePrefix(name.Prefix))
+		return Item{}, refuse(at, "an attribute's prefix %s is mapped to the empty namespace", quotePrefix(name.Prefix))
 	default:
 		if err := s.mapPrefix(at, name.Prefix, name.URI); err != nil {
-			return event{}, err
+			return Item{}, err
 		}
 	}
 	s.place = inAttribute
-	return event{kind: evAttribute, name: name}, nil
+	return Item{Kind: AttributeStart, Name: name}, nil
 }
 
 // attributeValue reads an atomic value of the attribute being read, whose
 // token was at the byte at.
-func (s *scanner) attributeValue(typ Type, at int) (event, error) {
+func (s *scanner) attributeValue(typ Type, at int) (Item, error) {
 	if s.attr.namespace {
 		if s.attr.values == 1 {
-			return event{}, refuse(at, "a namespace declaration with more than one atomic value")
+			return Item{}, refuse(at, "a namespace declaration with more than one atomic value")
 		}
 		if typ != SQLNVarChar && typ != SQLNChar && typ != SQLNText {
-			return event{}, refuse(at, "a namespace declaration's value is an %s: it is an SQL-NVARCHAR, an SQL-NCHAR or an SQL-NTEXT", typ)
+			return Item{}, refuse(at, "a namespace declaration's value is an %s: it is an SQL-NVARCHAR, an SQL-NCHAR or an SQL-NTEXT", typ)
 		}
 	}
 	v, err := s.value(typ, at)
 	if err != nil {
-		return event{}, err
+		return Item{}, err
 	}
 	s.attr.values++
 	if s.attr.namespace {
-		s.attr.text = v.V.(string)
+		s.attr.text, _ = utf16Text(v.Raw)
 	}
-	return event{kind: evValue, value: v}, nil
+	return v, nil
 }
 
 // endAttribute is the end of the attribute being read: a namespace
@@ -669,11 +650,7 @@ func (s *scanner) mb64(what string) (uint64, error) {
 // length in UTF-16 code units, and the units, which must be well-formed
 // UTF-16.
 func (s *scanner) textdata(long bool, what string) (string, error) {
-	read := s.mb32
-	if long {
-		read = s.mb64
-	}
-	n, err := read(what)
+	n, err := s.length(long, what)
 	if err != nil {
 		return "", err
 	}
@@ -682,19 +659,45 @@ func (s *scanner) textdata(long bool, what string) (string, error) {
 
 // text reads n UTF-16 code units of what.
 func (s *scanner) text(n uint64, what string) (string, error) {
+	p, err := s.units(n, what)
+	if err != nil {
+		return "", err
+	}
+	text, _ := utf16Text(p)
+	return text, nil
+}
+
+// units reads n UTF-16 code units of what as the document stores them, and
+// holds them to well-formed UTF-16.
+func (s *scanner) units(n uint64, what string) ([]byte, error) {
 	if n > math.MaxUint64/2 {
-		return "", s.in.ended(what)
+		return nil, s.in.ended(what)
 	}
 	at := s.in.offset()
 	p, err := s.in.take(2*n, what)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	text, bad := utf16Text(p)
-	if bad >= 0 {
-		return "", refuse(at+bad, "%s is not well-formed UTF-16: a surrogate without its pair", what)
+	if bad := unpaired(p); bad >= 0 {
+		return nil, refuse(at+bad, "%s is not well-formed UTF-16: a surrogate without its pair", what)
 	}
-	return text, nil
+	return p, nil
+}
+
+// unpaired says where UTF-16LE code units are not well-formed: the first
+// byte of the first surrogate that has no pair. Otherwise -1.
+func unpaired(p []byte) int {
+	for i := 1; i < len(p); i += 2 {
+		// A surrogate's high byte is D8 to DF, and most text has none.
+		if p[i]&0xF8 != 0xD8 {
+			continue
+		}
+		if p[i] >= 0xDC || i+2 >= len(p) || p[i+2]&0xFC != 0xDC {
+			return i - 1
+		}
+		i += 2
+	}
+	return -1
 }
 
 // utf16Text is the text of UTF-16LE code units, which are the document's

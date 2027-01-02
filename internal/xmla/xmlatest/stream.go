@@ -23,12 +23,22 @@ func (s *Server) Stream(statement string, write func(w io.Writer) error) {
 	s.setReply(statement, reply{stream: write})
 }
 
-// stream sends one reply as write writes it.
-func (p *peer) stream(write func(w io.Writer) error, contentType string) error {
+// StreamInBinary is Stream with what writes the reply when it goes out as
+// binary XML: the bytes themselves, as Document.Binary's Write writes them,
+// so that the fake allocates nothing for a binary reply either. Without it a
+// streamed reply that goes out as binary XML is written again token by
+// token, which allocates.
+func (s *Server) StreamInBinary(statement string, write, writeBinary func(w io.Writer) error) {
+	s.setReply(statement, reply{stream: write, streamBinary: writeBinary})
+}
+
+// stream sends one reply as write writes it, or as writeBinary does when it
+// is set and the reply goes out as binary XML.
+func (p *peer) stream(write, writeBinary func(w io.Writer) error, contentType string) error {
 	p.s.mu.Lock()
 	split := p.s.split
 	p.s.mu.Unlock()
-	contentType, options := p.replyAs(contentType)
+	contentType, options, binary := p.replyAs(contentType)
 	frame := split.FrameBytes
 	if frame <= 0 {
 		frame = SSASFrameBytes
@@ -37,10 +47,25 @@ func (p *peer) stream(write func(w io.Writer) error, contentType string) error {
 		p: p, split: split, contentType: contentType, options: options,
 		plain: make([]byte, 0, min(frame, 0xFFFF)),
 	}
-	if options != 0 {
+	if options&optionCompressedReply != 0 {
 		w.block = make([]byte, 0, p.blockBytes())
 	}
-	if err := write(w); err != nil {
+	if binary && writeBinary != nil {
+		if err := writeBinary(w); err != nil {
+			return err
+		}
+	} else if binary {
+		// The writer is closed also when the reply is cut, so that a cut
+		// reply sends its start.
+		b := NewBinaryWriter(w, p.s.opts.BinaryReplies)
+		err := write(b)
+		if closed := b.Close(); err == nil {
+			err = closed
+		}
+		if err != nil {
+			return err
+		}
+	} else if err := write(w); err != nil {
 		return err
 	}
 	if err := w.compress(); err != nil {

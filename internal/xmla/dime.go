@@ -14,14 +14,20 @@ import (
 // requestOptions is the first OPTIONS byte of every record the client sends,
 // less the NEGO bit ([MS-SSAS] 2.1.1). Every record asks for a compressed
 // reply, the login's included (spec #581, section 3). No REQ bit is set: the
-// client's own messages are plain text XML. It is the one place that choice
-// is made.
+// client's own messages are plain text XML. The record that carries a
+// statement may ask for binary XML besides (Encoding.asks).
 const requestOptions = optionCompressedReply
 
 // optionCompressedReply is RESP_XPRESS: the reply may be compressed. A server
 // with compression switched off answers without it, and says so in the
 // reply's TYPE.
 const optionCompressedReply byte = 0x10
+
+// optionBinaryReply is RESP_SX: the reply may be binary XML. Only the
+// record that carries a statement sets it (encoding.go), and never without
+// optionCompressedReply. A server with binary XML switched off answers in
+// text, and says so in the reply's TYPE.
+const optionBinaryReply byte = 0x08
 
 // optionNegotiated is the NEGO bit: clear on the first record of a
 // connection and set on every later one.
@@ -33,6 +39,10 @@ const (
 	typeTextXML   = "text/xml"
 	// typeCompressedXML is text XML in compression data blocks.
 	typeCompressedXML = "application/xml+xpress"
+	// typeBinaryXML is binary XML ([MS-BINXML]), and typeCompressedBinaryXML
+	// binary XML in compression data blocks.
+	typeBinaryXML           = "application/sx"
+	typeCompressedBinaryXML = "application/sx+xpress"
 )
 
 func dimePadding(n int) int { return (4 - n%4) % 4 }
