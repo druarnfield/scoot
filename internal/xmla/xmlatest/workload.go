@@ -1,6 +1,7 @@
 package xmlatest
 
 import (
+	"bytes"
 	"io"
 	"math"
 	"math/rand/v2"
@@ -254,6 +255,35 @@ func (d Document) Len() int64 {
 		}
 	}
 	return n
+}
+
+// Binary is the document as SSAS sends it in binary XML: its Write writes
+// what Binary makes of the text's.
+func (d Document) Binary() (Document, error) {
+	var out bytes.Buffer
+	w := NewBinaryWriter(&out, BinaryOptions{})
+	take := func(text string) string {
+		_, _ = io.WriteString(w, text) // w keeps its error for Close
+		written := out.String()
+		out.Reset()
+		return written
+	}
+	twin := Document{head: take(d.head), rows: d.rows}
+	from := 0
+	for i, end := range d.ends {
+		row := take(string(d.block[from:end]))
+		if i == 0 {
+			// The name "row" is declared right before the first row, and the
+			// rows are repeated: the declaration goes with the head.
+			at := strings.IndexByte(row, tokenElement)
+			twin.head, row = twin.head+row[:at], row[at:]
+		}
+		twin.block = append(twin.block, row...)
+		twin.ends = append(twin.ends, len(twin.block))
+		from = end
+	}
+	twin.tail = take(d.tail)
+	return twin, w.Close()
 }
 
 // column is one column of a workload, and how its cells are generated.
