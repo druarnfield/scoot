@@ -80,7 +80,8 @@ func TestTheOperatingPageHasTheRefusalsOfABinaryReply(t *testing.T) {
 		"\"binary XML, byte N:\"", "\"is not well-formed UTF-16: a surrogate without its pair\"",
 		"at most 512 bytes", "the first 32 characters at most",
 		"more than 1 MiB", "more than 65,536 names", "more than 16 MiB together", "more than 256 deep",
-		"Setting `response_encoding: text` on the source is the way out")
+		"The first thing to try for a reply that scoot refuses is `response_encoding: text` on the source",
+		"Whether that reader reads a string with half a surrogate pair was not tried")
 	if !regexp.MustCompile(`Type\s+==\s+typeBinaryXML|case typeBinaryXML:`).MatchString(readDoc(t, "internal/xmla/xmla.go")) {
 		t.Error("the client no longer chooses the binary reader by a reply's TYPE: the page says a reply is read as what it says it is")
 	}

@@ -34,7 +34,7 @@ For the operator: the time limit, the retries, the log lines, the failures and t
 - The reason is at most 512 bytes. It names a token or a type by its name in Microsoft's document, and never holds a cell's value. Of a namespace prefix it quotes the first 32 characters at most, and then says how long the prefix is.
 - Four limits are refused by name in the same way: a name of more than 1 MiB, more than 65,536 names in one reply, names of more than 16 MiB together, and elements nested more than 256 deep.
 - A reply that ends before it is whole says "the reply ends before its document is closed", with the number of the last row read. It is a bad response, and is not retried; a connection that is lost while a reply arrives is a connection failure, as it is for text.
-- Setting `response_encoding: text` on the source is the way out of each of these failures.
+- The first thing to try for a reply that scoot refuses is `response_encoding: text` on the source: the reply is then asked for as text, and another reader reads it. Whether that reader reads a string with half a surrogate pair was not tried.
 - In the trace, a binary XML reply is written as its bytes, not as text.
 - **A reply that is too long before the first statement.** The replies to the login and to `BeginSession`, and the SQL Server Browser's, are each read up to 1 MiB of text, compressed or not. A longer one is refused as a bad response and is not retried. A statement's reply has no such limit. The errors say:
   - "the server's reply to the login is more than 1 MiB as text, and is not read"
