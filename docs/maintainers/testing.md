@@ -275,6 +275,23 @@ With no `release` it is the run against 2022. The branch must be pushed, and hol
 - With `-v` each statement logs what its two reads came to, and the mode's subtest logs the cells compared by declared type and kind. The test fails when no cell was compared, or when a type of the coverage was never met.
 - The two tests take about five seconds a server mode on the runner.
 
+### The differential test from Linux
+
+Production is the Linux binary, and the live suite reads from Windows. So `.github/workflows/ssas.yml` has a second job for each server mode, `The differential test from Linux`, which runs where the live suite runs: on a change that touches the SSAS code, weekly, and by hand, against the release given. It installs a server of its own, sets up WSL 2 with `scripts/ssas-runner/wsl.ps1`, and runs `scripts/ssas-runner/differential-linux.sh`, which runs three tests by name, first from Windows with `go test` and then from Linux:
+
+- `TestLiveTheTwoReadersHandOnTheSameValues` and `TestLiveTheComparisonFailsWithTheRulingsSwitchedOff`, the differential test and its check that it can fail, above;
+- `TestLiveALargeResultIsTheSameReadAsTextAndAsBinaryXML` (`internal/xmla/large_live_test.go`): a DAX statement that makes 1,000,000 rows of six columns on the server (an integer, a string, a double, a currency, a date and time, and an integer that is blank in every tenth row), read as text and as binary XML in step, a connection each, every cell compared as the differential test compares one, and the first column held to the row's number. It is part of the live suite too, by its name.
+
+The Linux side is the tests of `internal/xmla` built on a Linux runner without cgo (`go test -c`, the job `The tests, built for Linux`), copied into the distribution and started with `wsl --distribution scoot --exec`. Windows hands it the variables `WSLENV` names: the reader's account, the mode's database and its port or instance, and as `SCOOT_TEST_SSAS_HOST` the address in `SCOOT_TEST_SSAS_WSL_HOST`, at which Linux reaches the server; not `localhost`, and no administrator. On Multidimensional the server is named as an instance, so from Linux the port is found through the SQL Server Browser, as from Windows.
+
+The job fails, and its summary says which:
+
+- **WSL 2 did not come up,** or Linux did not reach the server. The summary says that the differential test was not run from Linux, and why, in `wsl.ps1`'s words: a refused `wsl --update` is one such. Run the job again; it has failed scoot nothing.
+- **A test failed, or did not run against the mode's server, on either side.** A test that was skipped, or a pattern that met no test, is not a pass. The summary quotes each failed statement with what it said.
+- **The two sides do not say the same.** With `-v` each statement logs what its two reads came to and each mode the cells compared by type. The script takes out how long each test took and compares the rest line by line: a line Windows says and Linux does not is a difference between what the two read, and is a finding, not a flake.
+
+What each side said is kept as the artifact `differential-from-linux-<mode>-<release>`, for 14 days.
+
 ### Compression: the recorded blocks and the documents' cases
 
 Every reply is asked for compressed, so the fake compresses too, as SSAS 2022 was seen to (`internal/xmla/xmlatest/compress.go`): `NoCompression` makes it a server with compression switched off, and `BlockBytes` makes its blocks small. Three things hold the decompressor beyond its own tests:

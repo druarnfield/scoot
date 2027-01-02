@@ -51,3 +51,70 @@ jobs:
         env:
           CGO_ENABLED: "0"
         run: go test -count=1 -v -run '^Test(Shared|Live)' ./internal/xmla
+
+  # The tests of the XMLA client built for Linux, for the job below: the
+  # distribution wsl.ps1 makes has no Go.
+  linux-tests:
+    name: The tests, built for Linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: CGO_ENABLED=0 go test -c -o linux-tests/xmla.test ./internal/xmla
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux-tests-${{ inputs.release || '2022' }}
+          path: linux-tests
+          if-no-files-found: error
+          retention-days: 1
+
+  # The differential test from Linux (docs/maintainers/testing.md): production
+  # is the Linux binary, and the live suite above reads from Windows. A server
+  # of its own, since WSL 2 is not to run beside the live suite.
+  from-linux:
+    name: The differential test from Linux (${{ matrix.mode }})
+    needs: linux-tests
+    runs-on: windows-2022
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [tabular, multidimensional]
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Install SSAS, its databases and its accounts
+        run: ./scripts/ssas-runner/setup.ps1 -Mode ${{ matrix.mode }} -Release ${{ inputs.release || '2022' }}
+      # Where WSL 2 does not come up the job goes on to the next step but
+      # one, which fails it and says that the test was not run from Linux,
+      # and why.
+      - name: Set up WSL 2
+        continue-on-error: true
+        timeout-minutes: 10
+        run: ./scripts/ssas-runner/wsl.ps1
+      - uses: actions/download-artifact@v8
+        with:
+          name: linux-tests-${{ inputs.release || '2022' }}
+          path: .cache/ssas-differential/linux
+      # The differential test, its check that it can fail and a large result,
+      # from Windows and from Linux. It fails on a test that fails or did not
+      # run, and on a line one side says and the other does not.
+      - name: The differential test, from Windows and from Linux
+        shell: bash
+        run: scripts/ssas-runner/differential-linux.sh ${{ matrix.mode }}
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: differential-from-linux-${{ matrix.mode }}-${{ inputs.release || '2022' }}
+          path: |
+            .cache/ssas-differential/*.log
+            .cache/ssas-differential/*.plain
+          retention-days: 14
