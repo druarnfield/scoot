@@ -292,8 +292,12 @@ func TestDocsCoverTheSSASSource(t *testing.T) {
 			"a real, a NaN and negative zero": {
 				"The real itself, widened to a double", "`0.10000000149011612`", "`0.100000001`",
 				"one NaN whatever the server held", "The sign of a zero is not kept",
-				"A 4-byte real lands another value than it did in releases up to 0.3.2",
+				"A 4-byte real can land another value than it did in releases up to 0.3,", "A real such as `1.5`, which nine digits name exactly, is unchanged",
 			},
+			"where the three land so":         {"where the column lands as `float`"},
+			"a real under a text override":    {"the text of the widened value", "up to 17 digits", "give the column room", "the text `nan`", "`-0`, `NaN` and a real's nine digits stay as they are"},
+			"a real past the range":           {"past the range of a 4-byte real", "`xsd:float` column or cell", "One too small for a 4-byte real is read as `0`"},
+			"a real in a key after upgrading": {"A `merge` whose `key`, or a `group_replace` whose `group_by`, holds a column declared `xsd:float` needs one run with `--full-refresh`", "stay beside the new ones", "](strategies.md#full-refresh)"},
 		}},
 		{"docs/reference/ssas-statements.md", map[string][]string{
 			"date forms tried": {"each selected its one date"},

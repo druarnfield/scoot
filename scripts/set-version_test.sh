@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # Tests set-version.sh against a throwaway repository with made-up pages: each
 # form it sets, what it leaves alone, and that it writes nothing when a page
-# holds the old version in a form it does not know.
+# holds the old version in a form it does not know. Then it sets a version in a
+# copy of this repository's own pages, which must all be in a form it knows.
 # Needs git. Run: scripts/set-version_test.sh
 set -uo pipefail
 script=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/set-version.sh
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 fails=0
 ran=0
 T=$(mktemp -d)
@@ -123,6 +125,21 @@ git checkout -q .
 printf '# scoot_project.yaml\n' >docs/tutorials/first-csv-file/scoot_project.yaml
 out=$("$script" 1.2.4 2>&1); status=$?
 check "no version to move from: exit" "$status" 1
+
+# The repository's own pages, in a throwaway copy, the ones not committed yet
+# among them: the next release's version can be set in them as they are. A page
+# that holds the current version in a form the script does not know fails here,
+# and not on the day of the release.
+mkdir "$T/pages"
+(cd "$root" && git ls-files -z --cached --others --exclude-standard -- README.md docs infra/airflow internal/user_docs_install_upgrade_airflow_test.go |
+  while IFS= read -r -d '' f; do [ -f "$f" ] && printf '%s\0' "$f"; done |
+  tar --null -T - -cf -) | tar -xf - -C "$T/pages"
+cd "$T/pages" || exit 1
+git init -q -b main . && git add .
+out=$("$script" 999.0.0 2>&1); status=$?
+check "the repository's own pages take the next version" "$status" 0
+[ "$status" -eq 0 ] || echo "$out"
+check "the tutorial's project file among them" "$(grep -c '^engine: 999\.0\.0$' docs/tutorials/first-csv-file/scoot_project.yaml)" 1
 
 echo "$ran checks, $fails failed"
 [ "$fails" -eq 0 ] && [ "$ran" -gt 0 ]

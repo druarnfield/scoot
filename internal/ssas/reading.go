@@ -133,6 +133,9 @@ func (r Reading) set(b *tablefunc.Batch, col int, v *xmla.Value) error {
 		// A decimal too large for a double is its infinity, which the
 		// check before writing meets.
 		f, _ = strconv.ParseFloat(v.Str, 64)
+		if f == 0 {
+			f = 0 // the sign of a zero is not handed on (ADR 0030)
+		}
 	default:
 		return r.refuse(v, "the column declares no type, and with no column override that says how to read it only a number is")
 	}
