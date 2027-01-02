@@ -2,7 +2,8 @@ name: SSAS read floor
 
 # The measurement of the SSAS read floor (docs/maintainers/benchmarks.md):
 # four MDX statements through the extract stage of this build and of the 0.3.2
-# release, on one runner, with the headroom of each and where its time goes,
+# release, on one runner, each of them again under each response encoding,
+# with the headroom of each and where its time goes, as text and as binary,
 # and the lines that are reported beside them and held to nothing, in a job
 # of their own: two jobs for each server mode, since one
 # of everything takes over 30 minutes. Started by hand, before

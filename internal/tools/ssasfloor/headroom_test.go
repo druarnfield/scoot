@@ -85,8 +85,8 @@ func TestTheHeadroomIsTheServersTimeOverThePlaybacks(t *testing.T) {
 		// 10 rows in 8 s and in 2 s.
 		"| dense | 10 | 8.00 s | 1 | 2.00 s | 5 | 4.00 (4.00 to 4.00) |",
 		// Three rounds of 100 samples, and the whole is the measuring build's.
-		"| dense | the server | 8.80 s | 50.0% | 5.0% | 10.0% | 20.0% | 6.0% | 4.0% | 3.0% | 2.0% | 300 |",
-		"| dense | the playback | 2.20 s | 4.0% | 10.0% | 20.0% | 40.0% | 12.0% | 8.0% | 4.0% | 2.0% | 300 |",
+		"| dense | the server | 8.80 s | 50.0% | 5.0% | 10.0% | 20.0% | 0.0% | 6.0% | 4.0% | 3.0% | 2.0% | 300 |",
+		"| dense | the playback | 2.20 s | 4.0% | 10.0% | 20.0% | 40.0% | 0.0% | 12.0% | 8.0% | 4.0% | 2.0% | 300 |",
 		// DuckDB's side, of the 95 samples of each extract.
 		"| dense | the server | 63.2% | 26.3% | 10.5% |",
 		"52000000 bytes below the seal, in 7200 frames and 7200 DIME records",
@@ -135,7 +135,11 @@ func TestTheLinesOfTheHeadroom(t *testing.T) {
 		if !l.headroom {
 			continue
 		}
-		if l.reported || l.rounds != 3 || !slices.Equal(l.arms, besidePlayback) {
+		arms := besidePlayback
+		if l.how == withBinaryPlayback {
+			arms = besideBinaryPlayback
+		}
+		if l.reported || l.rounds != 3 || !slices.Equal(l.arms, arms) {
 			t.Errorf("%s, %s: %d rounds of %v", l.mode, l.title(), l.rounds, l.arms)
 		}
 		got = append(got, l.mode+", "+l.title()+": "+l.file)
@@ -143,15 +147,21 @@ func TestTheLinesOfTheHeadroom(t *testing.T) {
 	want := []string{
 		"tabular, dense beside its playback: tabular-dense.mdx",
 		"tabular, mostly empty beside its playback: tabular-mostly-empty.mdx",
+		"tabular, dense beside its playback, binary: tabular-dense.mdx",
+		"tabular, mostly empty beside its playback, binary: tabular-mostly-empty.mdx",
 		"multidimensional, dense beside its playback: multidimensional-dense.mdx",
 		"multidimensional, mostly empty beside its playback: multidimensional-mostly-empty.mdx",
+		"multidimensional, dense beside its playback, binary: multidimensional-dense.mdx",
+		"multidimensional, mostly empty beside its playback, binary: multidimensional-mostly-empty.mdx",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("the lines of the headroom are %q, want %q", got, want)
 	}
 	for _, mode := range []string{tabular, multidimensional} {
 		floors := chosen(mode, partFloor, "")
-		if len(floors) != 4 || floors[0].headroom || floors[1].headroom || !floors[2].headroom || !floors[3].headroom {
+		// The four beside a playback are the last, after the lines under each
+		// response encoding (#597).
+		if len(floors) != 8 || floors[0].headroom || floors[1].headroom || !floors[4].headroom || !floors[5].headroom || !floors[6].headroom || !floors[7].headroom {
 			t.Errorf("%s: the floor's job measures %v", mode, floors)
 		}
 		for _, l := range chosen(mode, partReported, "") {

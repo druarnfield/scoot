@@ -24,7 +24,11 @@ type reading struct {
 	Below *below `json:"below"`
 
 	ServerCPU float64 `json:"-"` // seconds the server's process used over the read (withCPU)
-	Carried   int64   `json:"-"` // bytes the relay carried to the reader, through one
+	// ServerKernel is the part of ServerCPU that was in the kernel
+	// (withKernel): the sockets and the scheduler, and not the server's own
+	// work on the statement.
+	ServerKernel float64 `json:"-"`
+	Carried      int64   `json:"-"` // bytes the relay carried to the reader, through one
 }
 
 // reader reads a line's statement once by one of its arms, in a process of
@@ -67,6 +71,9 @@ func measure(l line, read reader) outcome {
 		}
 		if a.splits {
 			if err := r.measuredWell(digest); err != nil {
+				return r, fmt.Errorf("%s %w", a.name, err)
+			}
+			if err := a.cameAs(r.Below); err != nil {
 				return r, fmt.Errorf("%s %w", a.name, err)
 			}
 		}

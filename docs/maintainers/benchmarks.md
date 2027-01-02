@@ -182,9 +182,9 @@ At earlier commits of the same work:
 An SSAS source is read by scoot's own XMLA client. Its floor (the SSAS reader spec, `docs/specs/ssas-reader.md`, section 11) is a ratio against an older scoot: each of four MDX statements is to land in no more than 0.75 of the time the 0.3.2 release takes to land it. **The job holds nothing yet.** It reports the four figures, and a figure over 0.75 does not fail it. It holds 0.75 from the change that makes compressed binary XML the default.
 
 - It is measured on a GitHub runner, not a development machine, by the workflow `SSAS read floor`, which is started by hand (`gh workflow run "SSAS read floor"`). No pull request runs it. Before its file is on `main`, push a branch named `ssas-floor/<name>`.
-- It has two jobs for each server mode, one for the floor's own statements, with [the headroom of each](#the-headroom-and-where-a-reads-time-goes), and one for [what is reported beside them](#what-is-reported-beside-them), on `windows-2022`, with the server on `localhost`. `scripts/ssas-runner/setup.ps1` installs the server, as it does for the live suite, and `floor-databases.ps1` beside it makes the floor's database. Every value is made from its row's number. Nothing is stored in the repository or in a release.
+- It has two jobs for each server mode, one for the floor's own statements, with [each under each response encoding](#under-each-response-encoding) and [the headroom of each](#the-headroom-and-where-a-reads-time-goes), and one for [what is reported beside them](#what-is-reported-beside-them), on `windows-2022`, with the server on `localhost`. `scripts/ssas-runner/setup.ps1` installs the server, as it does for the live suite, and `floor-databases.ps1` beside it makes the floor's database. Every value is made from its row's number. Nothing is stored in the repository or in a release.
 - The measurement is `internal/tools/ssasfloor`, run by `make test-ssas-floor MODE=tabular`, or `MODE=multidimensional`. `PART=floor`, or `PART=reported`, measures one of the two parts. `STATEMENT=dense` measures one line alone, by its name in the summary.
-- Both sides are scoot builds of the one small program `internal/tools/ssasfloor/read`, built in the job by `scripts/ssas-runner/floor-build.sh`: one from this checkout, one from the tag `v0.3.2` with the program laid over it. A third build, `read-split`, is no side of a ratio: it [says where a read's time goes](#the-headroom-and-where-a-reads-time-goes). The released `scoot.exe` is not used, since it cannot stop at the extract stage. The program may therefore use only what both versions have of the packages it imports.
+- Both sides are scoot builds of the one small program `internal/tools/ssasfloor/read`, built in the job by `scripts/ssas-runner/floor-build.sh`: one from this checkout, one from the tag `v0.3.2` with the program laid over it. A third build, `read-split`, is no side of a ratio: it [says where a read's time goes](#the-headroom-and-where-a-reads-time-goes). The released `scoot.exe` is not used, since it cannot stop at the extract stage. The program may therefore use only what both versions have of the packages it imports. The one exception is the key `response_encoding`, which 0.3.2 does not have: the file that names it is left out of the release's build by the Go build tag `scoot_floor_release`, and that build refuses to be asked for a response encoding.
 - What is timed is the extract stage as a pipeline runs it with no key set: from opening the connection to the last row in the extract table. Each read is a process of its own. Starting it and opening DuckDB are left out, for both sides alike.
 - Each statement is read once by each side, not counted, and then five times by each, the side that goes first changing every round. The figure is the middle one of the five rounds' ratios, this build's time over 0.3.2's.
 - On the read that is not counted the two extract tables must give the same digest, which is of the columns, their types and the rows in any order. Where they do not, or where a statement lands another number of rows than it should, or a read fails or is tried again, the job fails whatever the times. It fails for the same reasons on a line that is only reported.
@@ -205,6 +205,22 @@ An SSAS source is read by scoot's own XMLA client. Its floor (the SSAS reader sp
 | Multidimensional | The cube `Bench` in the database `benchmd`: four dimensions and three measures over a fact table of 2,000,000 rows | `dense`: customers by days, empty rows left out | 2,000,000 |
 | Multidimensional | The same | `mostly empty`: products by channels by days, empty rows kept, three in four of them empty | 2,000,000 |
 
+### Under each response encoding
+
+The job of the floor's own statements reads each of the four again under each value of the key `response_encoding` that the build accepts (#597; the spec's section 11). Today that is `text` and `binary`, so that the binary reader's figures exist before it is the default. The lines are named `dense under each response encoding` and `mostly empty under each response encoding`. They are held to nothing.
+
+- **Three arms:** 0.3.2, this build with `response_encoding: text` on its source, and this build with `response_encoding: binary`. Both of this build's arms are `read-this-build`, the build the floor's ratio is of, started with `-response-encoding`. One read by each that is not counted, then three counted rounds, the arms in turns.
+- **The digests are compared under `binary` too.** On the read that is not counted all three extract tables must give one digest, or the line fails whatever the times, and the job with it.
+- **The summary sets the two values side by side** for each statement: each arm's time, each value's ratio over 0.3.2's, and `binary` over `text`, round by round.
+- **The lines are read after the floor's four ratios** and before the lines beside a playback, so no read of a ratio follows one of them.
+- **That a read under `binary` was answered in binary XML** is not told by these lines: their program does not hear the reply's TYPE. The lines beside a binary playback do, in the same job, and fail when a read that asked for `binary` was answered otherwise.
+
+**The server's CPU under each response encoding** is a table of its own in the summary, as a ratio with its least and its most, round by round (the owner's ruling of 2 January 2027). It is reported and held to nothing until the binary reader is the default.
+
+- **Over 0.3.2's,** from the lines above, in the job of the floor's statements: the server's CPU over this build's read under `text`, and under `binary`, each over what the server used over 0.3.2's read of the same round.
+- **Beside the .NET driver's,** from the lines `dense beside the .NET driver` and `mostly empty beside the .NET driver`, in the job of what is reported. Each reads the statement by the driver, by this build on its default path, and by this build under `binary`, so the server's CPU of both is over the driver's in the same rounds.
+- **Beside each CPU is the part of it in the kernel:** what the server's process used in kernel mode over the read, which is its sockets and the scheduler, and not its work on the statement. It is there to tell where an arm costs the server more than another that takes the same bytes.
+
 ### What is reported beside them
 
 The workflow also measures these lines, in a job of their own for each server mode, since one job of everything takes over 30 minutes. Each line is this build's time over the other arm's, both read in that job, in three counted rounds after the read that is not counted. They are held to nothing, now and when the floor holds.
@@ -212,7 +228,7 @@ The workflow also measures these lines, in a job of their own for each server mo
 | Mode | Line | The other arm | What is read |
 |---|---|---|---|
 | Both | `dense at 100 Mbit/s` | 0.3.2 | The dense statement, both builds through a relay that holds what it forwards to the rate |
-| Both | `dense beside the .NET driver`, `mostly empty beside the .NET driver` | ADOMD.NET on .NET 8 | The floor's four statements |
+| Both | `dense beside the .NET driver`, `mostly empty beside the .NET driver` | ADOMD.NET on .NET 8 | The floor's four statements, by this build on its default path and then under `binary`: a row each in the summary, the second named `, binary` |
 | Both | `dense from Linux` | 0.3.2's Linux binary | The dense statement, by the Linux binary of each build, under WSL 2 on the same runner |
 | Tabular | `DAX fact table` | 0.3.2 | The fact table of `bench` whole: 5,000,000 rows |
 | Multidimensional | `DAX customers table` | 0.3.2 | The customers of the sample cube, the Adventure Works database `awmd` that `setup.ps1` restores: 18,484 rows |
@@ -230,7 +246,7 @@ What is measured is declared in `internal/tools/ssasfloor/lines.go`.
 
 ### The headroom, and where a read's time goes
 
-The ratio against 0.3.2 says that this build is faster than the last release. It does not say whether scoot or the server limits a read. Two figures do (#618). The job of the floor's own statements reports both for each of the four statements, after the ratios, in lines named `dense beside its playback` and `mostly empty beside its playback`. They are held to nothing, and the owner has set no mark for them.
+The ratio against 0.3.2 says that this build is faster than the last release. It does not say whether scoot or the server limits a read. Two figures do (#618). The job of the floor's own statements reports both for each of the four statements, after the ratios, in lines named `dense beside its playback` and `mostly empty beside its playback`, and again under `binary`, in lines named `dense beside its playback, binary` and `mostly empty beside its playback, binary` (#597). They are held to nothing, and the owner has set no mark for them.
 
 **The headroom** is the time this build takes to land the statement from the server, over the time it takes to land the same reply from a sender that has nothing to work out. At 1 scoot is the limit: the server could be infinitely fast and the read would take as long. At 3 the server and the wire are: scoot could land three times the rows in the time.
 
@@ -247,8 +263,9 @@ The ratio against 0.3.2 says that this build is faster than the last release. It
 | Waiting for bytes | A read of the socket: the server's silence before its first byte, and each wait after | `socketReader.Read`, `internal/xmla` |
 | Unsealing | A sealed frame read and unsealed, its DIME records with it | `frameReader.Read` |
 | Decompression | A compression block read and decompressed | `blockReader.Read` |
-| XML | A row's tags found, its cells' text checked and unescaped | Around `Rows.Next`, in `internal/ssas` |
-| Values | A cell's text read into its value | Around `parseValue`, in `Rows.cell` |
+| XML | A row's tags found, its cells' text checked and unescaped, in a text reply. Of a binary reply, only the call of the binary rows' reader | Around `Rows.Next`, in `internal/ssas` |
+| Binary tokens | A row read from a binary XML reply, in place of XML: its tokens decoded by `internal/xmla/binxml`, and its cells found among them | Around the binary rows' reader, `binaryRows.next`, in `internal/xmla` |
+| Values | A cell's text, or of a binary reply its stored bytes, read into its value | Around `parseValue`, in `Rows.cell`, and around `binaryRows.value` |
 | Batches | A row's values set into the batch's columns | The rest of the reader's loop, `internal/ssas` |
 | Waiting for DuckDB | A batch handed over. The reader waits here while the queue between it and DuckDB is full, and after its last row until the extract table is written | Where the reader returns its batch |
 | The rest | What no part names: the login's own work, the statement sent, the head of the reply read | No mark |
@@ -260,7 +277,11 @@ The ratio against 0.3.2 says that this build is faster than the last release. It
 - **No ratio and no headroom is of the build that measures.** The builds a ratio is of are made without the tag, where every mark is an empty function that the compiler leaves nothing of. On Linux the fourteen functions that hold a mark compile to the same instructions as on the commit before, but for `Rows.cell`, where two instructions changed places. The lines beside a playback are read after the four statements' ratios, so no read of a ratio follows one of them.
 - **Nothing that is released is built with the tag.** `make check` vets and lints the code with it, and `make test` runs the tests of the packages it changes with it.
 
-**Stage 4's binary reader** gets both figures from the same job without a change to the tool, once it marks its own parts: the recording is taken below the decode stage, so it holds a binary reply as it holds a text one, and the sender plays back whatever TYPE the server answered with.
+**Under `binary`** a line beside its playback has the same four arms, each started with `-response-encoding binary`. What it records, plays back and splits is the binary reply: the recording is taken below the decode stage, so it holds a binary reply as it holds a text one, and the sender plays back whatever TYPE the server answered with.
+
+- **The line fails unless the reply came as compressed binary XML.** The build that measures hears the reply's TYPE below the seal, and a read that asked for `binary` and heard another TYPE than `application/sx+xpress` is not reported as binary's.
+- **The part of the binary tokens is the decoder and the rows' reader together.** One mark is set for each row, not one for each token, so the measuring costs a binary read two writes for each row and two for each value. The decoder's own share, apart from the rows' reader's, is for a profile to tell.
+- **A text line's share of the binary tokens is nothing,** and a binary line's share of XML is near nothing.
 
 ### What it has measured
 

@@ -60,6 +60,7 @@ func run(mode, part, programs, only string) error {
 		return err
 	}
 	read := withCPU(process(ctx, programs, at), func() (float64, error) { return cpuUsed(serverProgram) })
+	read = withKernel(read, func() (float64, error) { return kernelUsed(serverProgram) })
 	summary, failed := floor(of, read, chip, os.Stdout)
 	fmt.Println("\n" + summary)
 	if file := os.Getenv("GITHUB_STEP_SUMMARY"); file != "" {
@@ -174,6 +175,9 @@ func command(ctx context.Context, programs string, at server, l line, a arm, dig
 	}
 	if digest {
 		arguments = append(arguments, "-digest")
+	}
+	if a.asks != "" {
+		arguments = append(arguments, "-response-encoding", a.asks)
 	}
 	if a.kind == wsl {
 		return underWSL(ctx, a.program, arguments)

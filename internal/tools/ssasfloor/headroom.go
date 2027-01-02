@@ -18,6 +18,22 @@ import (
 // reply back. The headroom is this build's time from the server over its
 // time from the playback. Where the time goes is the measuring build's count
 // of the parts of its read. Both are reported and held to nothing.
+//
+// A line's four arms are in that order, whatever they are asked for: a line
+// under binary (#597) has the same four with their reads asked for binary,
+// so what it records, plays back and splits is the binary reply.
+
+// The places of a headroom line's arms.
+const (
+	armMeasured       = iota // the build that measures, from the server: it records
+	armBuild                 // the build the ratio is of, from the server
+	armPlayed                // the build the ratio is of, from the playback
+	armPlayedMeasured        // the build that measures, from the playback
+)
+
+// statementUnder is a headroom line's name in the summary: its statement,
+// and the response encoding its arms ask for, when they ask for one.
+func (o outcome) statementUnder() string { return under1(o.name, o.arms[armMeasured]) }
 
 // split is where a read's time went, as the build that measures counts it
 // (read/main.go).
@@ -41,7 +57,7 @@ type below struct {
 // The parts of a read, in the order of the summary's columns, and the parts
 // of DuckDB's side of the hand-off.
 var (
-	parts     = []string{"wire", "unseal", "decompress", "xml", "values", "batch", "handing", "other"}
+	parts     = []string{"wire", "unseal", "decompress", "xml", "tokens", "values", "batch", "handing", "other"}
 	duckParts = []string{"waiting", "copying", "own"}
 )
 
@@ -111,28 +127,30 @@ func headrooms(done []outcome) string {
 		"Each statement is read by this build from the server, and from a sender on this machine that plays the server's own reply back: "+
 		"the bytes that one read heard below the seal, in the same sealed frames and DIME records, sealed anew for each login, with nothing computed but the seal, and sent as fast as the reader takes them. "+
 		"The headroom is the time from the server over the time from the playback, round by round: at 1 scoot is the limit, at 3 the server and the wire are. "+
-		"In %d counted rounds, the arms in turns, and held to nothing.\n\n", done[0].rounds)
+		"In %d counted rounds, the arms in turns, and held to nothing. "+
+		"A statement named with a response encoding is read with the key `response_encoding` set to it, and its playback is of that reply; one named with none is read on this build's default path.\n\n", done[0].rounds)
 	b.WriteString("| statement | rows | from the server, middle | rows a second | from the playback, middle | rows a second | headroom, middle (least to most) |\n|---|---|---|---|---|---|---|\n")
 	for _, o := range done {
 		if o.err != nil {
-			fmt.Fprintf(&b, "| %s | | | | | | **failed**: %v |\n", o.name, o.err)
+			fmt.Fprintf(&b, "| %s | | | | | | **failed**: %v |\n", o.statementUnder(), o.err)
 			continue
 		}
-		server, playback := o.took(thisBuild), o.took(playedBack)
-		fmt.Fprintf(&b, "| %s | %d | %.2f s | %.0f | %.2f s | %.0f | %s |\n", o.name, o.rows, server, float64(o.rows)/server, playback, float64(o.rows)/playback, spread(o.over(thisBuild, playedBack)))
+		server, playback := o.took(o.arms[armBuild]), o.took(o.arms[armPlayed])
+		fmt.Fprintf(&b, "| %s | %d | %.2f s | %.0f | %.2f s | %.0f | %s |\n", o.statementUnder(), o.rows, server, float64(o.rows)/server, playback, float64(o.rows)/playback, spread(o.over(o.arms[armBuild], o.arms[armPlayed])))
 	}
 
 	b.WriteString("\nWhere the time goes, by a build of this commit that marks which part of the read its reading goroutine is in, while another goroutine looks about every millisecond and counts what it finds. " +
 		"Each part is its share of the samples from opening the connection to the last row landed, the counted rounds together, so the parts are the whole: " +
 		"**waiting for bytes** is the read of the socket, the server's silence before its first byte included; **unsealing** a sealed frame; **decompression** of a block; " +
-		"**XML** is finding a row's tags and its cells' text; **values** is reading a cell's text into its value; **batches** is setting the values into a batch's columns; " +
+		"**XML** is finding a row's tags and its cells' text in a text reply; **binary tokens** is the same of a binary XML reply, where it is decoding the tokens and finding a row's cells among them; " +
+		"**values** is reading a cell's text, or its stored bytes, into its value; **batches** is setting the values into a batch's columns; " +
 		"**waiting for DuckDB** is handing a batch over, which waits while the queue between the reader and DuckDB is full, and after the last row until the extract table is written; " +
 		"**the rest** is what no part names: the login's own work, the head of the reply, the statement sent.\n\n")
-	b.WriteString("| statement | read from | whole, middle | waiting for bytes | unsealing | decompression | XML | values | batches | waiting for DuckDB | the rest | samples |\n|---|---|---|---|---|---|---|---|---|---|---|---|\n")
+	b.WriteString("| statement | read from | whole, middle | waiting for bytes | unsealing | decompression | XML | binary tokens | values | batches | waiting for DuckDB | the rest | samples |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|\n")
 	from := []struct {
 		name string
-		arm  arm
-	}{{"the server", measured}, {"the playback", playedBackMeasured}}
+		arm  int
+	}{{"the server", armMeasured}, {"the playback", armPlayedMeasured}}
 	cells := func(percent []float64) string {
 		var c strings.Builder
 		for _, p := range percent {
@@ -145,8 +163,8 @@ func headrooms(done []outcome) string {
 			continue
 		}
 		for _, f := range from {
-			percent, samples := o.shares(f.arm, parts, func(s *split) map[string]int64 { return s.Parts })
-			fmt.Fprintf(&b, "| %s | %s | %.2f s |%s %d |\n", o.name, f.name, o.took(f.arm), cells(percent), samples)
+			percent, samples := o.shares(o.arms[f.arm], parts, func(s *split) map[string]int64 { return s.Parts })
+			fmt.Fprintf(&b, "| %s | %s | %.2f s |%s %d |\n", o.statementUnder(), f.name, o.took(o.arms[f.arm]), cells(percent), samples)
 		}
 	}
 
@@ -158,8 +176,8 @@ func headrooms(done []outcome) string {
 			continue
 		}
 		for _, f := range from {
-			percent, _ := o.shares(f.arm, duckParts, func(s *split) map[string]int64 { return s.DuckDB })
-			fmt.Fprintf(&b, "| %s | %s |%s\n", o.name, f.name, cells(percent))
+			percent, _ := o.shares(o.arms[f.arm], duckParts, func(s *split) map[string]int64 { return s.DuckDB })
+			fmt.Fprintf(&b, "| %s | %s |%s\n", o.statementUnder(), f.name, cells(percent))
 		}
 	}
 	b.WriteString("\n")
@@ -170,8 +188,8 @@ func headrooms(done []outcome) string {
 		fmt.Fprintf(&b, "- %s: the reply is %d bytes below the seal, in %d frames and %d DIME records, of the type %s, and its SHA-256 with those sizes is `%s`. "+
 			"The playback was heard as the same, and all four arms landed the same digest. "+
 			"The build that measures took %s of this build's time from the server, and %s from the playback.\n",
-			o.name, o.recorded.Bytes, o.recorded.Frames, o.recorded.Records, o.recorded.Type, o.recorded.SHA256,
-			spread(o.over(measured, thisBuild)), spread(o.over(playedBackMeasured, playedBack)))
+			o.statementUnder(), o.recorded.Bytes, o.recorded.Frames, o.recorded.Records, o.recorded.Type, o.recorded.SHA256,
+			spread(o.over(o.arms[armMeasured], o.arms[armBuild])), spread(o.over(o.arms[armPlayedMeasured], o.arms[armPlayed])))
 	}
 	b.WriteString("\n")
 	return b.String()
@@ -186,9 +204,14 @@ type recordings struct {
 	sender *xmlatest.Server
 }
 
-// file is where a line's reply is recorded.
+// file is where a line's reply is recorded: a file for each statement and
+// each response encoding its arms ask for.
 func (p *recordings) file(l line) string {
-	return filepath.Join(p.folder, "reply-"+l.mode+"-"+strings.ReplaceAll(l.name, " ", "-"))
+	name := "reply-" + l.mode + "-" + strings.ReplaceAll(l.name, " ", "-")
+	if asks := l.arms[0].asks; asks != "" {
+		name += "-" + asks
+	}
+	return filepath.Join(p.folder, name)
 }
 
 // play is where the line's recorded reply is played back to whoever sends

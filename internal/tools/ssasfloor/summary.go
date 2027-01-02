@@ -68,9 +68,11 @@ func summarise(done []outcome, versions map[arm]string, processor string) string
 		"The time is from opening the connection to the last row: for scoot, the last row in the extract table, so its time is the extract stage's. "+
 		"A ratio is the middle one of the rounds' ratios. This job holds nothing: it reports.\n\n", runtime.GOMAXPROCS(0), processor)
 
-	var held, reported, playedBack []outcome
+	var held, reported, playedBack, underEach []outcome
 	for _, o := range done {
 		switch {
+		case o.encodings:
+			underEach = append(underEach, o)
 		case o.headroom:
 			playedBack = append(playedBack, o)
 		case o.reported:
@@ -91,6 +93,7 @@ func summarise(done []outcome, versions map[arm]string, processor string) string
 		}
 		b.WriteString("\n")
 	}
+	b.WriteString(encodings(underEach))
 	if len(reported) > 0 {
 		fmt.Fprintf(&b, "### Reported beside them, and held to nothing\n\nThis build's time over the other's, in %d counted rounds.\n\n", reported[0].rounds)
 		b.WriteString("| line | rows | columns | the other | the other, middle | this build, middle | ratio, middle (least to most) |\n|---|---|---|---|---|---|---|\n")
@@ -103,11 +106,16 @@ func summarise(done []outcome, versions map[arm]string, processor string) string
 				fmt.Fprintf(&b, "| %s | | | %s | | | %s |\n", o.title(), o.arms[0].name, said)
 				continue
 			}
-			fmt.Fprintf(&b, "| %s | %d | %d | %s | %s |\n", o.title(), o.rows, o.columns, o.arms[0].name, times(o))
+			// The default path's arm, and then any arm under a value of
+			// the key, each over the first.
+			for _, a := range o.arms[1:] {
+				fmt.Fprintf(&b, "| %s | %d | %d | %s | %s |\n", under1(o.title(), a), o.rows, o.columns, o.arms[0].name, timesOf(o, a))
+			}
 		}
 		b.WriteString("\n" + notes(reported))
 	}
 	b.WriteString(headrooms(playedBack))
+	b.WriteString(serversCPU(done))
 	b.WriteString("### Peak memory, and the server's CPU\n\n" +
 		"The memory is the reading process's own peak, which for scoot takes in DuckDB's table. The CPU is what the server's process used over the read, its login and the statement's own work included. Both are the middle of the counted rounds.\n\n" +
 		"| line | read by | peak memory | server's CPU (least to most) |\n|---|---|---|---|\n")
@@ -122,7 +130,7 @@ func summarise(done []outcome, versions map[arm]string, processor string) string
 		}
 	}
 	b.WriteString("\n")
-	for _, a := range []arm{released, thisBuild, measured, driver, releasedLinux, thisBuildLinux} {
+	for _, a := range []arm{released, thisBuild, underText, underBinary, measured, driver, releasedLinux, thisBuildLinux} {
 		if said := versions[a]; said != "" {
 			fmt.Fprintf(&b, "- %s is %s.\n", a.name, said)
 		}
@@ -130,12 +138,24 @@ func summarise(done []outcome, versions map[arm]string, processor string) string
 	return b.String()
 }
 
-// times are the cells of a line's two times and its ratio.
-func times(o outcome) string {
+// times are the cells of a line's two times and its ratio: its last arm's
+// over its first's.
+func times(o outcome) string { return timesOf(o, o.last()) }
+
+// timesOf are the cells of the first arm's time, this arm's and its ratio.
+func timesOf(o outcome, this arm) string {
 	took := func(a arm) float64 { return middle(o.figures(a.name, func(r reading) float64 { return r.Seconds })) }
-	this := o.last()
 	ratios := o.ratios(this.name)
 	return fmt.Sprintf("%.2f s | %.2f s | %.2f (%.2f to %.2f)", took(o.arms[0]), took(this), middle(ratios), ratios[0], ratios[len(ratios)-1])
+}
+
+// under1 is a line's title for one of its arms: the title, and the value
+// of the key the arm is under, when it is under one.
+func under1(title string, a arm) string {
+	if a.asks == "" {
+		return title
+	}
+	return title + ", " + a.asks
 }
 
 // notes say what a line of the reported table is not by itself clear about.

@@ -84,8 +84,9 @@ func TestTheTimingStopsWhenTheServersCPUCannotBeRead(t *testing.T) {
 	}
 }
 
-// Every line of section 11 that does not need the binary reader. Three counted
-// rounds each, and held to nothing.
+// Every line of section 11 that is reported in a job of its own. Three counted
+// rounds each, and held to nothing. The driver's lines read under binary too
+// (#597), after this build's default path.
 func TestTheReportedLines(t *testing.T) {
 	var got []string
 	for _, l := range lines {
@@ -95,7 +96,11 @@ func TestTheReportedLines(t *testing.T) {
 		if text, err := l.text(); err != nil || strings.TrimSpace(text) == "" {
 			t.Errorf("%s, %s: the statement is %q, %v", l.mode, l.title(), text, err)
 		}
-		if l.rounds != 3 || len(l.arms) != 2 || l.arms[1] != thisBuild && (l.arms[0] != releasedLinux || l.arms[1] != thisBuildLinux) {
+		arms := l.arms
+		if l.how == withDriver && len(arms) == 3 && arms[2] == underBinary {
+			arms = arms[:2]
+		}
+		if l.rounds != 3 || len(arms) != 2 || arms[1] != thisBuild && (arms[0] != releasedLinux || arms[1] != thisBuildLinux) {
 			t.Errorf("%s, %s: %d rounds of %v", l.mode, l.title(), l.rounds, l.arms)
 		}
 		at := ""
@@ -137,7 +142,7 @@ func TestTheReportedLines(t *testing.T) {
 func TestTheSummaryOfTheReportedLines(t *testing.T) {
 	relayed := line{statement: grid.statement, how: throughRelay, arms: bothBuilds, rounds: 3, mbit: 100, reported: true}
 	beside := line{statement: grid.statement, how: withDriver, arms: besideADriver, rounds: 3, reported: true}
-	memory := map[string]int64{"0.3.2": 120 << 20, "this build": 118 << 20, driver.name: 60 << 20}
+	memory := map[string]int64{"0.3.2": 120 << 20, "this build": 118 << 20, underBinary.name: 110 << 20, driver.name: 60 << 20}
 	var said strings.Builder
 	text, err := floor([]line{grid, relayed, beside}, func(l line, a arm, digest bool) (reading, error) {
 		r := reading{Rows: 10, Columns: 5, Seconds: 12, PeakMemory: memory[a.name], ServerCPU: 3.25, Commit: "c0ffee", DuckDB: "v9"}

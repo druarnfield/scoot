@@ -3,6 +3,7 @@ package main
 import (
 	"embed"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -54,7 +55,18 @@ type arm struct {
 	drops   bool   // it lands nothing, so it has no digest to give
 	splits  bool   // the build that measures: it says where its read's time went, and hears the reply below the seal
 	played  bool   // it reads the line's recorded reply from a sender on this machine, and not the server
+	// asks is the value of the key response_encoding its read is under,
+	// binary or text. Empty, the key is not set: the build's default path,
+	// which is all the release has.
+	asks string
 }
+
+// The values of the key response_encoding that this build accepts, as
+// internal/project has them.
+const (
+	asksBinary = "binary"
+	asksText   = "text"
+)
 
 var (
 	released  = arm{name: "0.3.2", program: "read-0.3.2"}
@@ -63,6 +75,11 @@ var (
 
 	releasedLinux  = arm{name: "0.3.2 on Linux", kind: wsl, program: "read-0.3.2"}
 	thisBuildLinux = arm{name: "this build on Linux", kind: wsl, program: "read-this-build"}
+
+	// This build under each value of the key (#597). They are the build the
+	// ratio is of.
+	underText   = arm{name: "this build, text", program: "read-this-build", asks: asksText}
+	underBinary = arm{name: "this build, binary", program: "read-this-build", asks: asksBinary}
 
 	// The arms of a line of the headroom (headroom.go). The headroom is of
 	// the build the ratio is of, from the server and from the playback. The
@@ -83,6 +100,10 @@ type line struct {
 	mbit     float64 // above 0, the arms read through a relay that holds them to this many Mbit/s
 	reported bool    // held to nothing, now and later
 	headroom bool    // one of the floor's statements beside its playback: held to nothing, in the job of the floor's statements
+	// encodings: one of the floor's statements under each value of the key
+	// response_encoding, against 0.3.2: held to nothing, in the job of the
+	// floor's statements. Its arms are 0.3.2, text and binary, in that order.
+	encodings bool
 }
 
 // title is the line's name in the job, and what STATEMENT= takes.
@@ -92,31 +113,50 @@ func (l line) title() string { return strings.TrimSpace(l.name + " " + l.how) }
 func (l line) last() arm { return l.arms[len(l.arms)-1] }
 
 var (
-	tabularDense    = statement{tabular, "dense", "bench", "tabular-dense.mdx", 1_000_000}
-	tabularEmpty    = statement{tabular, "mostly empty", "bench", "tabular-mostly-empty.mdx", 1_000_000}
-	tabularFact     = statement{tabular, "DAX fact table", "bench", "tabular-fact-table.dax", 5_000_000}
-	cubeDense       = statement{multidimensional, "dense", "benchmd", "multidimensional-dense.mdx", 2_000_000}
-	cubeEmpty       = statement{multidimensional, "mostly empty", "benchmd", "multidimensional-mostly-empty.mdx", 2_000_000}
-	sampleSales     = statement{multidimensional, "sample cube sales", "awmd", "sample-sales.mdx", 60_391}
-	sampleEmpty     = statement{multidimensional, "sample cube mostly empty", "awmd", "sample-mostly-empty.mdx", 683_908}
-	sampleBuyers    = statement{multidimensional, "DAX customers table", "awmd", "sample-customers.dax", 18_484}
-	bothBuilds      = []arm{released, thisBuild}
-	besideADriver   = []arm{driver, thisBuild}
+	tabularDense = statement{tabular, "dense", "bench", "tabular-dense.mdx", 1_000_000}
+	tabularEmpty = statement{tabular, "mostly empty", "bench", "tabular-mostly-empty.mdx", 1_000_000}
+	tabularFact  = statement{tabular, "DAX fact table", "bench", "tabular-fact-table.dax", 5_000_000}
+	cubeDense    = statement{multidimensional, "dense", "benchmd", "multidimensional-dense.mdx", 2_000_000}
+	cubeEmpty    = statement{multidimensional, "mostly empty", "benchmd", "multidimensional-mostly-empty.mdx", 2_000_000}
+	sampleSales  = statement{multidimensional, "sample cube sales", "awmd", "sample-sales.mdx", 60_391}
+	sampleEmpty  = statement{multidimensional, "sample cube mostly empty", "awmd", "sample-mostly-empty.mdx", 683_908}
+	sampleBuyers = statement{multidimensional, "DAX customers table", "awmd", "sample-customers.dax", 18_484}
+	bothBuilds   = []arm{released, thisBuild}
+	// Binary is beside the driver in the rounds the default path is, so that
+	// the server's CPU under each is over the driver's in one line.
+	besideADriver   = []arm{driver, thisBuild, underBinary}
+	underEachValue  = []arm{released, underText, underBinary}
 	bothLinuxBuilds = []arm{releasedLinux, thisBuildLinux}
 	// The build that measures is first: its read that is not counted
 	// records the reply that the two after this build's are sent.
 	besidePlayback = []arm{measured, thisBuild, playedBack, playedBackMeasured}
+	// The same four under binary: what they record, play back and split is
+	// the binary reply.
+	besideBinaryPlayback = under(asksBinary, besidePlayback)
 )
+
+// under are the arms with their reads asked for a value of the key.
+func under(asks string, arms []arm) []arm {
+	of := slices.Clone(arms)
+	for i := range of {
+		of[i].asks = asks
+	}
+	return of
+}
 
 const (
 	throughRelay = "at 100 Mbit/s"
 	withDriver   = "beside the .NET driver"
 	fromWSL      = "from Linux"
 	withPlayback = "beside its playback"
+
+	underEachEncoding  = "under each response encoding"
+	withBinaryPlayback = withPlayback + ", binary"
 )
 
-// lines are the four statements of the floor, each of them again beside its
-// playback (#618), and then what is reported beside them and held to nothing
+// lines are the four statements of the floor, each of them again under each
+// value of the key response_encoding (#597) and beside its playback (#618),
+// as text and then as binary, and then what is reported beside them and held to nothing
 // (the SSAS reader spec, section 11). The lines beside a playback come after
 // the four, so that no read of a ratio comes after one of them. The
 // driver pays over a second a process for its start, so it is read on the
@@ -135,10 +175,19 @@ var lines = []line{
 	{statement: cubeDense, arms: bothBuilds, rounds: 5},
 	{statement: cubeEmpty, arms: bothBuilds, rounds: 5},
 
+	{statement: tabularDense, how: underEachEncoding, arms: underEachValue, rounds: 3, encodings: true},
+	{statement: tabularEmpty, how: underEachEncoding, arms: underEachValue, rounds: 3, encodings: true},
+	{statement: cubeDense, how: underEachEncoding, arms: underEachValue, rounds: 3, encodings: true},
+	{statement: cubeEmpty, how: underEachEncoding, arms: underEachValue, rounds: 3, encodings: true},
+
 	{statement: tabularDense, how: withPlayback, arms: besidePlayback, rounds: 3, headroom: true},
 	{statement: tabularEmpty, how: withPlayback, arms: besidePlayback, rounds: 3, headroom: true},
+	{statement: tabularDense, how: withBinaryPlayback, arms: besideBinaryPlayback, rounds: 3, headroom: true},
+	{statement: tabularEmpty, how: withBinaryPlayback, arms: besideBinaryPlayback, rounds: 3, headroom: true},
 	{statement: cubeDense, how: withPlayback, arms: besidePlayback, rounds: 3, headroom: true},
 	{statement: cubeEmpty, how: withPlayback, arms: besidePlayback, rounds: 3, headroom: true},
+	{statement: cubeDense, how: withBinaryPlayback, arms: besideBinaryPlayback, rounds: 3, headroom: true},
+	{statement: cubeEmpty, how: withBinaryPlayback, arms: besideBinaryPlayback, rounds: 3, headroom: true},
 
 	{statement: tabularDense, how: throughRelay, arms: bothBuilds, rounds: 3, mbit: 100, reported: true},
 	{statement: tabularDense, how: withDriver, arms: besideADriver, rounds: 3, reported: true},
@@ -157,7 +206,7 @@ var lines = []line{
 // The parts of a mode's lines, a job each: all of a mode's in one job take
 // over 30 minutes.
 const (
-	partFloor    = "floor"    // the floor's statements, and each beside its playback
+	partFloor    = "floor"    // the floor's statements, each under each response encoding, and each beside its playback
 	partReported = "reported" // what is held to nothing
 )
 
