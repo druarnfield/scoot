@@ -1,0 +1,4 @@
+{"version": 1, "xmldecl": null, "content": [
+ {"pi": "xml-stylesheet", "data": "href=\"made-up.xsl\""},
+ {"element": {"uri": "", "prefix": "", "local": "root"}, "attributes": [], "content": []}
+]}

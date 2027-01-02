@@ -1,0 +1,1 @@
+{"refused": "a SqlTime of precision 3 has 4 bytes (2.4.2): the SqlDate read after them is 16190243, past 9999-12-31 (2.4.1), and the element is then not ended"}

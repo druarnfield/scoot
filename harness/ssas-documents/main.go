@@ -11,6 +11,8 @@ import (
 	"os"
 	"path/filepath"
 
+	"ssas-documents/binxml"
+	"ssas-documents/bxml"
 	"ssas-documents/decompress"
 	"ssas-documents/xpress"
 )
@@ -24,6 +26,44 @@ func main() {
 		fmt.Fprintln(os.Stderr, "ssas-documents:", err)
 		os.Exit(1)
 	}
+	if err := writeBinxml(filepath.Join(os.Args[1], "binxml")); err != nil {
+		fmt.Fprintln(os.Stderr, "ssas-documents:", err)
+		os.Exit(1)
+	}
+}
+
+// writeBinxml writes the cases of the binary XML decoder under dir. A case
+// that the module's own reader does not read as the case expects, its tree
+// or its refusal, is not written, and is an error.
+func writeBinxml(dir string) error {
+	if err := os.MkdirAll(dir, 0o777); err != nil {
+		return err
+	}
+	for _, c := range binxml.Cases() {
+		tree, err := bxml.Decode(c.Document)
+		expected := c.JSON()
+		what := "refused"
+		switch {
+		case c.Tree == nil && err == nil:
+			return fmt.Errorf("%s: is read, and the case expects a refusal", c.Name)
+		case c.Tree != nil && err != nil:
+			return fmt.Errorf("%s: %v", c.Name, err)
+		case c.Tree != nil:
+			if !bytes.Equal(tree.JSON(), expected) {
+				return fmt.Errorf("%s: is not read as the tree the case expects", c.Name)
+			}
+			what = "read"
+		}
+		base := filepath.Join(dir, c.Name)
+		if err := os.WriteFile(base+".binxml", c.Document, 0o666); err != nil {
+			return err
+		}
+		if err := os.WriteFile(base+".json", expected, 0o666); err != nil {
+			return err
+		}
+		fmt.Printf("binxml/%s: %d bytes, %s\n", c.Name, len(c.Document), what)
+	}
+	return nil
 }
 
 // writeDecompress writes the cases of the decompressor under dir. A case

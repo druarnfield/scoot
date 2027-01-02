@@ -1,0 +1,5 @@
+{"version": 1, "xmldecl": null, "content": [
+ {"element": {"uri": "", "prefix": "", "local": "e"}, "attributes": [
+  {"name": {"uri": "", "prefix": "", "local": "a"}, "values": [{"type": "SQL-INT", "value": -1}, {"type": "SQL-NVARCHAR", "value": " "}, {"type": "XSD-BOOLEAN", "value": false}, {"type": "SQL-FLOAT", "value": "1.5"}]}
+ ], "content": []}
+]}

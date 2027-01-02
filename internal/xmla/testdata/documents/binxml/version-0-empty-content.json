@@ -1,0 +1,1 @@
+{"refused": "the version byte is 0: 2.1.1 has it 1 or 2, and the decoder does not take the MAY that reads 0 as 1"}

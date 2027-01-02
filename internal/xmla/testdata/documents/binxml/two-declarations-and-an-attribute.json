@@ -1,0 +1,7 @@
+{"version": 1, "xmldecl": null, "content": [
+ {"element": {"uri": "urn:a", "prefix": "", "local": "root"}, "attributes": [
+  {"name": {"uri": "", "prefix": "xmlns", "local": ""}, "values": [{"type": "SQL-NVARCHAR", "value": "urn:a"}]},
+  {"name": {"uri": "", "prefix": "xmlns:b", "local": ""}, "values": [{"type": "SQL-NVARCHAR", "value": "urn:b"}]},
+  {"name": {"uri": "urn:b", "prefix": "b", "local": "attr"}, "values": [{"type": "SQL-NVARCHAR", "value": "x"}]}
+ ], "content": []}
+]}

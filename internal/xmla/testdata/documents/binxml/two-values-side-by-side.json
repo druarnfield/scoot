@@ -1,0 +1,6 @@
+{"version": 1, "xmldecl": null, "content": [
+ {"element": {"uri": "", "prefix": "", "local": "v"}, "attributes": [], "content": [
+  {"type": "SQL-NVARCHAR", "value": "ab"},
+  {"type": "SQL-NVARCHAR", "value": "cd"}
+ ]}
+]}

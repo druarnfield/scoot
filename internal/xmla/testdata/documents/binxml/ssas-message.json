@@ -1,0 +1,68 @@
+{"version": 1, "xmldecl": null, "content": [
+ {"element": {"uri": "http://schemas.example.org/soap/envelope/", "prefix": "soap", "local": "Envelope"}, "attributes": [
+  {"name": {"uri": "", "prefix": "xmlns:soap", "local": ""}, "values": [{"type": "SQL-NVARCHAR", "value": "http://schemas.example.org/soap/envelope/"}]}
+ ], "content": [
+  {"element": {"uri": "http://schemas.example.org/soap/envelope/", "prefix": "soap", "local": "Body"}, "attributes": [], "content": [
+   {"element": {"uri": "urn:example:rowset", "prefix": "", "local": "root"}, "attributes": [
+    {"name": {"uri": "", "prefix": "xmlns", "local": ""}, "values": [{"type": "SQL-NVARCHAR", "value": "urn:example:rowset"}]}
+   ], "content": [
+    {"element": {"uri": "urn:example:rowset", "prefix": "", "local": "row"}, "attributes": [], "content": [
+     {"element": {"uri": "urn:example:rowset", "prefix": "", "local": "Flag"}, "attributes": [], "content": [
+      {"type": "XSD-BOOLEAN", "value": true}
+     ]},
+     {"element": {"uri": "urn:example:rowset", "prefix": "", "local": "Tiny"}, "attributes": [], "content": [
+      {"type": "SQL-TINYINT", "value": -7}
+     ]},
+     {"element": {"uri": "urn:example:rowset", "prefix": "", "local": "Short"}, "attributes": [], "content": [
+      {"type": "SQL-SMALLINT", "value": -700}
+     ]},
+     {"element": {"uri": "urn:example:rowset", "prefix": "", "local": "Int"}, "attributes": [], "content": [
+      {"type": "SQL-INT", "value": 70000}
+     ]},
+     {"element": {"uri": "urn:example:rowset", "prefix": "", "local": "Long"}, "attributes": [], "content": [
+      {"type": "SQL-BIGINT", "value": "7000000000"}
+     ]},
+     {"element": {"uri": "urn:example:rowset", "prefix": "", "local": "UTiny"}, "attributes": [], "content": [
+      {"type": "XSD-BYTE", "value": 200}
+     ]},
+     {"element": {"uri": "urn:example:rowset", "prefix": "", "local": "UShort"}, "attributes": [], "content": [
+      {"type": "XSD-UNSIGNEDSHORT", "value": 60000}
+     ]},
+     {"element": {"uri": "urn:example:rowset", "prefix": "", "local": "UInt"}, "attributes": [], "content": [
+      {"type": "XSD-UNSIGNEDINT", "value": 4000000000}
+     ]},
+     {"element": {"uri": "urn:example:rowset", "prefix": "", "local": "ULong"}, "attributes": [], "content": [
+      {"type": "XSD-UNSIGNEDLONG", "value": "10000000000000000000"}
+     ]},
+     {"element": {"uri": "urn:example:rowset", "prefix": "", "local": "Real"}, "attributes": [], "content": [
+      {"type": "SQL-REAL", "value": "1.5"}
+     ]},
+     {"element": {"uri": "urn:example:rowset", "prefix": "", "local": "Float"}, "attributes": [], "content": [
+      {"type": "SQL-FLOAT", "value": "0.1"}
+     ]},
+     {"element": {"uri": "urn:example:rowset", "prefix": "", "local": "Amount"}, "attributes": [], "content": [
+      {"type": "SQL-MONEY", "value": "103001"}
+     ]},
+     {"element": {"uri": "urn:example:rowset", "prefix": "", "local": "When"}, "attributes": [], "content": [
+      {"type": "SQL-DATETIME", "value": {"dayticks": 45000, "timeticks": 12960000}}
+     ]},
+     {"element": {"uri": "urn:example:rowset", "prefix": "", "local": "Id"}, "attributes": [], "content": [
+      {"type": "SQL-UUID", "value": "000102030405060708090A0B0C0D0E0F"}
+     ]},
+     {"element": {"uri": "urn:example:rowset", "prefix": "", "local": "Name"}, "attributes": [], "content": [
+      {"type": "SQL-NVARCHAR", "value": "Made-up Name"}
+     ]},
+     {"element": {"uri": "urn:example:rowset", "prefix": "", "local": "Code"}, "attributes": [], "content": [
+      {"type": "SQL-NCHAR", "value": "AB"}
+     ]},
+     {"element": {"uri": "urn:example:rowset", "prefix": "", "local": "Notes"}, "attributes": [], "content": [
+      {"type": "SQL-NTEXT", "value": "made-up notes"}
+     ]},
+     {"element": {"uri": "urn:example:rowset", "prefix": "", "local": "Picture"}, "attributes": [], "content": [
+      {"type": "SQL-BINARY", "value": "42ACEF"}
+     ]}
+    ]}
+   ]}
+  ]}
+ ]}
+]}
