@@ -1,6 +1,8 @@
 package xmla
 
 import (
+	"bytes"
+	"io"
 	"testing"
 	"time"
 )
@@ -47,4 +49,14 @@ func SeeReplies(t *testing.T, seen func(activity Activity, contentType string)) 
 func SeeBlocks(t *testing.T, seen func(Block)) {
 	blockSeen = seen
 	t.Cleanup(func() { blockSeen = nil })
+}
+
+// DecompressFrom is Decompress for a message that arrives through a reader,
+// as the decode stage meets it.
+func DecompressFrom(r io.Reader) ([]byte, error) {
+	var out bytes.Buffer
+	if _, err := io.Copy(&out, &blockReader{r: r}); err != nil {
+		return nil, err
+	}
+	return out.Bytes(), nil
 }
