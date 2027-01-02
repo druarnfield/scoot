@@ -17,6 +17,10 @@ const (
 	// maxDepth bounds how deep elements nest: an element inside 256 open
 	// ones is refused.
 	maxDepth = 256
+	// maxNames bounds how many names and qnames a document defines, the
+	// two counted together, between two flushes: both tables are kept
+	// until a flush or the document's end, whatever is read meanwhile.
+	maxNames = 1 << 16
 )
 
 // The tokens of the grammar that are no atomic type.
@@ -118,8 +122,8 @@ const (
 // attribute, value, comment or the like, and holds the document to the
 // grammar and the rules of section 2 as it goes. It keeps the two tables of
 // names, how deep it is and where in the grammar, and nothing of what it
-// has handed over: what it needs is in proportion to the names defined and
-// not to the document.
+// has handed over: what it needs is in proportion to the names defined,
+// which maxNames bounds in number, and not to the document.
 //
 // It is what a reader of a reply as it arrives would stand on, in place of
 // the tree (the SSAS reader spec #581, section 5).
@@ -264,9 +268,15 @@ func (s *scanner) read() (event, error) {
 // they stand.
 func (s *scanner) metadata(b byte, at int) (bool, error) {
 	switch b {
-	case tokNameDef:
-		return true, s.nameDef()
-	case tokQNameDef:
+	case tokNameDef, tokQNameDef:
+		// The definition past the bound is refused at its token, before
+		// any of it is read.
+		if len(s.names)+len(s.qnames) >= maxNames {
+			return false, refuse(at, "%s after %d definitions: at most %d names and qnames together are defined between two flushes", tokenName(b), maxNames, maxNames)
+		}
+		if b == tokNameDef {
+			return true, s.nameDef()
+		}
 		return true, s.qnameDef()
 	case tokFlush:
 		// 2.2: both tables are emptied. What was read of them is held by
