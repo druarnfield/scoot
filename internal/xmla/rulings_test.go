@@ -1,8 +1,9 @@
 package xmla_test
 
 // The owner's rulings on three values (the SSAS reader spec, #581, section 6,
-// and ADR 0030), in the text reader: a 4-byte real is handed on as the real
-// itself, widened to a double; a NaN is a plain NaN; negative zero is 0.
+// and ADR 0030), in both readers through the one helper (both_test.go): a
+// 4-byte real is handed on as the real itself, widened to a double; a NaN is
+// a plain NaN; negative zero is 0.
 
 import (
 	"errors"
@@ -66,62 +67,71 @@ func wantBits(t *testing.T, got xmla.Value, want float64) {
 }
 
 func TestTheRulingsOnARealANaNAndNegativeZeroInADeclaredColumn(t *testing.T) {
-	for _, tc := range rulingCases {
-		t.Run(tc.name, func(t *testing.T) {
-			fields := []xmlatest.Field{{Name: "t[v]", Type: tc.xsdType}}
-			all := readAll(t, mustQuery(t, xmlatest.Rowset(fields, cells(fields, tc.printed))))
-			if len(all) != 1 {
-				t.Fatalf("read %d rows, want 1", len(all))
-			}
-			wantBits(t, all[0][0], tc.want)
-		})
-	}
+	inBothEncodings(t, func(t *testing.T, as *encoding) {
+		for _, tc := range rulingCases {
+			t.Run(tc.name, func(t *testing.T) {
+				fields := []xmlatest.Field{{Name: "t[v]", Type: tc.xsdType}}
+				all := readAll(t, as.mustQuery(t, xmlatest.Rowset(fields, cells(fields, tc.printed))))
+				if len(all) != 1 {
+					t.Fatalf("read %d rows, want 1", len(all))
+				}
+				wantBits(t, all[0][0], tc.want)
+			})
+		}
+	})
 }
 
 // A column that declares no type, an MDX measure, is read cell by cell, and
 // the rulings hold for each cell by its own type. The printed text is kept
 // as the server wrote it.
 func TestTheRulingsHoldForACellOfAnUndeclaredColumn(t *testing.T) {
-	for _, tc := range rulingCases {
-		t.Run(tc.name, func(t *testing.T) {
-			fields := []xmlatest.Field{{Name: "[Measures].[m]"}}
-			name := xmlatest.ElementName(fields[0].Name)
-			all := readAll(t, mustQuery(t, xmlatest.Rowset(fields,
-				"<"+name+` xsi:type="`+tc.xsdType+`">`+tc.printed+"</"+name+">")))
-			if len(all) != 1 {
-				t.Fatalf("read %d rows, want 1", len(all))
-			}
-			wantBits(t, all[0][0], tc.want)
-			if got := all[0][0].Text; got != tc.printed {
-				t.Errorf("the printed text is %q, want %q", got, tc.printed)
-			}
-		})
-	}
+	inBothEncodings(t, func(t *testing.T, as *encoding) {
+		for _, tc := range rulingCases {
+			t.Run(tc.name, func(t *testing.T) {
+				fields := []xmlatest.Field{{Name: "[Measures].[m]"}}
+				name := xmlatest.ElementName(fields[0].Name)
+				all := readAll(t, as.mustQuery(t, xmlatest.Rowset(fields,
+					"<"+name+` xsi:type="`+tc.xsdType+`">`+tc.printed+"</"+name+">")))
+				if len(all) != 1 {
+					t.Fatalf("read %d rows, want 1", len(all))
+				}
+				wantBits(t, all[0][0], tc.want)
+				// Binary XML does not carry the printed text.
+				if got, want := all[0][0].Text, as.printed(xmla.Value{}, tc.printed).Text; got != want {
+					t.Errorf("the printed text is %q, want %q", got, want)
+				}
+			})
+		}
+	})
 }
 
 // A number no 4-byte real holds is not read as one: the first real past the
 // largest is refused, where the same text in a column of doubles is a
 // double. The error names the column and the row, never the value.
 func TestANumberPastARealsRangeIsAnErrorInAColumnOfReals(t *testing.T) {
-	for _, printed := range []string{"3.4028236E38", "-3.4028236E38", "1.E39"} {
-		t.Run(printed, func(t *testing.T) {
-			fields := []xmlatest.Field{{Name: "t[single]", Type: "xsd:float"}, {Name: "t[ratio]", Type: "xsd:double"}}
-			rows := mustQuery(t, xmlatest.Rowset(fields, cells(fields, "-", printed)))
-			if all := readAll(t, rows); len(all) != 1 || all[0][1].Kind != xmla.Float {
-				t.Fatalf("a column of doubles read %+v, want the one double", all)
-			}
+	inBothEncodings(t, func(t *testing.T, as *encoding) {
+		// A 4-byte real of binary XML is one by its bytes.
+		as.textOnly(t, neverPrinted)
+		for _, printed := range []string{"3.4028236E38", "-3.4028236E38", "1.E39"} {
+			t.Run(printed, func(t *testing.T) {
+				fields := []xmlatest.Field{{Name: "t[single]", Type: "xsd:float"}, {Name: "t[ratio]", Type: "xsd:double"}}
+				rows := as.mustQuery(t, xmlatest.Rowset(fields, cells(fields, "-", printed)))
+				if all := readAll(t, rows); len(all) != 1 || all[0][1].Kind != xmla.Float {
+					t.Fatalf("a column of doubles read %+v, want the one double", all)
+				}
 
-			rows = mustQuery(t, xmlatest.Rowset(fields, cells(fields, printed, "-")))
-			for rows.Next() {
-				t.Errorf("a row was read: %+v", rows.Row())
-			}
-			var xe *xmla.Error
-			if err := rows.Err(); !errors.As(err, &xe) || xe.Kind != xmla.Response || xe.Column != "t[single]" || xe.Row != 1 {
-				t.Fatalf("Rows.Err: %v, want a response error naming t[single] and row 1", err)
-			}
-			if msg := rows.Err().Error(); !strings.Contains(msg, "the value is not a 4-byte real") || strings.Contains(msg, printed) {
-				t.Errorf("the error is %q: it says what the value is not, and never holds it", msg)
-			}
-		})
-	}
+				rows = as.mustQuery(t, xmlatest.Rowset(fields, cells(fields, printed, "-")))
+				for rows.Next() {
+					t.Errorf("a row was read: %+v", rows.Row())
+				}
+				var xe *xmla.Error
+				if err := rows.Err(); !errors.As(err, &xe) || xe.Kind != xmla.Response || xe.Column != "t[single]" || xe.Row != 1 {
+					t.Fatalf("Rows.Err: %v, want a response error naming t[single] and row 1", err)
+				}
+				if msg := rows.Err().Error(); !strings.Contains(msg, "the value is not a 4-byte real") || strings.Contains(msg, printed) {
+					t.Errorf("the error is %q: it says what the value is not, and never holds it", msg)
+				}
+			})
+		}
+	})
 }

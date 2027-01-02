@@ -19,63 +19,8 @@ import (
 	"github.com/druarnfield/scoot/internal/xmla/xmlatest"
 )
 
-// inBoth reads one statement's reply as text and as binary XML, from a fake
-// that answers with the document, written again as binary XML as o says,
-// and returns what each read gave: the columns, the rows, and the error that
-// ended the read.
-type readOf struct {
-	columns []xmla.Column
-	rows    [][]xmla.Value
-	err     error
-}
-
-func readAs(t *testing.T, srv *xmlatest.Server, as xmla.Encoding) readOf {
-	t.Helper()
-	rows, err := open(t, srv).QueryAs(context.Background(), "EVALUATE t", as)
-	if err != nil {
-		return readOf{err: err}
-	}
-	got := readOf{columns: rows.Columns()}
-	for rows.Next() {
-		got.rows = append(got.rows, append([]xmla.Value(nil), rows.Row()...))
-	}
-	got.err = rows.Err()
-	return got
-}
-
-func inBoth(t *testing.T, document string, o xmlatest.BinaryOptions) (text, binary readOf) {
-	t.Helper()
-	srv := xmlatest.Start(t, xmlatest.Options{BinaryReplies: o})
-	srv.Reply("EVALUATE t", document)
-	return readAs(t, srv, xmla.Text), readAs(t, srv, xmla.Binary)
-}
-
-// unprinted is a row as the binary reader hands it on where the text reader
-// handed on the given one: the same, but for the printed text of a cell of
-// an undeclared column, which binary XML does not carry.
-func unprinted(rows [][]xmla.Value) [][]xmla.Value {
-	out := make([][]xmla.Value, len(rows))
-	for i, row := range rows {
-		out[i] = append([]xmla.Value(nil), row...)
-		for j := range out[i] {
-			out[i][j].Text = ""
-		}
-	}
-	return out
-}
-
-// sameRead fails unless the binary read gave what the text read gave: the
-// columns, every value by kind and value, and the same failure or none.
-func sameRead(t *testing.T, text, binary readOf) {
-	t.Helper()
-	if !reflect.DeepEqual(binary.columns, text.columns) {
-		t.Errorf("the columns read from binary XML are\n%+v\nand from text\n%+v", binary.columns, text.columns)
-	}
-	if (text.err == nil) != (binary.err == nil) || text.err != nil && text.err.Error() != binary.err.Error() {
-		t.Fatalf("the text read ended with %v, and the binary read with %v", text.err, binary.err)
-	}
-	wantRows(t, binary.rows, unprinted(text.rows))
-}
+// The helper these tests read through, inBoth, readAs and sameRead, is in
+// both_test.go.
 
 // realBinaryReplies are the replies SSAS 2022 sent for one statement as
 // binary XML and as text, by name: testdata/binary.

@@ -63,94 +63,98 @@ const shortRowset = `<Envelope xmlns="http://schemas.xmlsoap.org/soap/envelope/"
 	`</root></return></ExecuteResponse></Body></Envelope>`
 
 func TestARowsetReadsTheSameSplitAtEveryByte(t *testing.T) {
-	const statement = "EVALUATE t"
-	document := shortRowset
-	reference := mustQuery(t, document)
-	wantColumns := reference.Columns()
-	want := [][]xmla.Value{
-		{integer(1), text("Sales & Ops \U0001F600")},
-		{null, text("")},
-		{integer(-3), null},
-	}
-	wantRows(t, readAll(t, reference), want)
-
-	// A size of n puts the layer's first boundary after byte n, and the
-	// sizes run past the sealed reply's whole length, so every byte is a
-	// boundary once.
-	layers := map[string]func(n int) (xmlatest.Split, int){
-		"sealed frames": func(n int) (xmlatest.Split, int) { return xmlatest.Split{FrameBytes: n}, 0 },
-		"DIME records":  func(n int) (xmlatest.Split, int) { return xmlatest.Split{RecordBytes: n}, 0 },
-		"TCP reads":     func(n int) (xmlatest.Split, int) { return xmlatest.Split{}, n },
-		"all three":     func(n int) (xmlatest.Split, int) { return xmlatest.Split{FrameBytes: n, RecordBytes: n + 1}, n + 2 },
-	}
-	// In both forms. Of a compressed reply the splits fall in its blocks,
-	// and the reader of the text gets each block whole; of a plain one they
-	// fall in the text itself, in a reference and in the character of four
-	// bytes.
-	for form, opts := range forms {
-		for layer, split := range layers {
-			t.Run(form+", "+layer, func(t *testing.T) {
-				t.Parallel()
-				srv := xmlatest.Start(t, opts)
-				srv.Reply(statement, document)
-				readSize := 0
-				conn := openShort(t, srv, &readSize)
-				for n := 1; n <= len(document)+64; n++ {
-					var s xmlatest.Split
-					s, readSize = split(n)
-					srv.SetSplit(s)
-					rows, err := conn.Query(context.Background(), statement)
-					if err != nil {
-						t.Fatalf("at size %d: Query: %v", n, err)
-					}
-					if got := rows.Columns(); !reflect.DeepEqual(got, wantColumns) {
-						t.Fatalf("at size %d the columns are %+v", n, got)
-					}
-					wantRows(t, readAll(t, rows), want)
-					if t.Failed() {
-						t.Fatalf("at size %d", n)
-					}
-				}
-				wantReplyForm(t, srv, form)
-			})
+	inBothEncodings(t, func(t *testing.T, as *encoding) {
+		const statement = "EVALUATE t"
+		document := shortRowset
+		reference := as.mustQuery(t, document)
+		wantColumns := reference.Columns()
+		want := [][]xmla.Value{
+			{integer(1), text("Sales & Ops \U0001F600")},
+			{null, text("")},
+			{integer(-3), null},
 		}
-	}
+		wantRows(t, readAll(t, reference), want)
+
+		// A size of n puts the layer's first boundary after byte n, and the
+		// sizes run past the sealed reply's whole length, so every byte is a
+		// boundary once.
+		layers := map[string]func(n int) (xmlatest.Split, int){
+			"sealed frames": func(n int) (xmlatest.Split, int) { return xmlatest.Split{FrameBytes: n}, 0 },
+			"DIME records":  func(n int) (xmlatest.Split, int) { return xmlatest.Split{RecordBytes: n}, 0 },
+			"TCP reads":     func(n int) (xmlatest.Split, int) { return xmlatest.Split{}, n },
+			"all three":     func(n int) (xmlatest.Split, int) { return xmlatest.Split{FrameBytes: n, RecordBytes: n + 1}, n + 2 },
+		}
+		// In both forms. Of a compressed reply the splits fall in its blocks,
+		// and the reader of the text gets each block whole; of a plain one they
+		// fall in the text itself, in a reference and in the character of four
+		// bytes.
+		for form, opts := range forms {
+			for layer, split := range layers {
+				t.Run(form+", "+layer, func(t *testing.T) {
+					t.Parallel()
+					srv := xmlatest.Start(t, opts)
+					srv.Reply(statement, document)
+					readSize := 0
+					conn := openShort(t, srv, &readSize)
+					for n := 1; n <= len(document)+64; n++ {
+						var s xmlatest.Split
+						s, readSize = split(n)
+						srv.SetSplit(s)
+						rows, err := as.send(context.Background(), conn, statement)
+						if err != nil {
+							t.Fatalf("at size %d: Query: %v", n, err)
+						}
+						if got := rows.Columns(); !reflect.DeepEqual(got, wantColumns) {
+							t.Fatalf("at size %d the columns are %+v", n, got)
+						}
+						wantRows(t, readAll(t, rows), want)
+						if t.Failed() {
+							t.Fatalf("at size %d", n)
+						}
+					}
+					wantReplyForm(t, srv, form)
+				})
+			}
+		}
+	})
 }
 
 func TestTheThreeSplitsComposeOverManyRows(t *testing.T) {
-	const n = 400
-	document := bigRowset(n)
-	for _, tc := range []struct {
-		split xmlatest.Split
-		read  int
-	}{
-		{xmlatest.Split{FrameBytes: 80, RecordBytes: 300}, 32},
-		{xmlatest.Split{FrameBytes: 512, RecordBytes: 200}, 37},
-		{xmlatest.Split{FrameBytes: 64, RecordBytes: 128, WriteBytes: 1000}, 17},
-	} {
-		t.Run(fmt.Sprintf("%+v read %d", tc.split, tc.read), func(t *testing.T) {
-			srv := xmlatest.Start(t, xmlatest.Options{})
-			srv.SetSplit(tc.split)
-			srv.Reply("EVALUATE t", document)
-			conn := openShort(t, srv, &tc.read)
-			// Twice: the first reply must leave the connection at the start
-			// of the second.
-			for range 2 {
-				rows, err := conn.Query(context.Background(), "EVALUATE t")
-				if err != nil {
-					t.Fatalf("Query: %v", err)
+	inBothEncodings(t, func(t *testing.T, as *encoding) {
+		const n = 400
+		document := bigRowset(n)
+		for _, tc := range []struct {
+			split xmlatest.Split
+			read  int
+		}{
+			{xmlatest.Split{FrameBytes: 80, RecordBytes: 300}, 32},
+			{xmlatest.Split{FrameBytes: 512, RecordBytes: 200}, 37},
+			{xmlatest.Split{FrameBytes: 64, RecordBytes: 128, WriteBytes: 1000}, 17},
+		} {
+			t.Run(fmt.Sprintf("%+v read %d", tc.split, tc.read), func(t *testing.T) {
+				srv := xmlatest.Start(t, xmlatest.Options{})
+				srv.SetSplit(tc.split)
+				srv.Reply("EVALUATE t", document)
+				conn := openShort(t, srv, &tc.read)
+				// Twice: the first reply must leave the connection at the start
+				// of the second.
+				for range 2 {
+					rows, err := as.send(context.Background(), conn, "EVALUATE t")
+					if err != nil {
+						t.Fatalf("Query: %v", err)
+					}
+					checkBigRowset(t, rows, n)
 				}
-				checkBigRowset(t, rows, n)
-			}
-		})
-	}
+			})
+		}
+	})
 }
 
-// failingRows reads the rows of a reply that fails somewhere, in Query or
-// after it, and returns the error.
-func failingRows(t *testing.T, conn *xmla.Conn) (n int, err error) {
+// failingRows reads the rows of a reply, asked in the run's encoding, that
+// fails somewhere, in Query or after it, and returns the error.
+func failingRows(t *testing.T, as *encoding, conn *xmla.Conn) (n int, err error) {
 	t.Helper()
-	rows, err := conn.Query(context.Background(), "EVALUATE t")
+	rows, err := as.send(context.Background(), conn, "EVALUATE t")
 	if err == nil {
 		for rows.Next() {
 			n++
@@ -160,40 +164,42 @@ func failingRows(t *testing.T, conn *xmla.Conn) (n int, err error) {
 	if err == nil {
 		t.Fatalf("the rows ended cleanly after %d", n)
 	}
-	if _, again := conn.Query(context.Background(), "EVALUATE t"); again != xmla.ErrBroken {
+	if _, again := as.send(context.Background(), conn, "EVALUATE t"); again != xmla.ErrBroken {
 		t.Errorf("Query on the connection after the failure gave %v, want ErrBroken", again)
 	}
 	return n, err
 }
 
 func TestADamagedFrameOfAReplyIsAResponseError(t *testing.T) {
-	for name, damage := range map[string]xmlatest.Damage{
-		"the token does not match":       xmlatest.DamageToken,
-		"the data does not match":        xmlatest.DamageData,
-		"the message ends in the header": xmlatest.CutHeader,
-		"the message ends in the data":   xmlatest.CutData,
-		"the message ends in the token":  xmlatest.CutToken,
-	} {
-		for _, frame := range []int{1, 100} {
-			for _, record := range []int{0, 333} {
-				t.Run(fmt.Sprintf("%s, frame %d, records of %d", name, frame, record), func(t *testing.T) {
-					// The reply is compressed, in blocks of several frames
-					// each, so that the hundredth frame is well inside it
-					// and whole blocks come before.
-					srv := xmlatest.Start(t, xmlatest.Options{
-						BlockBytes: 1000, FrameBytes: 100, RecordBytes: record, ReplyDamage: damage, DamagedFrame: frame,
-					})
-					srv.Reply("EVALUATE t", bigRowset(2_000))
+	inBothEncodings(t, func(t *testing.T, as *encoding) {
+		for name, damage := range map[string]xmlatest.Damage{
+			"the token does not match":       xmlatest.DamageToken,
+			"the data does not match":        xmlatest.DamageData,
+			"the message ends in the header": xmlatest.CutHeader,
+			"the message ends in the data":   xmlatest.CutData,
+			"the message ends in the token":  xmlatest.CutToken,
+		} {
+			for _, frame := range []int{1, 100} {
+				for _, record := range []int{0, 333} {
+					t.Run(fmt.Sprintf("%s, frame %d, records of %d", name, frame, record), func(t *testing.T) {
+						// The reply is compressed, in blocks of several frames
+						// each, so that the hundredth frame is well inside it
+						// and whole blocks come before.
+						srv := xmlatest.Start(t, xmlatest.Options{
+							BlockBytes: 1000, FrameBytes: 100, RecordBytes: record, ReplyDamage: damage, DamagedFrame: frame,
+						})
+						srv.Reply("EVALUATE t", bigRowset(2_000))
 
-					n, err := failingRows(t, open(t, srv))
-					wantKind(t, err, xmla.Response)
-					if frame > 1 && n == 0 {
-						t.Error("no row of the frames before the damaged one was read")
-					}
-				})
+						n, err := failingRows(t, as, open(t, srv))
+						wantKind(t, err, xmla.Response)
+						if frame > 1 && n == 0 {
+							t.Error("no row of the frames before the damaged one was read")
+						}
+					})
+				}
 			}
 		}
-	}
+	})
 }
 
 // eofConn ends the stream after a number of bytes, as a server that went
@@ -217,25 +223,30 @@ func (c eofConn) Read(p []byte) (int, error) {
 
 // The message's own end is the server's doing; the socket's is not.
 func TestASocketThatClosesInsideAFrameIsAConnectionError(t *testing.T) {
-	srv := xmlatest.Start(t, xmlatest.Options{FrameBytes: 1000, RecordBytes: 1500})
-	srv.Reply("EVALUATE t", bigRowset(2_000))
-	for _, after := range []int{0, 1, 11, 30, 900, 1530, 20_000} {
-		t.Run(fmt.Sprint(after), func(t *testing.T) {
-			left := -1
-			cfg := config(srv)
-			cfg.Dial = func(ctx context.Context, network, addr string) (net.Conn, error) {
-				nc, err := (&net.Dialer{}).DialContext(ctx, network, addr)
-				return eofConn{nc, &left}, err
-			}
-			conn, err := xmla.Open(context.Background(), cfg)
-			if err != nil {
-				t.Fatalf("Open: %v", err)
-			}
-			defer func() { _ = conn.Close() }()
-			left = after
+	inBothEncodings(t, func(t *testing.T, as *encoding) {
+		srv := xmlatest.Start(t, xmlatest.Options{FrameBytes: 1000, RecordBytes: 1500})
+		srv.Reply("EVALUATE t", bigRowset(2_000))
+		for _, after := range []int{0, 1, 11, 30, 900, 1530, 3_000, 20_000} {
+			t.Run(fmt.Sprint(after), func(t *testing.T) {
+				if after == 20_000 && as.binary() {
+					t.Skip("the reply is shorter than this in binary XML: the cut after 3,000 bytes is inside it")
+				}
+				left := -1
+				cfg := config(srv)
+				cfg.Dial = func(ctx context.Context, network, addr string) (net.Conn, error) {
+					nc, err := (&net.Dialer{}).DialContext(ctx, network, addr)
+					return eofConn{nc, &left}, err
+				}
+				conn, err := xmla.Open(context.Background(), cfg)
+				if err != nil {
+					t.Fatalf("Open: %v", err)
+				}
+				defer func() { _ = conn.Close() }()
+				left = after
 
-			_, err = failingRows(t, conn)
-			wantKind(t, err, xmla.Connection)
-		})
-	}
+				_, err = failingRows(t, as, conn)
+				wantKind(t, err, xmla.Connection)
+			})
+		}
+	})
 }
