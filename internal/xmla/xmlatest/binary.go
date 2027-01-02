@@ -388,6 +388,11 @@ func (b *BinaryWriter) start(text string) {
 	}
 
 	if b.schema != nil || e.name.uri == nsSchema && e.name.local == "schema" {
+		if b.schema == nil {
+			// A rowset begins. Its columns are its own, and so is the place
+			// their names are declared at.
+			b.columns, b.byName, b.late = nil, map[string]int{}, false
+		}
 		b.schema = append(b.schema, schemaItem{true, e.name, attributes})
 		b.open = append(b.open, e)
 		if empty {
