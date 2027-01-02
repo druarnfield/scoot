@@ -151,6 +151,17 @@ func executeEnvelope(sessionID, database, statement string) []byte {
 // time limit of its own: a statement with no deadline waits as long as the
 // server is silent.
 func (c *Conn) Query(ctx context.Context, statement string) (*Rows, error) {
+	return c.QueryAs(ctx, statement, Text)
+}
+
+// QueryAs is Query with the statement's reply asked for in a response
+// encoding: text XML, as Query asks, or binary XML. The choice is the
+// statement's own: one connection may ask for a different one each time.
+//
+// It sets what is asked and not what is read. A server answers in what it
+// has, and the reply is read as what it says it is; the rows are the same
+// rows either way, but for what a Value says of itself (value.go).
+func (c *Conn) QueryAs(ctx context.Context, statement string, as Encoding) (*Rows, error) {
 	switch {
 	case c.closed:
 		return nil, errors.New("xmla: query on a closed connection")
@@ -175,7 +186,7 @@ func (c *Conn) Query(ctx context.Context, statement string) (*Rows, error) {
 	}
 	c.activity = ActivityStatement
 	st := c.begin(ctx)
-	rows, err := c.query(statement)
+	rows, err := c.query(statement, as)
 	if err != nil {
 		return nil, c.end(st, err)
 	}
@@ -199,13 +210,17 @@ func (c *Conn) fail(err error) error {
 	return err
 }
 
-func (c *Conn) query(statement string) (*Rows, error) {
-	if err := c.send(executeEnvelope(c.sessionID, c.database, statement)); err != nil {
+func (c *Conn) query(statement string, as Encoding) (*Rows, error) {
+	if err := c.sendAsking(executeEnvelope(c.sessionID, c.database, statement), as.asks()); err != nil {
 		return nil, err
 	}
-	message, err := c.receive()
+	// The reply is read as what its TYPE says, whatever was asked.
+	message, binary, err := c.receiveReply()
 	if err != nil {
 		return nil, err
+	}
+	if binary {
+		return c.readBinaryRowset(message)
 	}
 	return c.readRowset(message)
 }

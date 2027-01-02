@@ -1,8 +1,9 @@
 // Package binxml decodes a binary XML document, as Microsoft's [MS-BINXML]
 // ("SQL Server Binary XML Structure") lays one out, into a tree.
 //
-// It has one function, Decode: the bytes of a document in, the tree or an
-// error out. Section numbers in this package are [MS-BINXML]'s, and so are
+// It has two ways in: Decode, the bytes of a document in and the tree or an
+// error out, and Reader, which reads a document as it arrives, one item at a
+// time, and makes no tree (reader.go). Section numbers in this package are [MS-BINXML]'s, and so are
 // the names in capitals (SQL-INT, ELEMENT-TOKEN) and the names of the
 // grammar's rules (textdata, qname, content).
 //

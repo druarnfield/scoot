@@ -17,15 +17,15 @@ import (
 // comment, a processing instruction, a CDATA section and a namespace
 // declaration, whose text it makes.
 //
-// The zero value is a Reader with no source: Reset gives it one.
+// The zero value is a Reader with no source: Begin gives it one.
 type Reader struct {
 	s      scanner
 	headed bool // the header has been read
 }
 
-// Reset begins a new document, read from src. The Reader keeps its buffer.
+// Begin begins a new document, read from src. The Reader keeps its buffer.
 // src's end, io.EOF, is the document's.
-func (r *Reader) Reset(src io.Reader) {
+func (r *Reader) Begin(src io.Reader) {
 	r.s = scanner{in: input{doc: r.s.in.doc[:0], src: src}, names: r.s.names[:0], qnames: r.s.qnames[:0], prefixes: r.s.prefixes}
 	r.headed = false
 }

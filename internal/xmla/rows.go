@@ -35,7 +35,10 @@ type Rows struct {
 	names [][]byte // the element that carries each column
 	row   []Value
 	seen  []bool
-	open  []string // the elements to close after the rows, innermost last
+	// bin reads the rows of a reply that came as binary XML, and is nil for
+	// one that came as text: everything else here is the same for both.
+	bin  *binaryRows
+	open []string // the elements to close after the rows, innermost last
 
 	// report is what Exception and Messages elements among the rows said.
 	report report
@@ -108,6 +111,9 @@ func (r *Rows) More() bool {
 	if r.done || r.c.closed {
 		return false
 	}
+	if r.bin != nil {
+		return r.bin.more(r)
+	}
 	if r.ahead == nil {
 		form, name, _, err := r.nextElement(false)
 		r.ahead = &aheadTag{form: form, name: name, err: err}
@@ -151,6 +157,9 @@ const (
 
 // next reads one row into r.row, or the document's end.
 func (r *Rows) next() (bool, error) {
+	if r.bin != nil {
+		return r.bin.next(r)
+	}
 	var (
 		form int
 		name []byte
@@ -363,6 +372,9 @@ func (r *Rows) nextElement(inRow bool) (form int, name, attrs []byte, err error)
 // rest reads a reply to its end after the server has reported an error in
 // it. Rows after the report are not read.
 func (r *Rows) rest() error {
+	if r.bin != nil {
+		return r.bin.rest(r)
+	}
 	form, name, _, err := r.nextElement(false)
 	if err != nil {
 		return err

@@ -25,6 +25,9 @@ const (
 	// optionCompressedReply is RESP_XPRESS, the bit of OPTIONS that asks for
 	// a compressed reply ([MS-SSAS] 2.1.1), and that the server echoes.
 	optionCompressedReply = 0x10
+	// optionBinaryReply is RESP_SX, the bit that asks for a reply in binary
+	// XML, and the bit a reply sets when it is.
+	optionBinaryReply = 0x08
 
 	blockWindow  = 8192 // the furthest back a match may start
 	blockHashLen = 1 << 13

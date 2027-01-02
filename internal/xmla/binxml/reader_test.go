@@ -47,7 +47,7 @@ var arriving = map[string]func(document []byte) io.Reader{
 func decodeArriving(arrive func([]byte) io.Reader) func([]byte) (*Document, error) {
 	return func(document []byte) (*Document, error) {
 		var r Reader
-		r.Reset(arrive(document))
+		r.Begin(arrive(document))
 		return decodeFrom(&r.s)
 	}
 }
@@ -129,7 +129,7 @@ func TestTheReaderReadsRealRepliesCutAtEveryByte(t *testing.T) {
 			for cut := range len(document) {
 				_, want := scanToRefusal(t, document[:cut])
 				var r Reader
-				r.Reset(&inPieces{doc: document[:cut], n: 7})
+				r.Begin(&inPieces{doc: document[:cut], n: 7})
 				got := readToEnd(&r)
 				if (got == nil) != (want == nil) || got != nil && got.Error() != want.Error() {
 					t.Fatalf("cut at byte %d: the scanner over the bytes gave %v, and the Reader %v", cut, want, got)
@@ -155,7 +155,7 @@ func TestASourceThatFailsIsNotADocumentThatEnded(t *testing.T) {
 	}
 	for cut := range len(document) {
 		var r Reader
-		r.Reset(io.MultiReader(bytes.NewReader(document[:cut]), iotest.ErrReader(errLost)))
+		r.Begin(io.MultiReader(bytes.NewReader(document[:cut]), iotest.ErrReader(errLost)))
 		err := readToEnd(&r)
 		if err != errLost {
 			t.Fatalf("cut at byte %d by a source that failed, the Reader gave %v", cut, err)
@@ -174,11 +174,11 @@ func TestADocumentThatEndsIsToldFromOneRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	var r Reader
-	r.Reset(bytes.NewReader(document))
+	r.Begin(bytes.NewReader(document))
 	if err := readToEnd(&r); err != nil || r.Ended() {
 		t.Fatalf("the whole reply: %v, ended %v", err, r.Ended())
 	}
-	r.Reset(bytes.NewReader(document[:len(document)-1]))
+	r.Begin(bytes.NewReader(document[:len(document)-1]))
 	var refused *Error
 	if err := readToEnd(&r); !errors.As(err, &refused) || !r.Ended() || refused.Offset != len(document)-1 {
 		t.Fatalf("a reply short of its last byte: %v, ended %v", err, r.Ended())
@@ -186,7 +186,7 @@ func TestADocumentThatEndsIsToldFromOneRefused(t *testing.T) {
 	// 0xFF is no token of the grammar.
 	damaged := bytes.Clone(document)
 	damaged[len(damaged)-1] = 0xFF
-	r.Reset(bytes.NewReader(damaged))
+	r.Begin(bytes.NewReader(damaged))
 	if err := readToEnd(&r); !errors.As(err, &refused) || r.Ended() || refused.Offset != len(document)-1 {
 		t.Fatalf("a reply whose last byte is no token: %v, ended %v", err, r.Ended())
 	}
@@ -213,7 +213,7 @@ func TestTheReaderGivesAValueAsItsStoredBytes(t *testing.T) {
 	document := bin(t, header, nameDef("root"), nameDef("a"), "EF 00 00 01", "EF 00 00 02",
 		"F8 01", "F6 02", "11", td("x"), "F5", "02 07 00 00 00", "F3", td("c"), "F7")
 	var r Reader
-	r.Reset(&inPieces{doc: document, n: 1})
+	r.Begin(&inPieces{doc: document, n: 1})
 	type seen struct {
 		kind ItemKind
 		name string
@@ -272,7 +272,7 @@ func TestTheReaderHoldsWhatItReadsAndNotTheReply(t *testing.T) {
 	doc.WriteByte(0xF7)
 	var r Reader
 	n := allocated(func() {
-		r.Reset(bytes.NewReader(doc.Bytes()))
+		r.Begin(bytes.NewReader(doc.Bytes()))
 		if err := readToEnd(&r); err != nil {
 			t.Fatal(err)
 		}

@@ -28,7 +28,7 @@ func (p *peer) stream(write func(w io.Writer) error, contentType string) error {
 	p.s.mu.Lock()
 	split := p.s.split
 	p.s.mu.Unlock()
-	contentType, options := p.replyAs(contentType)
+	contentType, options, binary := p.replyAs(contentType)
 	frame := split.FrameBytes
 	if frame <= 0 {
 		frame = SSASFrameBytes
@@ -37,10 +37,21 @@ func (p *peer) stream(write func(w io.Writer) error, contentType string) error {
 		p: p, split: split, contentType: contentType, options: options,
 		plain: make([]byte, 0, min(frame, 0xFFFF)),
 	}
-	if options != 0 {
+	if options&optionCompressedReply != 0 {
 		w.block = make([]byte, 0, p.blockBytes())
 	}
-	if err := write(w); err != nil {
+	if binary {
+		// The writer is closed also when the reply is cut, so that a cut
+		// reply sends its start.
+		b := NewBinaryWriter(w, p.s.opts.BinaryReplies)
+		err := write(b)
+		if closed := b.Close(); err == nil {
+			err = closed
+		}
+		if err != nil {
+			return err
+		}
+	} else if err := write(w); err != nil {
 		return err
 	}
 	if err := w.compress(); err != nil {

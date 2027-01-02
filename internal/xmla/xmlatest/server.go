@@ -98,6 +98,16 @@ type Options struct {
 	// was seen to. A reply given a TYPE by LoginContentType or ContentType is
 	// sent as it is written, whatever was asked.
 	NoCompression bool
+	// NoBinaryXML is a server with binary XML switched off: it answers a
+	// request that asks for a binary XML reply in text, as SSAS does with
+	// EnableBinaryXML set to 0. Without it the fake answers a request that
+	// asks for binary XML with the reply written again by Binary, which
+	// departs from what SSAS would send where BinaryReplies says. A reply
+	// given a TYPE by ContentType is sent as it is written.
+	NoBinaryXML bool
+	// BinaryReplies says where the fake's binary XML replies depart from
+	// the server's.
+	BinaryReplies BinaryOptions
 	// BlockBytes is the most original data put in one compression block.
 	// Zero is SSASBlockBytes, what SSAS sends.
 	BlockBytes int
@@ -163,6 +173,9 @@ type Stats struct {
 	// CompressedReplies those of them sent compressed. What ReplyRaw set is
 	// not counted.
 	Replies, CompressedReplies int
+	// BinaryReplies are the replies sent as binary XML because their
+	// request asked.
+	BinaryReplies int
 	// Cancels counts the requests that carried an XMLA Cancel command, and
 	// TimeoutProperties those that carried a Timeout property.
 	Cancels, TimeoutProperties int
@@ -290,10 +303,21 @@ type reply struct {
 	// badBlock, when set, is the compression block, from 1, sent as one
 	// that does not decompress.
 	badBlock int
+	// binary, when set, is what is sent when the reply goes out as binary
+	// XML, in place of the document written again.
+	binary []byte
 	// stream, when set, writes the document in place of document.
 	stream func(w io.Writer) error
 	// recorded, when set, is played back in place of document (recorded.go).
 	recorded *Recorded
+}
+
+// ReplyInBinary is Reply with the bytes the statement is answered with when
+// the reply goes out as binary XML: a reply a real server sent, say, beside
+// its text twin. They are sent as they are, whatever Options.BinaryReplies
+// says.
+func (s *Server) ReplyInBinary(statement, document string, binary []byte) {
+	s.setReply(statement, reply{document: document, binary: binary})
 }
 
 func (s *Server) setReply(statement string, r reply) {
@@ -398,6 +422,8 @@ type peer struct {
 	blocks  []byte // the compression blocks of the reply being sent
 	// badBlock is reply.badBlock for the reply about to be sent.
 	badBlock int
+	// binary is reply.binary for the reply about to be sent.
+	binary []byte
 }
 
 func (s *Server) serve(conn net.Conn) {
@@ -578,7 +604,7 @@ func (p *peer) answer(body []byte) bool {
 			// the socket.
 			return p.send(r.document, o.ContentType, false, o.ReplyDamage, o.DamagedFrame) == nil
 		}
-		p.badBlock = r.badBlock
+		p.badBlock, p.binary = r.badBlock, r.binary
 		return p.send(r.document, o.ContentType, true, o.ReplyDamage, o.DamagedFrame) == nil
 	}
 	return p.write(envelope("", empty), o.ContentType) == nil
@@ -661,11 +687,22 @@ func (p *peer) send(document, contentType string, end bool, damage Damage, frame
 	if document == "" && !end {
 		return nil
 	}
-	contentType, options := p.replyAs(contentType)
+	contentType, options, binary := p.replyAs(contentType)
 	badBlock := p.badBlock
 	p.badBlock = 0
 	plain := []byte(document)
-	if options != 0 && len(plain) > 0 {
+	given := p.binary
+	p.binary = nil
+	switch {
+	case binary && given != nil:
+		plain = given
+	case binary:
+		var err error
+		if plain, err = Binary(document, p.s.opts.BinaryReplies); err != nil {
+			return err
+		}
+	}
+	if options&optionCompressedReply != 0 && len(plain) > 0 {
 		p.blocks = p.blocks[:0]
 		for i, part := range chunks(plain, p.blockBytes(), SSASBlockBytes) {
 			if i+1 == badBlock {
@@ -738,26 +775,38 @@ func (p *peer) sendMessage(plain []byte, contentType string, options byte, end b
 	return nil
 }
 
-// replyAs counts one reply and says what it is sent as: its TYPE, and the
-// OPTIONS byte that echoes what was granted. A reply is compressed when its
-// request asked, the server has compression, it is not the first of its
-// connection and no test gave it a TYPE of its own.
-func (p *peer) replyAs(contentType string) (string, byte) {
+// replyAs counts one reply and says what it is sent as: its TYPE, the
+// OPTIONS byte that echoes what was granted, and whether it is written
+// again as binary XML. Each of the two is granted by itself (spec #581,
+// section 3). A reply is compressed when its request asked, the server has
+// compression, it is not the first of its connection and no test gave it a
+// TYPE of its own; it is binary XML when its request asked, the server has
+// binary XML and no test gave it a TYPE.
+func (p *peer) replyAs(contentType string) (mediaType string, options byte, binary bool) {
 	p.replies++
 	compress := contentType == "" && p.asked&optionCompressedReply != 0 && !p.s.opts.NoCompression && p.replies > 1
+	binary = contentType == "" && p.asked&optionBinaryReply != 0 && !p.s.opts.NoBinaryXML
 	p.s.count(func(st *Stats) {
 		st.Replies++
 		if compress {
 			st.CompressedReplies++
 		}
+		if binary {
+			st.BinaryReplies++
+		}
 	})
-	switch {
-	case compress:
-		return ContentTypeCompressed, optionCompressedReply
-	case contentType == "":
-		return "text/xml", 0
+	if contentType != "" {
+		return contentType, 0, false
 	}
-	return contentType, 0
+	switch {
+	case compress && binary:
+		return ContentTypeBinaryCompressed, optionCompressedReply | optionBinaryReply, true
+	case compress:
+		return ContentTypeCompressed, optionCompressedReply, false
+	case binary:
+		return ContentTypeBinary, optionBinaryReply, true
+	}
+	return "text/xml", 0, false
 }
 
 // blockBytes is the most original data of one compression block.

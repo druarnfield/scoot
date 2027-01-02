@@ -183,8 +183,8 @@ func TestALoginThatDoesNotEndWithAnEmptyHandshakeFailsOpen(t *testing.T) {
 
 // Spec #123 section 4, "Content types", and spec #581 section 3: the decode
 // stage is chosen from each message's DIME type, login included. Text XML
-// and compressed text XML are read; binary XML is refused until it has a
-// reader.
+// and compressed text XML are read; binary XML is read only of a statement's
+// reply, which alone asks for it, and is refused of any other message.
 func TestAReplyInBinaryXMLIsRefused(t *testing.T) {
 	cases := map[string]xmlatest.Options{
 		"binary, during login":     {LoginContentType: "application/sx"},

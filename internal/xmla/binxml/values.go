@@ -41,7 +41,7 @@ const (
 	shapeFixed           // a number of bytes the type sets
 	shapeText            // a length in UTF-16 code units, and the units
 	shapeCodePage        // a length in bytes, a code page's number and the string's bytes
-	shapeBlob            // a length in bytes, and the bytes
+	shapeBytes           // a length in bytes, and the bytes
 	decimal              // 2.3.5
 	dateTime             // 2.3.14
 	smallDateTime        // 2.3.14
@@ -80,8 +80,8 @@ var layouts = func() (all [256]layout) {
 	set(layout{shape: shapeText}, SQLNChar)
 	set(layout{shape: shapeCodePage, long: true}, SQLVarChar, SQLText)
 	set(layout{shape: shapeCodePage}, SQLChar)
-	set(layout{shape: shapeBlob, long: true}, SQLVarBinary, SQLImage)
-	set(layout{shape: shapeBlob}, SQLBinary, SQLUDT, XSDBinHex, XSDBase64)
+	set(layout{shape: shapeBytes, long: true}, SQLVarBinary, SQLImage)
+	set(layout{shape: shapeBytes}, SQLBinary, SQLUDT, XSDBinHex, XSDBase64)
 	set(layout{shape: dateTime}, SQLDateTime)
 	set(layout{shape: smallDateTime}, SQLSmallDateTime)
 	set(layout{shape: packedDate}, XSDDateType)
@@ -111,7 +111,7 @@ func (s *scanner) value(typ Type, at int) (Item, error) {
 		if n, err = s.length(l.long, l.what); err == nil {
 			item.Raw, err = s.units(n, l.what)
 		}
-	case shapeBlob:
+	case shapeBytes:
 		var n uint64
 		if n, err = s.length(l.long, l.what); err == nil {
 			item.Raw, err = s.in.take(n, l.what)
