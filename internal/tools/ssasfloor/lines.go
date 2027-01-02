@@ -52,6 +52,8 @@ type arm struct {
 	kind    kind
 	program string // a build's, in the folder of the builds
 	drops   bool   // it lands nothing, so it has no digest to give
+	splits  bool   // the build that measures: it says where its read's time went, and hears the reply below the seal
+	played  bool   // it reads the line's recorded reply from a sender on this machine, and not the server
 }
 
 var (
@@ -61,6 +63,14 @@ var (
 
 	releasedLinux  = arm{name: "0.3.2 on Linux", kind: wsl, program: "read-0.3.2"}
 	thisBuildLinux = arm{name: "this build on Linux", kind: wsl, program: "read-this-build"}
+
+	// The arms of a line of the headroom (headroom.go). The headroom is of
+	// the build the ratio is of, from the server and from the playback. The
+	// build that measures is this build too, made with the tag
+	// scoot_readsplit, and no headroom and no ratio is of it.
+	measured           = arm{name: "this build, measuring", program: "read-split", splits: true}
+	playedBack         = arm{name: "this build from the playback", program: "read-this-build", played: true}
+	playedBackMeasured = arm{name: "this build from the playback, measuring", program: "read-split", splits: true, played: true}
 )
 
 // line is a statement read by its arms, in so many counted rounds. Every
@@ -72,6 +82,7 @@ type line struct {
 	rounds   int
 	mbit     float64 // above 0, the arms read through a relay that holds them to this many Mbit/s
 	reported bool    // held to nothing, now and later
+	headroom bool    // one of the floor's statements beside its playback: held to nothing, in the job of the floor's statements
 }
 
 // title is the line's name in the job, and what STATEMENT= takes.
@@ -92,16 +103,22 @@ var (
 	bothBuilds      = []arm{released, thisBuild}
 	besideADriver   = []arm{driver, thisBuild}
 	bothLinuxBuilds = []arm{releasedLinux, thisBuildLinux}
+	// The build that measures is first: its read that is not counted
+	// records the reply that the two after this build's are sent.
+	besidePlayback = []arm{measured, thisBuild, playedBack, playedBackMeasured}
 )
 
 const (
 	throughRelay = "at 100 Mbit/s"
 	withDriver   = "beside the .NET driver"
 	fromWSL      = "from Linux"
+	withPlayback = "beside its playback"
 )
 
-// lines are the four statements of the floor, and then what is reported
-// beside them and held to nothing (the SSAS reader spec, section 11). The
+// lines are the four statements of the floor, each of them again beside its
+// playback (#618), and then what is reported beside them and held to nothing
+// (the SSAS reader spec, section 11). The lines beside a playback come after
+// the four, so that no read of a ratio comes after one of them. The
 // driver pays over a second a process for its start, so it is read on the
 // four statements alone: each takes it more than 4 seconds. The line from
 // Linux is the last of its mode, so that WSL's virtual machine runs beside no
@@ -117,6 +134,11 @@ var lines = []line{
 	{statement: tabularEmpty, arms: bothBuilds, rounds: 5},
 	{statement: cubeDense, arms: bothBuilds, rounds: 5},
 	{statement: cubeEmpty, arms: bothBuilds, rounds: 5},
+
+	{statement: tabularDense, how: withPlayback, arms: besidePlayback, rounds: 3, headroom: true},
+	{statement: tabularEmpty, how: withPlayback, arms: besidePlayback, rounds: 3, headroom: true},
+	{statement: cubeDense, how: withPlayback, arms: besidePlayback, rounds: 3, headroom: true},
+	{statement: cubeEmpty, how: withPlayback, arms: besidePlayback, rounds: 3, headroom: true},
 
 	{statement: tabularDense, how: throughRelay, arms: bothBuilds, rounds: 3, mbit: 100, reported: true},
 	{statement: tabularDense, how: withDriver, arms: besideADriver, rounds: 3, reported: true},
@@ -135,7 +157,7 @@ var lines = []line{
 // The parts of a mode's lines, a job each: all of a mode's in one job take
 // over 30 minutes.
 const (
-	partFloor    = "floor"    // the floor's statements
+	partFloor    = "floor"    // the floor's statements, and each beside its playback
 	partReported = "reported" // what is held to nothing
 )
 

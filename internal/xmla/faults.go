@@ -203,7 +203,9 @@ var errCut error = &socketError{fmt.Errorf("the server closed the connection ins
 type socketReader struct{ r io.Reader }
 
 func (s socketReader) Read(p []byte) (int, error) {
+	was := enter(PartWire)
 	n, err := s.r.Read(p)
+	leave(was)
 	if err != nil && err != io.EOF {
 		err = &socketError{err}
 	}

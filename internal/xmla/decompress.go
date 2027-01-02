@@ -97,7 +97,9 @@ func (b *blockReader) reset(r io.Reader) {
 func (b *blockReader) Read(p []byte) (int, error) {
 	for len(b.rest) == 0 {
 		if b.err == nil {
+			was := enter(PartDecompress)
 			b.err = b.next()
+			leave(was)
 		}
 		if b.err != nil {
 			return 0, b.err

@@ -18,6 +18,10 @@ var errNoCPU = errors.New("the server's CPU cannot be read, so the timing stoppe
 // and after.
 func withCPU(read reader, used func() (float64, error)) reader {
 	return func(l line, a arm, digest bool) (reading, error) {
+		if a.played {
+			// The server has no part in it.
+			return read(l, a, digest)
+		}
 		before, err := used()
 		if err != nil {
 			return reading{}, fmt.Errorf("%w: %w", errNoCPU, err)
