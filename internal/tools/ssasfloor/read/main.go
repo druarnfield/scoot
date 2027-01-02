@@ -8,6 +8,10 @@
 // floor-build.sh). So it may use only what both have of the packages it
 // imports, and it asks for nothing: each build reads on its own default path.
 //
+// A third build, of this checkout with the tag scoot_readsplit, also says
+// where the read's time went and records the reply (split_on.go). Its file
+// is in no other build, so it may use what the release does not have.
+//
 // The account is SCOOT_TEST_SSAS_USER and SCOOT_TEST_SSAS_PASSWORD, as the
 // live suite's is.
 package main
@@ -43,6 +47,10 @@ type request struct {
 	language           string // dax or mdx
 	digest             bool
 	temporaryDirectory string // DuckDB's
+	// record, when set, is the file the reply is written to as it arrived
+	// below its decode stage, for the floor to play back. Only the build
+	// that measures records (split_on.go).
+	record string
 }
 
 // result is what the floor's program reads back (ssasfloor.reading).
@@ -56,6 +64,38 @@ type result struct {
 	// landed: the digest comes after.
 	PeakMemory int64  `json:"peak_memory"`
 	Digest     string `json:"digest,omitempty"`
+	// Split and Below are the build's that measures, which is made with the
+	// tag scoot_readsplit (split_on.go), and nil from any other.
+	Split *split `json:"split,omitempty"`
+	Below *below `json:"below,omitempty"`
+}
+
+// split is where a read's time went: how often the read was found in each
+// of its parts, by a goroutine that looked about every millisecond, from
+// opening the connection to the last row landed.
+type split struct {
+	// Samples is how many times it looked. Parts are all of them, by the
+	// part the reading goroutine was in: wire, unseal, decompress, xml,
+	// values, batch, handing and other.
+	Samples int64            `json:"samples"`
+	Parts   map[string]int64 `json:"parts"`
+	// DuckDB is the other side of the hand-off, for the samples of the
+	// extract alone: waiting for a batch, copying one into its chunk, or at
+	// DuckDB's own work.
+	DuckDB map[string]int64 `json:"duckdb"`
+	// Steps are the seconds of connect, open and extract.
+	Steps map[string]float64 `json:"steps"`
+}
+
+// below is the statement's reply as it arrived below its decode stage, on a
+// read that sums up what landed: the digest of its frames and of the sizes
+// of its DIME records, in the form of a recording.
+type below struct {
+	SHA256  string `json:"sha256"`
+	Type    string `json:"type"`
+	Bytes   int64  `json:"bytes"` // of the frames' plaintext
+	Frames  int    `json:"frames"`
+	Records int    `json:"records"`
 }
 
 func main() {
@@ -66,6 +106,7 @@ func main() {
 	flag.StringVar(&r.database, "database", "", "the database")
 	flag.StringVar(&r.language, "language", "mdx", "the statement's language, mdx or dax")
 	flag.BoolVar(&r.digest, "digest", false, "sum up the extract table, after the clock has stopped")
+	flag.StringVar(&r.record, "record", "", "the file to record the reply in, as it arrived below its decode stage; the build that measures alone")
 	flag.Parse()
 	if err := run(r); err != nil {
 		fmt.Fprintln(os.Stderr, "read:", err)
@@ -96,6 +137,11 @@ func run(r request) error {
 // its time would be of two.
 func read(ctx context.Context, r request) (result, error) {
 	res := result{Commit: commit}
+	measured, err := measure(r)
+	if err != nil {
+		return res, err
+	}
+	defer measured.end()
 	db, err := duck.Open(ctx, duck.Options{TempDir: r.temporaryDirectory})
 	if err != nil {
 		return res, err
@@ -118,19 +164,26 @@ func read(ctx context.Context, r request) (result, error) {
 	progress := extract.Progress{Retried: func(again extract.Retry) { retried.Store(&again) }}
 
 	started := time.Now()
+	measured.step(stepConnect)
 	conn, err := extract.Connect(ctx, db, src, lookup, extract.ConnectOptions{Retry: true, Progress: progress})
 	if err != nil {
 		return res, err
 	}
 	defer conn.Close()
+	measured.step(stepOpen)
 	query, err := conn.Open(ctx, extract.Query{Statement: r.statement, Language: r.language}, extract.Options{Progress: progress})
 	if err != nil {
 		return res, err
 	}
 	res.Columns = len(query.Columns())
+	measured.step(stepExtract)
 	res.Rows, err = query.Extract(ctx, "extract")
 	res.Seconds = time.Since(started).Seconds()
+	measured.step(stepDone)
 	if err != nil {
+		return res, err
+	}
+	if err := measured.result(&res); err != nil {
 		return res, err
 	}
 	if again := retried.Load(); again != nil {

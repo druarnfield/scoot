@@ -216,12 +216,32 @@ func TestARecordedReplyIsPlayedBackAsItWasHeard(t *testing.T) {
 	}
 	was := read(first)
 
+	// Through a file, as the floor keeps it.
+	var file bytes.Buffer
+	w, err := xmlatest.NewRecordedWriter(&file, was.Type)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range was.Records {
+		_ = w.Record(n)
+	}
+	for _, f := range was.Frames {
+		_ = w.Frame(f)
+	}
+	kept, err := xmlatest.ReadRecorded(&file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := xmlatest.ReadRecorded(strings.NewReader("<xml/> and not a recording")); err == nil {
+		t.Error("a file that is no recording was read as one")
+	}
+
 	second, err := xmlatest.Serve(xmlatest.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(second.Close)
-	if err := second.Replay("SELECT it", &was.Recorded); err != nil {
+	if err := second.Replay("SELECT it", kept); err != nil {
 		t.Fatal(err)
 	}
 	again := read(second)

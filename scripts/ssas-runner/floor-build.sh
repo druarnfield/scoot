@@ -5,9 +5,11 @@
 # for the machine it runs on, into the folder OUTPUT: read-0.3.2, the release
 # the floor is measured against, and read-this-build, this checkout. Both are
 # the one program internal/tools/ssasfloor/read, laid over a copy of the
-# release's tag for the first. It needs a C compiler, as scoot does.
+# release's tag for the first. A third, read-split, is this checkout with the
+# build tag scoot_readsplit: it says where a read's time goes and records a
+# reply, and no ratio is of it. It needs a C compiler, as scoot does.
 set -euo pipefail
-[ $# -eq 1 ] || { sed -n '2,8p' "$0"; exit 2; }
+[ $# -eq 1 ] || { sed -n '2,10p' "$0"; exit 2; }
 release=v0.3.2
 program=internal/tools/ssasfloor/read
 
@@ -26,10 +28,11 @@ mkdir -p "$copy/$program"
 cp "$program"/*.go "$copy/$program/"
 rm "$copy/$program"/*_test.go
 
-# build CHECKOUT NAME COMMIT: as scripts/build-windows.sh builds scoot.exe.
+# build CHECKOUT NAME COMMIT [TAGS]: as scripts/build-windows.sh builds scoot.exe.
 build() {
-  (cd "$1" && CGO_ENABLED=1 go build -trimpath -buildvcs=false -ldflags="-s -w -X main.commit=$3" -o "$out/$2$(go env GOEXE)" "./$program")
+  (cd "$1" && CGO_ENABLED=1 go build -trimpath -buildvcs=false -tags "${4:-}" -ldflags="-s -w -X main.commit=$3" -o "$out/$2$(go env GOEXE)" "./$program")
   echo "$2 is built of $3"
 }
 build "$copy" "read-${release#v}" "$(git rev-parse --short=12 "$release^{commit}")"
 build "$root" read-this-build "$(git describe --always --abbrev=12 --exclude='*' --dirty)"
+build "$root" read-split "$(git describe --always --abbrev=12 --exclude='*' --dirty)" scoot_readsplit
