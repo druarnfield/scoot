@@ -289,6 +289,11 @@ func TestDocsCoverTheSSASSource(t *testing.T) {
 			"overrides":                  {"names the target column"},
 			"undeclared overrides":       {"as the server printed it", "Date cells only"},
 			"where an override converts": {"extract_failed", "check_failed", "in the check stage"},
+			"a real, a NaN and negative zero": {
+				"The real itself, widened to a double", "`0.10000000149011612`", "`0.100000001`",
+				"one NaN whatever the server held", "The sign of a zero is not kept",
+				"A 4-byte real lands another value than it did in releases up to 0.3.2",
+			},
 		}},
 		{"docs/reference/ssas-statements.md", map[string][]string{
 			"date forms tried": {"each selected its one date"},
