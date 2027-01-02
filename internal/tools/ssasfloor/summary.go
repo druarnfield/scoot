@@ -119,7 +119,7 @@ func summarise(done []outcome, versions map[arm]string, processor string) string
 // times are the cells of a line's two times and its ratio.
 func times(o outcome) string {
 	took := func(a arm) float64 { return middle(o.figures(a.name, func(r reading) float64 { return r.Seconds })) }
-	this := o.arms[len(o.arms)-1]
+	this := o.last()
 	ratios := o.ratios(this.name)
 	return fmt.Sprintf("%.2f s | %.2f s | %.2f (%.2f to %.2f)", took(o.arms[0]), took(this), middle(ratios), ratios[0], ratios[len(ratios)-1])
 }
@@ -137,7 +137,7 @@ func notes(reported []outcome) string {
 				return middle(o.figures(a.name, func(r reading) float64 { return float64(r.Carried) })) / 1e6
 			}
 			fmt.Fprintf(&b, "- %s: both builds read through a relay on this machine that holds what it forwards to %v Mbit/s. It holds bandwidth only, with no latency and no loss. It carried %.0f MB for %s and %.0f MB for %s.\n",
-				o.title(), o.mbit, carried(o.arms[0]), o.arms[0].name, carried(thisBuild), thisBuild.name)
+				o.title(), o.mbit, carried(o.arms[0]), o.arms[0].name, carried(o.last()), o.last().name)
 		}
 		if o.arms[0].kind == wsl {
 			fmt.Fprintf(&b, "- %s: both builds are Linux binaries under WSL 2 on this machine, and reach the server over the virtual network between the two.\n", o.title())

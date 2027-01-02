@@ -89,3 +89,22 @@ func TestTheLinuxLineIsOfTheTwoLinuxBuilds(t *testing.T) {
 		}
 	}
 }
+
+// A line's last arm is this build's, on Linux too: what the relay carried is
+// told of the arms the line has.
+func TestTheRelaysNoteIsOfTheLinesOwnArms(t *testing.T) {
+	relayed := line{statement: grid.statement, how: throughRelay, arms: bothLinuxBuilds, rounds: 3, mbit: 100, reported: true}
+	text, err := floor([]line{relayed}, func(_ line, a arm, _ bool) (reading, error) {
+		r := reading{Rows: 10, Columns: 5, Seconds: 12, PeakMemory: 100 << 20, Digest: "same", Carried: 1_250_000_000}
+		if a == thisBuildLinux {
+			r.Carried = 75_000_000
+		}
+		return r, nil
+	}, "A Processor 9000", &strings.Builder{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "1250 MB for 0.3.2 on Linux and 75 MB for this build on Linux"; !strings.Contains(text, want) {
+		t.Errorf("the summary does not contain %q:\n%s", want, text)
+	}
+}

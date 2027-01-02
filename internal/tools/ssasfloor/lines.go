@@ -77,6 +77,9 @@ type line struct {
 // title is the line's name in the job, and what STATEMENT= takes.
 func (l line) title() string { return strings.TrimSpace(l.name + " " + l.how) }
 
+// last is the line's arm that is this build's.
+func (l line) last() arm { return l.arms[len(l.arms)-1] }
+
 var (
 	tabularDense    = statement{tabular, "dense", "bench", "tabular-dense.mdx", 1_000_000}
 	tabularEmpty    = statement{tabular, "mostly empty", "bench", "tabular-mostly-empty.mdx", 1_000_000}
