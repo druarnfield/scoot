@@ -63,7 +63,8 @@
 // and a nested document (2.1.9).
 //
 // Section 2 lets a parser set limits. Decode bounds how deep elements nest,
-// and the bound is not under 100.
+// and the bound is not under 100. It also bounds how long a name is, how
+// many names are defined, and their size together.
 package binxml
 
 import (

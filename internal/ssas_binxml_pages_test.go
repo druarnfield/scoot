@@ -185,6 +185,19 @@ func latin1(b []byte) string {
 	return string(runes)
 }
 
+// The file handed to the cases' author names every kind of limit the decoder
+// has, and the one figure a case must keep under.
+func TestTheDecodersInterfaceNamesItsLimits(t *testing.T) {
+	t.Parallel()
+	comment, _, found := strings.Cut(readDoc(t, "internal/xmla/binxml/binxml.go"), "\npackage binxml\n")
+	_, limits, said := strings.Cut(comment, "Section 2 lets a parser set limits.")
+	if !found || !said {
+		t.Fatal("the comment of binxml.go does not say that a parser sets limits")
+	}
+	holds(t, "the limits of binxml.go", strings.Join(strings.Fields(strings.ReplaceAll(limits, "//", " ")), " "),
+		"the bound is not under 100", "how long a name is", "how many names are defined", "their size together")
+}
+
 // The notes on the pin test name every folder that it passes over.
 func TestTheBuildNotesSayWhatThePinTestPassesOver(t *testing.T) {
 	t.Parallel()
