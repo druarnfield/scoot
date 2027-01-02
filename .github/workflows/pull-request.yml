@@ -76,6 +76,13 @@ jobs:
       # No database is started, so the tests that need one skip themselves.
       - name: Go tests that need no database
         run: make test
+      # The cases of Microsoft's documents are made by a program in a module
+      # of its own: this runs it again and compares. It is switched on by the
+      # module being there, and the Go test of the cases fails from then on
+      # when no case ran.
+      - name: The documents' cases are what their program makes
+        if: ${{ hashFiles('harness/ssas-documents/go.mod') != '' }}
+        run: make test-xmla-documents
 
   # The heavy jobs: this one, the changed drivers, the race detector and
   # Windows. Each has the same condition. It runs when `What changed` did not

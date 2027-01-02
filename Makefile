@@ -69,7 +69,7 @@ GOLANGCI_LINT_PLATFORM := $(shell go env GOOS)_$(shell go env GOARCH)
 GOLANGCI_LINT_ARCHIVE   = golangci-lint-$(GOLANGCI_LINT_VERSION)-$(subst _,-,$(GOLANGCI_LINT_PLATFORM))
 GOLANGCI_LINT           = $(CURDIR)/.cache/bin/golangci-lint-$(GOLANGCI_LINT_VERSION)
 
-.PHONY: check lint lint-workflows lint-shell test-lint test-databases test-agents test-documents-only test-set-version set-version test-dev-servers test-cold-read test-dataset third-party schemas licences test databases databases-fixtures databases-guard databases-logs databases-down database-codepage database-codepage-stop test-integration test-crash test-race test-one test-one-codepage test-one-usage save-records test-oracle-floor test-mssql-write-floor test-csv-read-floor test-excel-read-floor measure-run-record measure-merge measure-sweep measure-sweep-large measure-sweep-far measure-sweep-dev-servers measure-oracle-fetch measure-oracle-fetch-dev-servers image test-image test-upgrade test-ssas test-ssas-large test-ssas-dropped test-ssas-parity bench-ssas bench-ssas-compare bench-ssas-profile proof-workbooks
+.PHONY: check lint lint-workflows lint-shell test-lint test-databases test-agents test-documents-only test-set-version set-version test-dev-servers test-cold-read test-dataset third-party schemas licences test databases databases-fixtures databases-guard databases-logs databases-down database-codepage database-codepage-stop test-integration test-crash test-race test-one test-one-codepage test-one-usage save-records test-oracle-floor test-mssql-write-floor test-csv-read-floor test-excel-read-floor measure-run-record measure-merge measure-sweep measure-sweep-large measure-sweep-far measure-sweep-dev-servers measure-oracle-fetch measure-oracle-fetch-dev-servers image test-image test-upgrade test-ssas test-ssas-large test-ssas-dropped test-ssas-parity test-xmla-documents bench-ssas bench-ssas-compare bench-ssas-profile proof-workbooks
 
 # The build tag that puts the crash-safety tests' stage points into scoot.
 # Nothing that is released is built with it.
@@ -469,6 +469,11 @@ test-ssas-large:
 ## test-ssas-dropped: runs from the SSAS test VM into the test SQL Server: one whose socket is cut, and which recovers, and merges that load and load again
 test-ssas-dropped: databases
 	@$(DATABASE_ENV) $(SSAS_VM) go test -count=1 -v -timeout 30m -run '^TestVM' ./internal/engine/local
+
+## test-xmla-documents: the committed cases of Microsoft's documents (internal/xmla/testdata/documents) are what the harness's program (harness/ssas-documents) makes, after the script's own test; it needs no server
+test-xmla-documents:
+	scripts/ssas-documents_test.sh
+	scripts/ssas-documents.sh
 
 # PARITY is what follows the harness's query set: -timed, -profile FILE or
 # -verdict (_parity/README.md).
