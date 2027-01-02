@@ -223,7 +223,7 @@ What is measured is declared in `internal/tools/ssasfloor/lines.go`.
 
 ### What it has measured
 
-The four jobs run side by side. A job of the floor's statements took 9 to 14 minutes, and one of what is reported 19 to 23.
+The four jobs run side by side, after the minute that the Linux binaries take to build. A job of the floor's statements took 9 to 15 minutes. One of what is reported took 19 to 23 before it had the line from Linux, and 26 and 28 and a half with it.
 
 Compressed text, read by the text reader (#585, at `0659f38`, Actions runs 53232357494 and 53232358220, the middle of the rounds):
 
@@ -252,6 +252,17 @@ Compressed text, read by the text reader (#585, at `0659f38`, Actions runs 53232
 | Multidimensional, `DAX customers table` | 0.3.2 | 0.59 | 0.61 |
 
 The reported jobs drew an Intel Xeon Platinum 8573C in attempt 1. In attempt 2 they drew an AMD EPYC 9V74 (Tabular) and a 9V45 (Multidimensional).
+
+The line from Linux, by the same reader (#586, at `da51c0e`, Actions runs 53238637817 and 53238637878, the middle of three rounds). Both builds landed the same digest each time:
+
+| `dense from Linux` | Attempt | Processor | 0.3.2 on Linux | That build on Linux | Ratio, middle (least to most) |
+|---|---|---|---|---|---|
+| Tabular | 1 | Intel Xeon Platinum 8573C | 24.55 s | 15.29 s | 0.63 (0.61 to 0.63) |
+| | 2 | AMD EPYC 7763 | 29.76 s | 16.40 s | 0.55 (0.53 to 0.56) |
+| Multidimensional | 1 | AMD EPYC 7763 | 30.44 s | 15.38 s | 0.50 (0.49 to 0.51) |
+| | 2 | Intel Xeon Platinum 8573C | 26.25 s | 13.91 s | 0.53 (0.52 to 0.54) |
+
+Setting up WSL 2 took 48 to 57 seconds in those four jobs, 30 to 37 of them the update of WSL.
 
 An earlier run, 53221927955, measured a build whose reader was still 0.3.2's own, so its ratios show how far two equal sides can stand apart (#584, at `9c93b0c`, the middle of five rounds):
 
