@@ -1,0 +1,3 @@
+# The cases are bytes, not text: no line ending in them is ever changed.
+*.compressed binary
+*.original binary
