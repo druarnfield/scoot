@@ -146,6 +146,9 @@ func (l *loader) validateSource(source *Source) {
 			c.add(s.At("chunk_connections"), "chunk_connections: at least 1 is needed, found %d", s.ChunkConnections)
 		}
 		c.timeLimit(&s.Fields, s.TimeLimitMinutes)
+		if s.Has("response_encoding") && !slices.Contains(ResponseEncodings, s.ResponseEncoding) {
+			c.add(s.At("response_encoding"), "response_encoding: %q is not a response encoding; it is %s or %s", s.ResponseEncoding, ResponseBinary, ResponseText)
+		}
 	case SourceLocal:
 		// What a reference holds is judged when it is read.
 		switch root := source.Local.Root; {

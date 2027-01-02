@@ -164,7 +164,20 @@ type SSASSource struct {
 	// TimeLimitMinutes is the time limit for one statement. It defaults to
 	// 30 and cannot be turned off.
 	TimeLimitMinutes int `yaml:"time_limit_minutes" default:"30" minimum:"1"`
+	// ResponseEncoding is what a statement's reply is asked to come as, one
+	// of ResponseEncodings (the SSAS reader spec #581, section 8). It
+	// defaults to text and is a plain value: it takes no reference.
+	ResponseEncoding string `yaml:"response_encoding" default:"\"text\""`
 }
+
+// The values of an SSAS source's `response_encoding`.
+const (
+	ResponseBinary = "binary"
+	ResponseText   = "text"
+)
+
+// ResponseEncodings are the values of response_encoding.
+var ResponseEncodings = []string{ResponseBinary, ResponseText}
 
 // LocalSource is a source file whose `type` is local: a folder of data
 // files, which the operating system has mounted if it is a share.

@@ -87,6 +87,11 @@ type Options struct {
 	// connection was lost is the exception: a plan's connection stands idle
 	// between two pipelines, and may have died meanwhile.
 	Once bool
+	// ColumnsOnly says no row of the source query will be read: a plan
+	// reads its columns and closes it. An SSAS source then asks for the
+	// reply as text whatever its response_encoding, since no cell is
+	// handed on; no other kind looks at it.
+	ColumnsOnly bool
 	// Progress is told how the read goes.
 	Progress Progress
 }

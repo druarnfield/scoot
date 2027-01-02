@@ -386,6 +386,9 @@ type ResolvedSSASSource struct {
 	Password         string
 	ChunkConnections int
 	TimeLimitMinutes int
+	// ResponseEncoding is ResponseBinary or ResponseText: what a
+	// statement's reply is asked to come as.
+	ResponseEncoding string
 }
 
 // ResolveAt reads the source's values. The problems are reported against
@@ -400,6 +403,11 @@ func (s *SSASSource) ResolveAt(path string, lookup Lookup) (ResolvedSSASSource, 
 		Password:         resolve(r, "password", s.Password, ""),
 		ChunkConnections: DefaultChunkConnections,
 		TimeLimitMinutes: DefaultTimeLimitMinutes,
+		ResponseEncoding: ResponseText,
+	}
+	// Validation has refused an empty value that was written.
+	if s.ResponseEncoding != "" {
+		out.ResponseEncoding = s.ResponseEncoding
 	}
 	if !s.Instance.IsSet() {
 		out.Port = resolve(r, "port", s.Port, DefaultSSASPort)

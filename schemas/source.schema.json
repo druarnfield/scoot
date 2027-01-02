@@ -317,6 +317,14 @@
           "$ref": "#/$defs/value_int",
           "default": 2383
         },
+        "response_encoding": {
+          "default": "text",
+          "enum": [
+            "binary",
+            "text"
+          ],
+          "type": "string"
+        },
         "time_limit_minutes": {
           "default": 30,
           "minimum": 1,

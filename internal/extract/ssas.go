@@ -69,8 +69,18 @@ func ssasConfig(cfg project.ResolvedSSASSource, trace *xmlaTrace) ssas.Config {
 	}
 	return ssas.Config{
 		Host: cfg.Host, Port: cfg.Port, Instance: cfg.Instance, Database: cfg.Database, User: cfg.User, Password: cfg.Password,
-		Trace: hook,
+		ResponseEncoding: responseEncoding(cfg),
+		Trace:            hook,
 	}
+}
+
+// responseEncoding is the resolved source's response encoding as the SSAS
+// reader takes it.
+func responseEncoding(cfg project.ResolvedSSASSource) ssas.ResponseEncoding {
+	if cfg.ResponseEncoding == project.ResponseBinary {
+		return ssas.ResponseBinary
+	}
+	return ssas.ResponseText
 }
 
 // ssasFailure puts an SSAS error under the name it has in common. A lost
@@ -183,6 +193,7 @@ func (s *ssasSource) chunked(q Query, o Options, values []ssas.ChunkValue, limit
 		Open:        func(ctx context.Context) (*ssas.Connection, error) { return ssas.Open(ctx, ssasConfig(s.cfg, s.trace)) },
 		MDX:         q.Language == project.LanguageMDX,
 		Once:        o.Once,
+		ColumnsOnly: o.ColumnsOnly,
 		Retried:     retriedHook(o.Progress),
 	}
 	if len(values) == 0 {
@@ -240,6 +251,11 @@ func (q *ssasQuery) extract(ctx context.Context, duckTable string) (int64, error
 		return 0, err
 	}
 	how := ssas.Staging{Names: names, Readings: readings(columns, names, q.query.Overrides)}
+	if responseEncoding(q.source.cfg) == ssas.ResponseBinary {
+		if err := printedUnderBinary(names, how.Readings, q.query.Overrides); err != nil {
+			return 0, err
+		}
+	}
 	// Only a chunked extract converts an overridden column in its
 	// statements: read whole, the check stage converts it.
 	if !q.chunked.Whole {
@@ -296,6 +312,24 @@ func readings(columns []source.Column, names []string, overrides []definition.Ov
 		}
 	}
 	return read
+}
+
+// printedUnderBinary refuses, by name, the first undeclared column whose
+// column override reads each cell as the server printed it, for a source
+// that asks for binary XML: binary XML does not carry that text, so the
+// column would land none (the SSAS reader spec #581, section 7). It is
+// refused before a row is read, until such a statement is sent to the text
+// reader by itself (#599).
+func printedUnderBinary(names []string, read []ssas.Reading, overrides []definition.Override) error {
+	for i, reading := range read {
+		if reading.As != ssas.AsText {
+			continue
+		}
+		declared, _ := overrideType(names[i], overrides)
+		return fmt.Errorf("column %s declares no type and its column override, %s, reads each cell as the server printed it, "+
+			"which binary XML does not carry: set `response_encoding: text` on the source to read it as text", names[i], declared)
+	}
+	return nil
 }
 
 // overrideType is the type a column override declares for the column with
