@@ -16,3 +16,15 @@ func TestTheReleasePageNamesTheScriptThatSetsTheVersion(t *testing.T) {
 		}
 	}
 }
+
+// The next version must be settable in the pages as they stand. The check
+// runs in the cheap jobs of every pull request, so the release page sends
+// its reader to it.
+func TestTheReleasePageNamesTheCheckThatTheNextVersionCanBeSet(t *testing.T) {
+	const page = "docs/maintainers/releasing.md"
+	for _, says := range []string{"`make test-set-version`", "a copy of the repository's own pages"} {
+		if !strings.Contains(docSection(t, page, "## The version"), says) {
+			t.Errorf("%s, \"## The version\", does not say %q", page, says)
+		}
+	}
+}
