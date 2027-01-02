@@ -59,7 +59,7 @@ func (c *Conn) discoverInstance(name string) (*Instance, error) {
 	if err != nil {
 		return nil, err
 	}
-	r, err := c.receive()
+	r, err := c.receiveSmall("the SQL Server Browser's reply")
 	if err != nil {
 		return nil, err
 	}

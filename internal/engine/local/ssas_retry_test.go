@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -29,9 +30,31 @@ func manyMonths(month string, n int) string {
 }
 
 // cutHalfWay is a reply that ends, with the socket closed, half way through
-// the document.
+// the document. The client has rows of it only from a server that does not
+// compress: one that does holds back the block it is filling,
+// of up to 65,535 bytes of text, and of a few thousand rows it has then sent
+// nothing.
 func cutHalfWay(document string) xmlatest.Turn {
 	return xmlatest.Turn{Document: document[:len(document)/2], Cut: true}
+}
+
+// uncompressed is a server with compression switched off, for the tests that
+// lose a connection among the rows.
+var uncompressed = xmlatest.Options{NoCompression: true}
+
+// someRowsArrived matches what a failure says of the rows that came before
+// it, when there were some.
+var someRowsArrived = regexp.MustCompile(`\([1-9][0-9,]* rows? had arrived\)`)
+
+// lostAmongRows fails the test unless the text, a warning or an error of a
+// lost connection, says rows had arrived before it: a connection lost before
+// the first row is another case, and a test of the one must not pass on the
+// other.
+func lostAmongRows(t *testing.T, text string) {
+	t.Helper()
+	if !someRowsArrived.MatchString(text) {
+		t.Errorf("the connection was not lost among the rows: the text does not say how many had arrived: %s", text)
+	}
 }
 
 // retried runs the cube and returns the result with the warnings of the
@@ -82,7 +105,7 @@ func TestAConnectionDroppedMidRunIsRetriedAndTheRunSucceeds(t *testing.T) {
 	const each = 3000
 	t.Run("chunked", func(t *testing.T) {
 		t.Parallel()
-		c := newChunkedCube(t, "1, 2, 3", "strategy: full\n")
+		c := newChunkedCubeOn(t, uncompressed, "1, 2, 3", "strategy: full\n")
 		for _, month := range []string{"1", "2", "3"} {
 			c.srv.Reply(monthOf(month), manyMonths(month, each))
 		}
@@ -100,6 +123,7 @@ func TestAConnectionDroppedMidRunIsRetriedAndTheRunSucceeds(t *testing.T) {
 			t.Fatalf("%d attempts were logged as retried, want 1: %q", len(warnings), warnings)
 		}
 		says(t, warnings[0], "attempt 1 of 3", "chunk 2", "connection", net.JoinHostPort(c.srv.Host(), fmt.Sprint(c.srv.Port())))
+		lostAmongRows(t, warnings[0])
 		never(t, warnings[0])
 		if stats := c.srv.Stats(); stats.Statements != 4 {
 			t.Errorf("the server saw %d statements, want 4", stats.Statements)
@@ -107,7 +131,7 @@ func TestAConnectionDroppedMidRunIsRetriedAndTheRunSucceeds(t *testing.T) {
 	})
 	t.Run("unchunked", func(t *testing.T) {
 		t.Parallel()
-		c := newCube(t, "strategy: full\n")
+		c := newCubeOn(t, uncompressed, "", "strategy: full\n")
 		c.srv.InTurn(cubeStatement, cutHalfWay(manyMonths("1", each)), xmlatest.Turn{Document: manyMonths("1", each)})
 		result, warnings, err := c.retried(t)
 		succeeded(t, result, err)
@@ -119,6 +143,7 @@ func TestAConnectionDroppedMidRunIsRetriedAndTheRunSucceeds(t *testing.T) {
 			t.Fatalf("%d attempts were logged as retried, want 1: %q", len(warnings), warnings)
 		}
 		says(t, warnings[0], "attempt 1 of 3", "the extract")
+		lostAmongRows(t, warnings[0])
 		if strings.Contains(warnings[0], "chunk") {
 			t.Errorf("the warning of an extract that is not chunked names a chunk: %s", warnings[0])
 		}
@@ -140,40 +165,62 @@ func TestAFailedExtractSaysWhatAnOnCallEngineerNeeds(t *testing.T) {
 		turns    []xmlatest.Turn
 		says     []string
 		warnings int
+		// lost is how many of the attempts, from the first, lost their
+		// connection among the rows.
+		lost int
+		// badBlock, when set, is the compression block of the first turn's
+		// reply that does not decompress.
+		badBlock int
 	}{
+		// As the operating page has it: a bad response, which names the
+		// compression block by its number, and is not retried.
+		"a compressed reply that cannot be decompressed": {
+			[]xmlatest.Turn{{Document: manyMonths("2", each)}},
+			[]string{"chunk value 2", "compression block 2 (", "does not decompress", " rows had arrived)"}, 0, 0, 2,
+		},
 		"an error before the schema block": {
 			[]xmlatest.Turn{{Document: xmlatest.Fault(unknown)}},
-			[]string{"chunk value 2", "0xC1010009", unknown.Description}, 0,
+			[]string{"chunk value 2", "0xC1010009", unknown.Description}, 0, 0, 0,
 		},
 		"a late error": {
 			[]xmlatest.Turn{{Document: xmlatest.AfterRows(manyMonths("2", each), xmlatest.Exception(unknown))}},
-			[]string{"chunk value 2", "0xC1010009", unknown.Description, "3,000 rows had arrived"}, 0,
+			[]string{"chunk value 2", "0xC1010009", unknown.Description, "3,000 rows had arrived"}, 0, 0, 0,
 		},
 		"a database that cannot be opened": {
 			[]xmlatest.Turn{{Document: xmlatest.Fault(noRole)}},
-			[]string{"chunk value 2", "0xC1180001", noRole.Description, "database does not exist, or the account has no role on it"}, 0,
+			[]string{"chunk value 2", "0xC1180001", noRole.Description, "database does not exist, or the account has no role on it"}, 0, 0, 0,
 		},
 		"a connection lost on every attempt": {
 			[]xmlatest.Turn{cutHalfWay(manyMonths("2", each))},
-			[]string{"chunk value 2", "after 3 attempts", "connection to %addr"}, 2,
+			[]string{"chunk value 2", "after 3 attempts", "connection to %addr"}, 2, 3, 0,
 		},
 		"a lock conflict on every attempt": {
 			[]xmlatest.Turn{{Document: xmlatest.AfterRows(manyMonths("2", each), xmlatest.Exception(conflict))}},
-			[]string{"chunk value 2", "after 3 attempts", "0xC11C0009", conflict.Description, "3,000 rows had arrived"}, 2,
+			[]string{"chunk value 2", "after 3 attempts", "0xC11C0009", conflict.Description, "3,000 rows had arrived"}, 2, 0, 0,
 		},
 		"a retry that meets another failure": {
 			[]xmlatest.Turn{cutHalfWay(manyMonths("2", each)), {Document: xmlatest.Fault(unknown)}},
-			[]string{"chunk value 2", "after 2 attempts", "0xC1010009", unknown.Description}, 1,
+			[]string{"chunk value 2", "after 2 attempts", "0xC1010009", unknown.Description}, 1, 1, 0,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			c := newChunkedCube(t, "1, 2, 3", "strategy: full\n")
+			var opts xmlatest.Options
+			if tc.lost > 0 {
+				opts = uncompressed
+			}
+			c := newChunkedCubeOn(t, opts, "1, 2, 3", "strategy: full\n")
 			c.srv.Reply(monthOf("1"), manyMonths("1", 2))
 			c.srv.Reply(monthOf("3"), manyMonths("3", 2))
 			c.srv.InTurn(monthOf("2"), tc.turns...)
+			if tc.badBlock > 0 {
+				c.srv.ReplyWithBadBlock(monthOf("2"), tc.turns[0].Document, tc.badBlock)
+			}
 			result, warnings, err := c.retried(t)
 			message := failedPipeline(t, result, err, engine.FailExtractFailed).Error.Message
+			if tc.badBlock > 0 {
+				lostAmongRows(t, message)
+			}
 			addr := net.JoinHostPort(c.srv.Host(), fmt.Sprint(c.srv.Port()))
 			for _, want := range tc.says {
 				says(t, message, strings.ReplaceAll(want, "%addr", addr))
@@ -185,8 +232,14 @@ func TestAFailedExtractSaysWhatAnOnCallEngineerNeeds(t *testing.T) {
 				t.Errorf("%d attempts were logged as retried, want %d: %q", len(warnings), tc.warnings, warnings)
 			}
 			never(t, message)
-			for _, warning := range warnings {
+			for i, warning := range warnings {
 				never(t, warning)
+				if i < tc.lost {
+					lostAmongRows(t, warning)
+				}
+			}
+			if tc.lost > len(warnings) {
+				lostAmongRows(t, message)
 			}
 			if exists(t, c.f, "sales") {
 				t.Error("the target was created")

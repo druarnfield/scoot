@@ -91,6 +91,21 @@ type Options struct {
 	LoginContentType string
 	ContentType      string
 
+	// NoCompression is a server with compression switched off: it answers a
+	// request that asks for a compressed reply with a plain one, as SSAS does
+	// with EnableCompression set to 0. Without it the fake compresses every
+	// reply whose request asks, but the first of a connection, as SSAS 2022
+	// was seen to. A reply given a TYPE by LoginContentType or ContentType is
+	// sent as it is written, whatever was asked.
+	NoCompression bool
+	// BlockBytes is the most original data put in one compression block.
+	// Zero is SSASBlockBytes, what SSAS sends.
+	BlockBytes int
+
+	// Expanding, when set, makes one reply of the login or the lookup small
+	// on the wire and large as text.
+	Expanding *Expanding
+
 	// NoConfidentiality leaves NTLMSSP_NEGOTIATE_SEAL out of the CHALLENGE.
 	NoConfidentiality bool
 	// StallLogin reads the first Authenticate and never answers it.
@@ -144,9 +159,20 @@ type Stats struct {
 	// ByteOrderMarks counts the messages received, sealed or not, that began
 	// with a UTF-8 byte-order mark.
 	ByteOrderMarks int
+	// Replies counts the messages sent in reply, a login's included, and
+	// CompressedReplies those of them sent compressed. What ReplyRaw set is
+	// not counted.
+	Replies, CompressedReplies int
 	// Cancels counts the requests that carried an XMLA Cancel command, and
 	// TimeoutProperties those that carried a Timeout property.
 	Cancels, TimeoutProperties int
+}
+
+// Request is what the fake saw of one message a client sent: the first
+// OPTIONS byte and the TYPE of its first DIME record.
+type Request struct {
+	Options byte
+	Type    string
 }
 
 // Server is a running fake.
@@ -157,6 +183,7 @@ type Server struct {
 	mu       sync.Mutex
 	split    Split
 	stats    Stats
+	requests []Request
 	conns    map[net.Conn]struct{}
 	sessions map[string]bool
 	replies  map[string]reply
@@ -216,11 +243,30 @@ func (s *Server) Stats() Stats {
 	return s.stats
 }
 
+// Requests returns every message the fake has read, a login's included, in
+// the order they came.
+func (s *Server) Requests() []Request {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.requests)
+}
+
 // Reply makes the fake answer the statement with the document: a whole
 // response held as plaintext XML, sent as it is written. A statement nothing
 // was given for is answered with a fault.
 func (s *Server) Reply(statement, document string) {
 	s.setReply(statement, reply{document: document})
+}
+
+// ReplyWithBadBlock is Reply with one compression block, counted from 1,
+// sent as a block that does not decompress: it says as many original bytes
+// as the block it takes the place of, and its data begins with a match,
+// which has nothing before it to copy. The frames around it are sealed as
+// any other, so it is what a server that compressed wrongly would send, and
+// not damage on the wire. A reply that is not compressed, or has fewer
+// blocks, is sent as it is.
+func (s *Server) ReplyWithBadBlock(statement, document string, block int) {
+	s.setReply(statement, reply{document: document, badBlock: block})
 }
 
 // ReplyAfter is Reply with a silence first: the fake sends nothing for the
@@ -241,6 +287,9 @@ type reply struct {
 	document string
 	delay    time.Duration
 	stall    bool
+	// badBlock, when set, is the compression block, from 1, sent as one
+	// that does not decompress.
+	badBlock int
 	// stream, when set, writes the document in place of document.
 	stream func(w io.Writer) error
 }
@@ -340,6 +389,13 @@ type peer struct {
 	r    *bufio.Reader
 	sec  *session // nil until the login is done
 	sent int      // sealed frames sent
+
+	asked   byte // the OPTIONS byte of the request being answered
+	replies int  // replies sent on this connection
+	comp    compressor
+	blocks  []byte // the compression blocks of the reply being sent
+	// badBlock is reply.badBlock for the reply about to be sent.
+	badBlock int
 }
 
 func (s *Server) serve(conn net.Conn) {
@@ -380,6 +436,11 @@ func (p *peer) login() bool {
 		flags &^= flagSeal
 	}
 	challenge, serverChallenge := newChallenge(flags)
+	if e := o.Expanding; e != nil && e.Reply == ExpandChallenge {
+		_ = p.sendData(expanding(authenticateResponse(expandAt), e.Bytes))
+		_, _ = io.Copy(io.Discard, p.r)
+		return false
+	}
 	if p.write(authenticateResponse(wrap76(base64.StdEncoding.EncodeToString(challenge))), o.LoginContentType) != nil {
 		return false
 	}
@@ -457,6 +518,9 @@ func (p *peer) answer(body []byte) bool {
 		p.s.stats.SessionsBegun++
 		p.s.mu.Unlock()
 		header := `<Session xmlns="urn:schemas-microsoft-com:xml-analysis" SessionId="` + id + `"/>`
+		if e := o.Expanding; e != nil && e.Reply == ExpandBeginSession {
+			return p.sendData(expanding(envelope(header, "<Padding>"+expandAt+"</Padding>"), e.Bytes)) == nil
+		}
 		return p.write(envelope(header, empty), o.ContentType) == nil
 
 	case req.end != "":
@@ -510,6 +574,7 @@ func (p *peer) answer(body []byte) bool {
 			// the socket.
 			return p.send(r.document, o.ContentType, false, o.ReplyDamage, o.DamagedFrame) == nil
 		}
+		p.badBlock = r.badBlock
 		return p.send(r.document, o.ContentType, true, o.ReplyDamage, o.DamagedFrame) == nil
 	}
 	return p.write(envelope("", empty), o.ContentType) == nil
@@ -531,10 +596,19 @@ func (p *peer) known(id string) bool {
 // records up to the one that ends the message, unsealed once logged in.
 func (p *peer) read() ([]byte, error) {
 	var payload []byte
-	for {
+	for first := true; ; first = false {
 		rec, err := readRecord(p.r)
 		if err != nil {
 			return nil, err
+		}
+		if first {
+			p.asked = 0
+			if len(rec.options) > 0 {
+				p.asked = rec.options[0]
+			}
+			p.s.mu.Lock()
+			p.s.requests = append(p.s.requests, Request{Options: p.asked, Type: rec.mediaType})
+			p.s.mu.Unlock()
 		}
 		payload = append(payload, rec.data...)
 		if rec.end {
@@ -583,17 +657,46 @@ func (p *peer) send(document, contentType string, end bool, damage Damage, frame
 	if document == "" && !end {
 		return nil
 	}
+	contentType, options := p.replyAs(contentType)
+	badBlock := p.badBlock
+	p.badBlock = 0
+	plain := []byte(document)
+	if options != 0 && len(plain) > 0 {
+		p.blocks = p.blocks[:0]
+		for i, part := range chunks(plain, p.blockBytes(), SSASBlockBytes) {
+			if i+1 == badBlock {
+				p.blocks = appendBadBlock(p.blocks, len(part))
+				continue
+			}
+			p.blocks = p.comp.appendBlock(p.blocks, part)
+		}
+		plain = p.blocks
+	}
+	return p.sendMessage(plain, contentType, options, end, damage, frame)
+}
+
+// sendData sends the data of a compressed message as it is, under the TYPE
+// of one, whatever the request asked.
+func (p *peer) sendData(data []byte) error {
+	p.replies++
+	p.s.count(func(st *Stats) {
+		st.Replies++
+		st.CompressedReplies++
+	})
+	return p.sendMessage(data, ContentTypeCompressed, optionCompressedReply, true, Undamaged, 0)
+}
+
+// sendMessage sends a message's data: sealed once logged in, then cut into
+// DIME records, then into socket writes.
+func (p *peer) sendMessage(plain []byte, contentType string, options byte, end bool, damage Damage, frame int) error {
 	o := p.s.opts
 	p.s.mu.Lock()
 	split := p.s.split
 	p.s.mu.Unlock()
-	if contentType == "" {
-		contentType = "text/xml"
-	}
-	payload := []byte(document)
+	payload := plain
 	if p.sec != nil {
 		payload = nil
-		for i, part := range chunks([]byte(document), split.FrameBytes, 0xFFFF) {
+		for i, part := range chunks(plain, split.FrameBytes, 0xFFFF) {
 			data, token := p.sec.seal(part)
 			if o.CorruptSeal && p.sent == 0 {
 				token[5] ^= 0x40
@@ -619,7 +722,7 @@ func (p *peer) send(document, contentType string, end bool, damage Damage, frame
 		if i == 0 {
 			// Only the first record of a chunked message carries the type
 			// and the options (the DIME draft, on chunked records).
-			rec.mediaType, rec.options = contentType, []byte{0, 0, 0, 0}
+			rec.mediaType, rec.options = contentType, []byte{options, 0, 0, 0}
 		}
 		wire = rec.append(wire)
 	}
@@ -629,6 +732,36 @@ func (p *peer) send(document, contentType string, end bool, damage Damage, frame
 		}
 	}
 	return nil
+}
+
+// replyAs counts one reply and says what it is sent as: its TYPE, and the
+// OPTIONS byte that echoes what was granted. A reply is compressed when its
+// request asked, the server has compression, it is not the first of its
+// connection and no test gave it a TYPE of its own.
+func (p *peer) replyAs(contentType string) (string, byte) {
+	p.replies++
+	compress := contentType == "" && p.asked&optionCompressedReply != 0 && !p.s.opts.NoCompression && p.replies > 1
+	p.s.count(func(st *Stats) {
+		st.Replies++
+		if compress {
+			st.CompressedReplies++
+		}
+	})
+	switch {
+	case compress:
+		return ContentTypeCompressed, optionCompressedReply
+	case contentType == "":
+		return "text/xml", 0
+	}
+	return contentType, 0
+}
+
+// blockBytes is the most original data of one compression block.
+func (p *peer) blockBytes() int {
+	if n := p.s.opts.BlockBytes; n > 0 && n < SSASBlockBytes {
+		return n
+	}
+	return SSASBlockBytes
 }
 
 // damageFrame damages the last frame of payload, whose data starts at at and

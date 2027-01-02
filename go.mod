@@ -23,7 +23,7 @@ require (
 	github.com/jlaffaye/ftp v0.2.4
 	// klauspost/compress decompresses a .zst data file for scoot's own scan of
 	// it (internal/fileread); the standard library has no zstd.
-	github.com/klauspost/compress v1.19.2
+	github.com/klauspost/compress v1.21.0
 	github.com/microsoft/go-mssqldb v1.12.0
 	github.com/pkg/sftp v1.13.13
 	github.com/sijms/go-ora/v3 v3.0.2-0.20261219212846-827975e1f242

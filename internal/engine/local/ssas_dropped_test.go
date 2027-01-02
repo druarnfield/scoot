@@ -36,20 +36,28 @@ func (c *cube) recovers(t *testing.T, after, rows int64, key string) {
 		t.Fatalf("%d attempts were logged as retried, want 1: %q", len(warnings), warnings)
 	}
 	says(t, warnings[0], "attempt 1 of 3", "chunk ", "connection")
+	lostAmongRows(t, warnings[0])
 }
 
 func TestARunRecoversWhenItsSocketIsCut(t *testing.T) {
 	t.Parallel()
 	const each = 3000
-	c := newChunkedCube(t, "1, 2, 3", "strategy: full\n")
+	// The server does not compress, so the cut is counted in the text: half
+	// of one chunk's, with the login's few bytes before it, is among the
+	// first chunk's rows. A chunk of these rows compressed is some 15 KB,
+	// which the client reads from its socket at once and whole.
+	c := newChunkedCubeOn(t, uncompressed, "1, 2, 3", "strategy: full\n")
 	for _, month := range []string{"1", "2", "3"} {
 		c.srv.Reply(monthOf(month), manyMonths(month, each))
 	}
 	c.recovers(t, int64(len(manyMonths("1", each))/2), 3*each, "Region")
+	if stats := c.srv.Stats(); stats.Statements != 4 {
+		t.Errorf("the server saw %d statements, want 4: the three chunks, and the one that was cut again", stats.Statements)
+	}
 }
 
 // The rows are Adventure Works' internet sales, one chunk for each remainder
-// of the product's id, and each chunk is several MB.
+// of the product's id, and each chunk is several MB as text.
 func TestVMARunRecoversWhenItsSocketIsCut(t *testing.T) {
 	srv := xmlatest.OnVM(t, xmlatest.Tabular)
 	c := cubeOn(t, srv)
@@ -58,5 +66,7 @@ func TestVMARunRecoversWhenItsSocketIsCut(t *testing.T) {
 		` "Product", RELATED('Product'[Product Name]), "Description", RELATED('Product'[Description]),`+
 		` "Sales Amount", 'Internet Sales'[Sales Amount], "Order Date", 'Internet Sales'[Order Date])`,
 		"chunks: {type: integer, values: [0, 1, 2]}\nstrategy: full\n")
-	c.recovers(t, 1<<20, xmlatest.InternetSalesRows, "[Order Line]")
+	// Compressed, a chunk of several MB of text is a few hundred KB on the
+	// wire: the cut is at 64 KiB, inside the first.
+	c.recovers(t, 1<<16, xmlatest.InternetSalesRows, "[Order Line]")
 }

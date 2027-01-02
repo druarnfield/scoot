@@ -1,7 +1,8 @@
 # Installs SSAS on a GitHub Actions windows-2022 runner in one server mode,
 # with its two databases and its two local accounts, and points the live suite
-# at it through SCOOT_TEST_SSAS_*. Run by .github/workflows/ssas.yml. It makes
-# accounts and installs a server: for a throwaway machine only.
+# at it through SCOOT_TEST_SSAS_*. Run by .github/workflows/ssas.yml, and by
+# ssas-read-floor.yml, whose own databases floor-databases.ps1 then adds. It
+# makes accounts and installs a server: for a throwaway machine only.
 param(
     [Parameter(Mandatory)][ValidateSet('tabular', 'multidimensional')][string]$Mode
 )
@@ -86,13 +87,15 @@ $variables = @{
     SCOOT_TEST_SSAS_USER     = $reader
     SCOOT_TEST_SSAS_PASSWORD = $readerPassword
     SCOOT_TEST_SSAS_ADOMD    = "$work\adomd.ps1"
+    # For the live suite's one case on Tabular that needs an administrator,
+    # and for floor-databases.ps1 in both modes.
+    SCOOT_TEST_SSAS_ADMIN_USER     = $admin
+    SCOOT_TEST_SSAS_ADMIN_PASSWORD = $adminPassword
 }
 if ($Mode -eq 'tabular') {
     $variables.SCOOT_TEST_SSAS_TABULAR_PORT = '2383'
     $variables.SCOOT_TEST_SSAS_TABULAR_DATABASE = 'scoot'
     $variables.SCOOT_TEST_SSAS_TABULAR_NOROLE_DATABASE = 'scoot_norole'
-    $variables.SCOOT_TEST_SSAS_ADMIN_USER = $admin
-    $variables.SCOOT_TEST_SSAS_ADMIN_PASSWORD = $adminPassword
 } else {
     $variables.SCOOT_TEST_SSAS_MULTIDIMENSIONAL_INSTANCE = $instance
     $variables.SCOOT_TEST_SSAS_MULTIDIMENSIONAL_DATABASE = 'awmd'

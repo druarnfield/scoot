@@ -1,0 +1,104 @@
+name: SSAS read floor
+
+# The measurement of the SSAS read floor (docs/maintainers/benchmarks.md):
+# four MDX statements through the extract stage of this build and of the 0.3.2
+# release, on one runner, and the lines that are reported beside them and held
+# to nothing, in a job of their own: two jobs for each server mode, since one
+# of everything takes over 30 minutes. Started by hand, before
+# a change to the SSAS client or its readers is merged; no pull request runs
+# it. A push to a branch named ssas-floor/** starts it too, since a workflow
+# cannot be dispatched before its file is on main, and starts no other floor.
+on:
+  push:
+    branches: ["ssas-floor/**"]
+  workflow_dispatch:
+    inputs:
+      statement:
+        description: One line alone by its name in the summary, such as dense or dense at 100 Mbit/s, for a short trial, where a job that does not have it fails; empty measures all
+        default: ""
+      any_processor:
+        description: Measure on a slow processor too, where a job otherwise ends at once to be started again
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  # The Linux binaries of both sides, for the line read under WSL 2. Built
+  # here and not there: a build in the reported jobs would take them over 30
+  # minutes.
+  linux:
+    name: The Linux binaries
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: scripts/ssas-runner/floor-build.sh linux-binaries
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux-binaries
+          path: linux-binaries
+          if-no-files-found: error
+          retention-days: 1
+
+  floor:
+    name: SSAS read floor (${{ matrix.mode }}, ${{ matrix.part }})
+    needs: linux
+    # Pinned, as the live suite is (ssas.yml): SSAS 2022 is tried on Windows
+    # Server 2022 only.
+    runs-on: windows-2022
+    # Room for a slow processor, where any_processor lets a job have one. The
+    # measuring stops itself before this (limit, in
+    # internal/tools/ssasfloor/main.go): a job stopped here can leave no log.
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [tabular, multidimensional]
+        part: [floor, reported]
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+      # A slow processor ends the job here, before anything is installed: start
+      # it again with gh run rerun <id> --failed.
+      - name: Look at the processor
+        shell: bash
+        env:
+          ANY_PROCESSOR: ${{ inputs.any_processor }}
+        run: scripts/ssas-runner/floor-processor.sh
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Install SSAS, its databases and its accounts
+        run: ./scripts/ssas-runner/setup.ps1 -Mode ${{ matrix.mode }}
+      - name: Make the floor's database
+        run: ./scripts/ssas-runner/floor-databases.ps1 -Mode ${{ matrix.mode }}
+      # Where WSL 2 does not come up, or does not reach the server, the line
+      # from Linux says that it was not measured, and why, and the job goes on.
+      - name: Set up WSL 2
+        if: matrix.part == 'reported'
+        continue-on-error: true
+        timeout-minutes: 10
+        run: ./scripts/ssas-runner/wsl.ps1
+      - uses: actions/download-artifact@v8
+        if: matrix.part == 'reported'
+        with:
+          name: linux-binaries
+          path: .cache/ssas-read-floor/linux
+      # Each line's figures and the processor are in the job's summary. The
+      # job fails when a statement cannot be read, when the two builds land
+      # different rows or when the server's CPU cannot be read, and for no
+      # figure: it holds nothing yet.
+      - name: Measure each line
+        shell: bash
+        # Free text, so it stays in the environment: make would read it as code
+        # on its command line.
+        env:
+          STATEMENT: ${{ inputs.statement }}
+        run: make test-ssas-floor MODE=${{ matrix.mode }} PART=${{ matrix.part }}

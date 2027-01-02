@@ -102,53 +102,80 @@ func TestACutDuringTheLoginIsARefusalOnlyOnTheFirstReadAfterAuthenticate(t *test
 }
 
 // The statement's reply is cut at every few bytes: in a DIME header, in a
-// frame's header, inside a frame, between frames, in the schema block, in
-// the rows and after the last of them.
+// frame's header, inside a frame, between frames, inside a compression block
+// and between two, in the schema block, among the rows and after the last of
+// them. It is read in both forms, since a compressed reply hands on nothing
+// of a block until the whole of it has arrived: in one block, as three rows
+// are by default, every cut but the last byte's is met before the schema.
 func TestACutInsideAReplyIsALostConnectionWhereverItFalls(t *testing.T) {
-	srv := xmlatest.Start(t, xmlatest.Options{FrameBytes: 200, RecordBytes: 150})
-	srv.Reply("good", threeRows())
-	conn, whole, err := openCut(srv, 0, 0, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := failure(conn, "good"); err != nil {
-		t.Fatal(err)
-	}
-	size := whole.got
-	_ = conn.Close()
-
-	const step = 7 // prime to every size on the path
-	offsets := []int{size - 1}
-	for at := 0; at < size; at += step {
-		offsets = append(offsets, at)
-	}
-	var fromQuery, fromRows atomic.Int64
-	// The group returns when its parallel parts have.
-	t.Run("cuts", func(t *testing.T) {
-		const parts = 4
-		for how, cutWith := range cuts {
-			for part := range parts {
-				t.Run(fmt.Sprintf("%s, part %d", how, part+1), func(t *testing.T) {
-					t.Parallel()
-					for i := part; i < len(offsets); i += parts {
-						if cutInStatement(t, srv, offsets[i], cutWith) {
-							fromQuery.Add(1)
-						} else {
-							fromRows.Add(1)
-						}
-					}
-				})
+	for name, opts := range map[string]xmlatest.Options{
+		// Blocks smaller than a row, and frames smaller than a block or a row.
+		"compressed": {BlockBytes: 30, FrameBytes: 20, RecordBytes: 50},
+		"plain":      {NoCompression: true, FrameBytes: 20, RecordBytes: 50},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv := xmlatest.Start(t, opts)
+			srv.Reply("good", threeRows())
+			conn, whole, err := openCut(srv, 0, 0, nil)
+			if err != nil {
+				t.Fatal(err)
 			}
-		}
-	})
-	if q, r := fromQuery.Load(), fromRows.Load(); q == 0 || r == 0 {
-		t.Errorf("%d cuts were met by Query and %d by Rows; want some of each", q, r)
+			if _, _, err := failure(conn, "good"); err != nil {
+				t.Fatal(err)
+			}
+			size := whole.got
+			_ = conn.Close()
+			if compressed := srv.Stats().CompressedReplies > 0; compressed != (name == "compressed") {
+				t.Fatalf("the server compressed its replies: %v", compressed)
+			}
+
+			const step = 7 // prime to every size on the path
+			var offsets []int
+			for at := 0; at < size; at += step {
+				offsets = append(offsets, at)
+			}
+			// The last byte is cut too, and is left out of what the counts
+			// below must show: every row has been read by then.
+			last := len(offsets)
+			offsets = append(offsets, size-1)
+			var fromQuery, fromRows, amongRows atomic.Int64
+			// The group returns when its parallel parts have.
+			t.Run("cuts", func(t *testing.T) {
+				const parts = 4
+				for how, cutWith := range cuts {
+					for part := range parts {
+						t.Run(fmt.Sprintf("%s, part %d", how, part+1), func(t *testing.T) {
+							t.Parallel()
+							for i := part; i < len(offsets); i += parts {
+								rows, inQuery := cutInStatement(t, srv, offsets[i], cutWith)
+								switch {
+								case i == last:
+								case inQuery:
+									fromQuery.Add(1)
+								default:
+									fromRows.Add(1)
+									if rows > 0 && rows < 3 {
+										amongRows.Add(1)
+									}
+								}
+							}
+						})
+					}
+				}
+			})
+			if q, r, among := fromQuery.Load(), fromRows.Load(), amongRows.Load(); q == 0 || r == 0 || among == 0 {
+				t.Errorf("%d cuts were met by Query and %d by Rows, %d of them with one or two of the three rows read; want some of each", q, r, among)
+			} else {
+				t.Logf("%d cuts were met by Query and %d by Rows, %d of them with one or two of the three rows read", q, r, among)
+			}
+		})
 	}
 }
 
 // cutInStatement cuts the reply to a connection's first statement after at
-// bytes and checks the error. It reports whether Query gave it, not Rows.
-func cutInStatement(t *testing.T, srv *xmlatest.Server, at int, cutWith error) (fromQuery bool) {
+// bytes and checks the error. It reports how many rows were read before it,
+// and whether Query gave it, not Rows.
+func cutInStatement(t *testing.T, srv *xmlatest.Server, at int, cutWith error) (rows int, fromQuery bool) {
 	t.Helper()
 	conn, _, err := openCut(srv, toFirstStatement, at, cutWith)
 	if err != nil {
@@ -167,7 +194,7 @@ func cutInStatement(t *testing.T, srv *xmlatest.Server, at int, cutWith error) (
 	if _, err := conn.Query(context.Background(), "good"); !errors.Is(err, xmla.ErrBroken) {
 		t.Errorf("%s: the next Query gave %v, want ErrBroken", what, err)
 	}
-	return fromQuery
+	return n, fromQuery
 }
 
 func TestACutBetweenResponsesIsALostConnection(t *testing.T) {

@@ -56,39 +56,49 @@ func rowsFrom(start, n int) string {
 
 // Every row of every chunk is in the extract table once, whichever chunk's
 // statement put it there, and each finished chunk is reported with its rows.
+// From a server that compresses its replies and from one with compression
+// switched off, whose plain replies are read by the same reader for good.
 func TestEveryRowOfEveryChunkIsStagedOnce(t *testing.T) {
 	const chunks, each = 7, 5000
-	srv := xmlatest.Start(t, xmlatest.Options{})
-	for i := range chunks {
-		srv.Reply(chunkOf(i), rowsFrom(i*each, each))
-	}
-	c := chunked(srv, chunks)
-	var mu sync.Mutex
-	finished := map[string]int64{}
-	c.Finished = func(value ssas.ChunkValue, rows int64, took time.Duration) {
-		mu.Lock()
-		defer mu.Unlock()
-		finished[value.String()] = rows
-		if took <= 0 {
-			t.Errorf("chunk %s took %s", value, took)
-		}
-	}
-	db, n, err := read(t, srv, c)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if n != chunks*each {
-		t.Errorf("Stage read %d rows, want %d", n, chunks*each)
-	}
-	got := table(t, db, "SELECT count(*), count(DISTINCT id), min(id), max(id) FROM extract")[0]
-	if want := []string{"35000", "35000", "0", "34999"}; !equal(got, want) {
-		t.Errorf("the extract table: count, distinct, min, max = %v, want %v", got, want)
-	}
-	if len(finished) != chunks || finished["0"] != each || finished["6"] != each {
-		t.Errorf("the finished chunks: %v", finished)
-	}
-	if stats := srv.Stats(); stats.Connections > 4 || stats.Statements != chunks {
-		t.Errorf("the server saw %d statements on %d connections, want %d on at most 4", stats.Statements, stats.Connections, chunks)
+	for form, opts := range map[string]xmlatest.Options{"compressed": {}, "plain": {NoCompression: true}} {
+		t.Run(form, func(t *testing.T) {
+			srv := xmlatest.Start(t, opts)
+			for i := range chunks {
+				srv.Reply(chunkOf(i), rowsFrom(i*each, each))
+			}
+			c := chunked(srv, chunks)
+			var mu sync.Mutex
+			finished := map[string]int64{}
+			c.Finished = func(value ssas.ChunkValue, rows int64, took time.Duration) {
+				mu.Lock()
+				defer mu.Unlock()
+				finished[value.String()] = rows
+				if took <= 0 {
+					t.Errorf("chunk %s took %s", value, took)
+				}
+			}
+			db, n, err := read(t, srv, c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n != chunks*each {
+				t.Errorf("Stage read %d rows, want %d", n, chunks*each)
+			}
+			got := table(t, db, "SELECT count(*), count(DISTINCT id), min(id), max(id) FROM extract")[0]
+			if want := []string{"35000", "35000", "0", "34999"}; !equal(got, want) {
+				t.Errorf("the extract table: count, distinct, min, max = %v, want %v", got, want)
+			}
+			if len(finished) != chunks || finished["0"] != each || finished["6"] != each {
+				t.Errorf("the finished chunks: %v", finished)
+			}
+			stats := srv.Stats()
+			if stats.Connections > 4 || stats.Statements != chunks {
+				t.Errorf("the server saw %d statements on %d connections, want %d on at most 4", stats.Statements, stats.Connections, chunks)
+			}
+			if compressed := stats.CompressedReplies > 0; compressed != (form == "compressed") {
+				t.Errorf("%d of the server's %d replies were compressed", stats.CompressedReplies, stats.Replies)
+			}
+		})
 	}
 }
 

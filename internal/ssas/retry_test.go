@@ -218,13 +218,24 @@ func TestAChunkWhoseRetriesAreSpentFailsTheExtract(t *testing.T) {
 // sent once, nothing is told of a retry, and the error carries no attempt
 // count.
 func TestAFailureNoRetryCuresFailsTheChunkAtOnce(t *testing.T) {
+	// Ten blocks or so of rows, compressed.
+	const long = 20_000
 	for name, tc := range map[string]struct {
 		reply string
-		says  string
+		// badBlock, when set, is the compression block of the reply that
+		// does not decompress.
+		badBlock int
+		says     []string
 	}{
-		"a statement error before the schema block": {xmlatest.Fault(unknownName), "0xC1010009"},
-		"a statement error after the last row":      {xmlatest.AfterRows(rowsFrom(9, 3), xmlatest.Exception(unknownName)), "0xC1010009"},
-		"a response that breaks the protocol":       {strings.Replace(rowsFrom(9, 3), "</row>", "</raw>", 1), ""},
+		"a statement error before the schema block": {reply: xmlatest.Fault(unknownName), says: []string{"0xC1010009"}},
+		"a statement error after the last row":      {reply: xmlatest.AfterRows(rowsFrom(9, 3), xmlatest.Exception(unknownName)), says: []string{"0xC1010009"}},
+		"a response that breaks the protocol":       {reply: strings.Replace(rowsFrom(9, 3), "</row>", "</raw>", 1)},
+		// What the operating page says of it: a bad response, which names
+		// the compression block by its number, and is not retried.
+		"a compression block among the rows that does not decompress": {
+			reply: rowsFrom(9, long), badBlock: 3,
+			says: []string{"compression block 3 (", "does not decompress", " rows had arrived)"},
+		},
 	} {
 		for _, at := range []int{0, 2} {
 			t.Run(fmt.Sprintf("%s, chunk %d", name, at), func(t *testing.T) {
@@ -233,7 +244,7 @@ func TestAFailureNoRetryCuresFailsTheChunkAtOnce(t *testing.T) {
 				for i := range 3 {
 					srv.Reply(chunkOf(i), rowsFrom(i, 1))
 				}
-				srv.Reply(chunkOf(at), tc.reply)
+				srv.ReplyWithBadBlock(chunkOf(at), tc.reply, tc.badBlock)
 				c := chunked(srv, 3)
 				c.Connections = 1
 				var told retries
@@ -243,8 +254,16 @@ func TestAFailureNoRetryCuresFailsTheChunkAtOnce(t *testing.T) {
 					chunk    *ssas.ChunkError
 					attempts *ssas.AttemptsError
 				)
-				if !errors.As(err, &chunk) || chunk.Value.String() != fmt.Sprint(at) || !strings.Contains(err.Error(), tc.says) {
+				if !errors.As(err, &chunk) || chunk.Value.String() != fmt.Sprint(at) {
 					t.Fatalf("the error is %v, want chunk value %d's", err, at)
+				}
+				for _, want := range tc.says {
+					if !strings.Contains(err.Error(), want) {
+						t.Errorf("the error does not say %q: %v", want, err)
+					}
+				}
+				if tc.badBlock > 0 && strings.Contains(err.Error(), "(0 rows had arrived)") {
+					t.Errorf("the failure came before the first row: %v", err)
 				}
 				if errors.As(err, &attempts) || strings.Contains(err.Error(), "attempt") {
 					t.Errorf("the error counts attempts: %v", err)

@@ -28,18 +28,22 @@ func (p *peer) stream(write func(w io.Writer) error, contentType string) error {
 	p.s.mu.Lock()
 	split := p.s.split
 	p.s.mu.Unlock()
-	if contentType == "" {
-		contentType = "text/xml"
-	}
+	contentType, options := p.replyAs(contentType)
 	frame := split.FrameBytes
 	if frame <= 0 {
 		frame = SSASFrameBytes
 	}
 	w := &replyWriter{
-		p: p, split: split, contentType: contentType,
+		p: p, split: split, contentType: contentType, options: options,
 		plain: make([]byte, 0, min(frame, 0xFFFF)),
 	}
+	if options != 0 {
+		w.block = make([]byte, 0, p.blockBytes())
+	}
 	if err := write(w); err != nil {
+		return err
+	}
+	if err := w.compress(); err != nil {
 		return err
 	}
 	w.seal()
@@ -53,14 +57,48 @@ type replyWriter struct {
 	p           *peer
 	split       Split
 	contentType string
+	options     byte // the OPTIONS byte of the reply's first record
 	begun       bool // the first record is sent
+
+	block []byte // the compression block being filled, at most its capacity; nil when the reply is plain
 
 	plain   []byte // the frame being filled, at most its capacity
 	payload []byte // sealed frames not yet sent
 	wire    []byte // the record being sent
 }
 
+// Write takes the reply's plaintext. Of a compressed reply it fills blocks,
+// and each full block is compressed and sent on.
 func (w *replyWriter) Write(b []byte) (int, error) {
+	if w.block == nil {
+		return w.fill(b)
+	}
+	written := len(b)
+	for len(b) > 0 {
+		if len(w.block) == cap(w.block) {
+			if err := w.compress(); err != nil {
+				return 0, err
+			}
+		}
+		n := min(len(b), cap(w.block)-len(w.block))
+		w.block, b = append(w.block, b[:n]...), b[n:]
+	}
+	return written, nil
+}
+
+// compress sends on the block being filled, if there is one.
+func (w *replyWriter) compress() error {
+	if len(w.block) == 0 {
+		return nil
+	}
+	w.p.blocks = w.p.comp.appendBlock(w.p.blocks[:0], w.block)
+	w.block = w.block[:0]
+	_, err := w.fill(w.p.blocks)
+	return err
+}
+
+// fill takes the bytes that are sealed: the plaintext, or its blocks.
+func (w *replyWriter) fill(b []byte) (int, error) {
 	written := len(b)
 	for len(b) > 0 {
 		if len(w.plain) == cap(w.plain) {
@@ -122,7 +160,7 @@ func (w *replyWriter) record(data []byte, end bool) error {
 	}
 	rec := record{begin: !w.begun, end: end, data: data}
 	if rec.begin {
-		rec.mediaType, rec.options = w.contentType, []byte{0, 0, 0, 0}
+		rec.mediaType, rec.options = w.contentType, []byte{w.options, 0, 0, 0}
 		w.begun = true
 	}
 	w.wire = rec.append(w.wire[:0])
@@ -147,8 +185,11 @@ type Turn struct {
 	Document string
 	// Cut closes the socket in place of ending the response, as a
 	// connection lost mid-reply would. The client is sent the document
-	// but for its last frames, each of SSASFrameBytes: a short document
-	// is not seen at all.
+	// but for what the fake still holds: the compression block it is
+	// filling, of up to SSASBlockBytes of the text, when the reply is
+	// compressed, and the last frames, each of SSASFrameBytes. A short
+	// document is not seen at all, and of a compressed reply whose text
+	// fits one block nothing is.
 	Cut bool
 	// Before, when set, is called as the statement arrives.
 	Before func()

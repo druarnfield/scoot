@@ -32,7 +32,13 @@ func monthOf(value string) string {
 // these whole numbers. rest is as newCube has it.
 func newChunkedCube(t *testing.T, values, rest string) *cube {
 	t.Helper()
-	c := newCube(t, "")
+	return newChunkedCubeOn(t, xmlatest.Options{}, values, rest)
+}
+
+// newChunkedCubeOn is newChunkedCube with a fake of these options.
+func newChunkedCubeOn(t *testing.T, opts xmlatest.Options, values, rest string) *cube {
+	t.Helper()
+	c := newCubeOn(t, opts, "", "")
 	c.pipeline(t, "sales", monthStatement, "chunks: {type: integer, values: ["+values+"]}\n"+rest)
 	return c
 }

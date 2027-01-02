@@ -166,7 +166,9 @@ type large struct {
 	rows      int64
 	// key is a DuckDB expression that tells any two rows apart.
 	key string
-	// least is the fewest bytes the result may be on the wire.
+	// least is the fewest bytes the result may be as text: what the replies
+	// decompress to, which is what the reader works through. On the wire a
+	// compressed result is a small part of it.
 	least int64
 	// limit is the time limit of the first attempt, and every how often the
 	// heap is sampled.
@@ -192,20 +194,28 @@ func (l large) read(t *testing.T) {
 		bytes   int64
 	)
 	limit, err := raising(l.limit, t.Logf, func(limit time.Duration) error {
-		sockets := &xmlatest.Sockets{}
-		conn, err := ssas.Open(ssas.WithDial(ctx, sockets.Dial), l.cfg)
+		// The trace is of plaintext, so its bytes are the result's size
+		// whether or not the server compressed it.
+		var received atomic.Int64
+		cfg := l.cfg
+		cfg.Trace = func(ev ssas.TraceEvent) {
+			if !ev.Sent {
+				received.Add(int64(len(ev.Bytes)))
+			}
+		}
+		conn, err := ssas.Open(ctx, cfg)
 		if err != nil {
 			return err
 		}
 		defer conn.Close()
-		started, before := time.Now(), sockets.Received()
+		started, before := time.Now(), received.Load()
 		st, err := conn.Query(ctx, l.statement, limit)
 		if err != nil {
 			return err
 		}
 		heap := watchHeap(l.every)
 		n, err = st.Stage(ctx, db, "extract", ssas.Staging{Names: serverNames(st)})
-		samples, took, bytes = heap.end(), time.Since(started), sockets.Received()-before
+		samples, took, bytes = heap.end(), time.Since(started), received.Load()-before
 		return err
 	})
 	if err != nil {
@@ -216,10 +226,10 @@ func (l large) read(t *testing.T) {
 	for _, s := range samples {
 		peak = max(peak, s)
 	}
-	t.Logf("%d rows, %.2f GB on the wire, in %s (%.1f MB/s) under a time limit of %s; the live Go heap peaked at %.1f MiB over %d samples",
+	t.Logf("%d rows, %.2f GB of text, in %s (%.1f MB/s) under a time limit of %s; the live Go heap peaked at %.1f MiB over %d samples",
 		n, float64(bytes)/1e9, took.Round(time.Millisecond), float64(bytes)/1e6/took.Seconds(), limit, float64(peak)/mib, len(samples))
 	if bytes < l.least {
-		t.Errorf("the result was %d bytes on the wire, want at least %d", bytes, l.least)
+		t.Errorf("the result was %d bytes of text, want at least %d", bytes, l.least)
 	}
 	if err := flat(samples); err != nil {
 		t.Error(err)

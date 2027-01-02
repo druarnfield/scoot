@@ -106,7 +106,7 @@ func authenticateEnvelope(token []byte) []byte {
 // readHandshake reads one AuthenticateResponse and returns the token in its
 // SspiHandshake element, which is empty when the login is complete.
 func (c *Conn) readHandshake() (token []byte, found bool, err error) {
-	r, err := c.receive()
+	r, err := c.receiveSmall("the server's reply to the login")
 	if err != nil {
 		return nil, false, err
 	}

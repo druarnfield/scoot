@@ -13,6 +13,7 @@ There are three kinds of test (the step 1 spec, Testing Decisions), and one comm
 | `make test-documents-only` | That `scripts/documents-only.sh` says of a change whether it is to documents alone, which is what lets pull request CI skip its heavy jobs | Nothing |
 | `make test-set-version` | That `scripts/set-version.sh` sets a release's version in each form a page holds it, leaves history as it is, and writes nothing when a page holds the old version in a form it does not know; and that the repository's own pages, in a copy, hold it in no such form | Nothing |
 | `make test-one RUN='<pattern>' PKG=./internal/<package>` | The tests of one package whose names match the pattern, against the test databases | Docker |
+| `make test-xmla-documents` | That the committed cases of Microsoft's documents are what their program makes ([below](#compression-the-recorded-blocks-and-the-documents-cases)), and the program's own tests, after the script's own test | Nothing |
 | `make bench-ssas` | The SSAS benchmarks, which no test run includes: [Benchmarks](benchmarks.md) | Nothing |
 | `make measure-run-record` | What the run record's queries and its migration take on a large run record, which no test run includes: [The run record's indexes](run-record-indexes.md) | Docker |
 | `make measure-merge` | What a merge takes on a large target beside `full`, and what an index at the source is worth, which no test run includes: [Merge on a large target](merge-on-a-large-target.md) | Docker, and for the published figures a SQL Server of 16 GB |
@@ -219,9 +220,10 @@ CI runs both on a `windows-2022` runner, one job per server mode, when a change 
 | `SCOOT_TEST_SSAS_TABULAR_DATABASE`, `SCOOT_TEST_SSAS_MULTIDIMENSIONAL_DATABASE` | The database. Set, it says there is a server of that mode |
 | `SCOOT_TEST_SSAS_<MODE>_PORT` or `_INSTANCE` | Exactly one. The instance lookup is tested only where an instance is named |
 | `SCOOT_TEST_SSAS_<MODE>_NOROLE_DATABASE` | A database the account has no role on. Without it that case is skipped |
-| `SCOOT_TEST_SSAS_ADMIN_USER`, `_ADMIN_PASSWORD` | An SSAS administrator of the Tabular server, for the lock conflict alone. Without it that case is skipped |
+| `SCOOT_TEST_SSAS_ADMIN_USER`, `_ADMIN_PASSWORD` | An SSAS administrator. The live suite uses it for the lock conflict on Tabular alone, which is skipped without it. The SSAS read floor's job makes its databases with it, in both modes |
 | `SCOOT_TEST_SSAS_ADOMD` | The path of `adomd.ps1` as `setup.ps1` placed it, beside ADOMD.NET, readable by the SSAS account. It enables the comparison with ADOMD.NET |
 | `SCOOT_TEST_SSAS_VM` | Set by `scripts/ssas-vm.sh` alone: the servers are the test VM's, and the `TestVM…` cases run. With it set, a missing server fails them |
+| `SCOOT_TEST_SSAS_WSL_HOST` or `SCOOT_TEST_SSAS_WSL_FAILED` | Set by `scripts/ssas-runner/wsl.ps1`, and read by the SSAS read floor for its line from Linux: the address at which Linux under WSL 2 reaches the server, or why there is none. `floor.sh` puts the second in place of the first when it cannot copy the Linux binaries. The live suite reads neither |
 | `SCOOT_TEST_SSAS_REQUIRE` | `tabular` or `multidimensional`: a missing server of that mode, or a missing administrator for the lock conflict, is a failure and not a skip |
 
 With them set:
@@ -237,6 +239,16 @@ go test -count=1 -v -run '^Test(Shared|Live)' ./internal/xmla
 
 - The lock conflict case sends the statement again by hand, on the same connection. The engine's own retry of a lock conflict, on a new connection, has run only against the fake (`TestAFailureARetryCanCureIsRetried` and the engine's retry tests): it has not been shown against a real processing commit.
 
+### Compression: the recorded blocks and the documents' cases
+
+Every reply is asked for compressed, so the fake compresses too, as SSAS 2022 was seen to (`internal/xmla/xmlatest/compress.go`): `NoCompression` makes it a server with compression switched off, and `BlockBytes` makes its blocks small. Three things hold the decompressor beyond its own tests:
+
+- **The recorded blocks,** `internal/xmla/testdata/blocks/`: a stored block, and a compressed block for each number of bits its last flag word leaves unused, `flags-left-00` being the one whose flag word is used up and is followed by four bytes of ones. `TestLiveTheCompressedBlocksAreRecorded` holds them to what the Tabular server sends, byte for byte, and records them again under `-update`, as the other fixtures are recorded. The statements behind them read nothing of a database.
+- **A second decoder,** `klauspost/compress/xpress`, a test's dependency only. Every compressed block among the recorded ones, of that live test's replies in both server modes, and of what the fuzz target makes must read to the same bytes through both. The long reply of the live test has 150,000 rows on Tabular and 44,734 on Multidimensional. The second decoder knows no stored block: one is held to its own bytes.
+- **The documents' cases,** `internal/xmla/testdata/documents/`: made from Microsoft's documents alone by a program in a module of its own, `harness/ssas-documents/`, whose author is kept from scoot's code. Nobody else writes, edits or regenerates a case. `TestTheDecompressorReadsTheDocumentsCases` runs them, and fails when the folder is there and no case ran. `make test-xmla-documents` runs the module's own tests, which `make test` does not reach, then runs the program again and compares what it writes with the committed cases, file for file; the `Checks` job runs it. A case the documents and scoot disagree on is ruled on and recorded: [Where SSAS departs from its documents](where-ssas-departs-from-its-documents.md).
+
+To fuzz the decompressor: `go test -run '^$' -fuzz '^FuzzDecompress$' -fuzztime 1m -fuzzminimizetime 20x ./internal/xmla`.
+
 ### The SSAS check on a pull request
 
 `SSAS` is the one job to require for SSAS. `SSAS live` cannot be required: when the change does not touch the SSAS code it is skipped, GitHub never reports its jobs, and a required check that is not reported stays pending. `SSAS` has the same name either way. It fails when the live suite ran and failed or the paths could not be worked out, and is skipped by its own condition otherwise, which GitHub reports as passed.
@@ -246,13 +258,13 @@ go test -count=1 -v -run '^Test(Shared|Live)' ./internal/xmla
 
 ### The SSAS test VM's targets
 
-Read `docs/agents/ssas-vm.md` first. These run from the dev machine, by hand, and never in CI: `TestVM…` cases skip without `SCOOT_TEST_SSAS_VM`, and the SSAS job's pattern does not name them.
+Read `docs/agents/ssas-vm.md` first. These run from the dev machine, by hand, and never in CI: `TestVM…` cases skip without `SCOOT_TEST_SSAS_VM`, and the SSAS job's pattern does not name them. A test refuses a workflow that runs a make target whose recipe holds `$(SSAS_VM)`, which it reads from the `Makefile`, or that names the VM's script, variable or cases.
 
 | Target | What it runs | Took, December 2026 |
 |---|---|---|
 | `make test-ssas` | The live suite, and the client's VM cases: the instance lookup and the NTLM login from another machine, and how long a slow MDX statement takes to reach its schema block | 2 minutes 20 seconds |
-| `make test-ssas-large` | A cross join over Adventure Works of 2,415,920 rows, over 3 GB on the wire, read into DuckDB: its row count, and a live Go heap that stays flat | 12 minutes |
-| `make test-ssas-dropped` | Whole runs into the test SQL Server: a chunked one whose socket is cut after 1 MB, and which recovers; and merges from both servers, chunked and not, that load part of the rows, then all of them, then all again; and MDX statements with no row, in chunks and whole, from both servers | 4 minutes |
+| `make test-ssas-large` | A cross join over Adventure Works of 2,415,920 rows, over 3 GB as text and far less on the wire, since every reply is compressed, read into DuckDB: its row count, and a live Go heap that stays flat | 12 minutes, before replies were compressed; 83 and 69 seconds on 2 January 2027 |
+| `make test-ssas-dropped` | Whole runs into the test SQL Server: a chunked one whose socket is cut after 64 KiB of compressed replies, among the rows, and which recovers; and merges from both servers, chunked and not, that load part of the rows, then all of them, then all again; and MDX statements with no row, in chunks and whole, from both servers | 4 minutes; 152 and 179 seconds on 2 January 2027 |
 | `make test-ssas-parity` | The parity harness (`_parity/README.md`): each query of the fixed set through the fork and through scoot, compared. `PARITY=-timed` runs the timed query in place of the set. It is the one target that gives its command the file's own `SSAS_*` variables (`ssas-vm.sh --file-variables`), which the harness reads | Not timed through the target |
 
 - Each goes through `scripts/ssas-vm.sh`, which maps `~/ssas/connection.env` to the variables above and replaces the VM's address, account and password in whatever is printed. Do not run the cases without it and keep the output.
