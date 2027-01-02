@@ -96,12 +96,20 @@ func heldToItsCeiling(t *testing.T, ceilings map[string]float64, read func(tb te
 // the heap holds after a quarter of a long result is what it holds at its
 // end.
 func TestTheHeapStaysFlatOverALongResult(t *testing.T) {
+	staysFlat(t, streamed, func(w xmlatest.Workload) xmlatest.Document { return w.Document(1, 256) })
+}
+
+// staysFlat reads a long reply of each workload as read gives its rows, and
+// fails where the heap holds more late in the reply than it held after the
+// first quarter. sample is 256 rows of the reply as it is on the wire, for
+// its bytes a row.
+func staysFlat(t *testing.T, read func(tb testing.TB, w xmlatest.Workload, rows int) *xmla.Rows, sample func(xmlatest.Workload) xmlatest.Document) {
 	for _, w := range xmlatest.Workloads {
 		t.Run(w.Name, func(t *testing.T) {
 			// 8 MB of reply, many times every buffer the client has.
-			perRow := int(w.Document(1, 256).Len() / 256)
+			perRow := int(sample(w).Len() / 256)
 			quarter := 2 << 20 / perRow
-			rows := streamed(t, w, 4*quarter+1)
+			rows := read(t, w, 4*quarter+1)
 
 			held := make([]uint64, 4)
 			for i := range held {

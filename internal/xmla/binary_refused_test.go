@@ -10,6 +10,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 	"unicode/utf16"
@@ -118,12 +119,6 @@ func TestABinaryReplyWithNoRowsetIsRefused(t *testing.T) {
 func TestABinaryReplyThatEndsTooSoonIsNeverAShorterResult(t *testing.T) {
 	whole := binaryOf(t, smallRowset)
 	for cut := 6; cut < len(whole); cut++ {
-		// Every byte of the rows and of the ends after them, and one in
-		// five of the head: a cut is a login, and #593 cuts at every point
-		// through the helper of both encodings.
-		if cut < len(whole)-150 && cut%5 != 0 {
-			continue
-		}
 		got := readBinary(t, whole[:cut])
 		var e *xmla.Error
 		if !errors.As(got.err, &e) || e.Kind != xmla.Response {
@@ -210,6 +205,50 @@ func TestAServersErrorReadsTheSameFromBinaryXML(t *testing.T) {
 			}
 			if (after[0] == nil) != (after[1] == nil) {
 				t.Errorf("after the text read the next statement gave %v, and after the binary read %v", after[0], after[1])
+			}
+		})
+	}
+}
+
+// An extension token among the rows is refused by name (the owner's ruling
+// of 2 January 2027). [MS-BINXML] 2.1.10 has a parser read past one, and
+// what is inside its length is then not read: here a whole row, which would
+// be a shorter result with no error. It is a Response error that names the
+// token and its byte, and it is not retried.
+func TestAnExtensionTokenAmongTheRowsIsRefusedByName(t *testing.T) {
+	whole := binaryOf(t, smallRowset)
+	// The third row's bytes: what the writer adds for its text.
+	from := len(binaryOf(t, smallRowset[:strings.LastIndex(smallRowset, "<row>")]))
+	to := len(binaryOf(t, smallRowset[:strings.LastIndex(smallRowset, "</row>")+len("</row>")]))
+	row := whole[from:to]
+	if len(row) < 10 || len(row) > 127 || row[0] != 0xF8 {
+		t.Fatalf("the third row is not where this test finds it: % X", row)
+	}
+	for what, hidden := range map[string][]byte{
+		"an extension that holds a row":   append(append(append(append([]byte{}, whole[:from]...), 0xEA, byte(len(row))), row...), whole[to:]...),
+		"an extension that holds nothing": append(append(append([]byte{}, whole[:from]...), 0xEA, 0x00), whole[from:]...),
+	} {
+		t.Run(what, func(t *testing.T) {
+			srv := xmlatest.Start(t, xmlatest.Options{})
+			srv.ReplyInBinary("EVALUATE t", "", hidden)
+			conn := open(t, srv)
+			rows, err := conn.QueryAs(context.Background(), "EVALUATE t", xmla.Binary)
+			if err != nil {
+				t.Fatal(err)
+			}
+			read := 0
+			for rows.Next() {
+				read++
+			}
+			e := wantResponse(t, rows.Err(), "xmla: the server's binary XML is not read: binary XML, byte "+strconv.Itoa(from)+": EXTN-TOKEN: an extension is not read")
+			if read != 2 || e.Transient {
+				t.Errorf("%d rows were read before %+v", read, e)
+			}
+			if _, err := conn.Query(context.Background(), "EVALUATE t"); !errors.Is(err, xmla.ErrBroken) {
+				t.Errorf("the next statement on the connection gave %v, want ErrBroken", err)
+			}
+			if got := srv.Stats().Statements; got != 1 {
+				t.Errorf("the server was sent %d statements, want 1", got)
 			}
 		})
 	}

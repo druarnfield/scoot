@@ -286,3 +286,36 @@ func TestTheReaderHoldsWhatItReadsAndNotTheReply(t *testing.T) {
 		t.Errorf("%d bytes were allocated to read a reply of %d bytes", n, doc.Len())
 	}
 }
+
+// A Reader that is told to refuses an extension (2.1.10) by name, at the
+// token's byte, wherever metadata may stand; one that is not told reads
+// past it, as Decode does, which is what the documents say.
+func TestAReaderToldToRefusesAnExtension(t *testing.T) {
+	nv := append([]byte{0x11}, td("x")...)
+	for what, c := range map[string]struct {
+		document []byte
+		at       int
+	}{
+		"before the content":         {bin(t, header, "EA 00", nv), 5},
+		"among an element's content": {rootDoc(t, nv, "EA 03 F8 F7 FC", nv, "F7"), 25},
+		"among its attributes":       {rootDoc(t, "F6 01", "EA 01 F5", nv, "F5", "F7"), 23},
+	} {
+		t.Run(what, func(t *testing.T) {
+			if _, err := Decode(c.document); err != nil {
+				t.Fatalf("Decode: %v", err)
+			}
+			var r Reader
+			r.Begin(bytes.NewReader(c.document))
+			if err := readToEnd(&r); err != nil {
+				t.Fatalf("a Reader that was not told: %v", err)
+			}
+			r.RefuseExtensions = true
+			r.Begin(bytes.NewReader(c.document))
+			var refused *Error
+			err := readToEnd(&r)
+			if !errors.As(err, &refused) || refused.Offset != c.at || refused.Reason != "EXTN-TOKEN: an extension is not read" || r.Ended() {
+				t.Fatalf("a Reader that was told gave %v, want the extension refused at byte %d", err, c.at)
+			}
+		})
+	}
+}

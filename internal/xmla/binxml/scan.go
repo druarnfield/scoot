@@ -113,10 +113,13 @@ const (
 // taken before its rule is held, so a scanner that read on after a refusal
 // would hand over an element with no value.
 type scanner struct {
-	in      input
-	err     error // the first error, which every later call returns
-	version int
-	xmlDecl *XMLDecl
+	in  input
+	err error // the first error, which every later call returns
+	// refuseExtensions has an extension refused by name: a Reader sets it
+	// when its caller asks (Reader.RefuseExtensions). Decode never does.
+	refuseExtensions bool
+	version          int
+	xmlDecl          *XMLDecl
 
 	names     []string
 	qnames    []QName
@@ -271,6 +274,9 @@ func (s *scanner) metadata(b byte, at int) (bool, error) {
 		s.names, s.qnames, s.nameBytes = nil, nil, 0
 		return true, nil
 	case tokExtn:
+		if s.refuseExtensions {
+			return false, refuse(at, "EXTN-TOKEN: an extension is not read")
+		}
 		return true, s.extension()
 	case tokDoctypeDecl:
 		return false, refuse(at, "DOCTYPEDECL-TOKEN: a document type declaration is not read")

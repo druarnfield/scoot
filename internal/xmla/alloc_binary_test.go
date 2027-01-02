@@ -68,3 +68,17 @@ func TestAWorkloadReadsTheSameFromBinaryXML(t *testing.T) {
 		})
 	}
 }
+
+// Memory follows the rows in flight and not the length of the reply, from
+// binary XML as from text: the reader reads one item at a time and builds
+// no tree, and its buffer does not grow with the reply. What the heap holds
+// after a quarter of 8 MB of binary XML is what it holds at the end.
+func TestTheHeapStaysFlatOverALongBinaryResult(t *testing.T) {
+	staysFlat(t, streamedBinary, func(w xmlatest.Workload) xmlatest.Document {
+		twin, err := w.Document(1, 256).Binary()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return twin
+	})
+}

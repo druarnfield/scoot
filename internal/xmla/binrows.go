@@ -40,6 +40,10 @@ type binaryRows struct {
 
 // reset begins a reply.
 func (b *binaryRows) reset(message io.Reader) {
+	// An extension is refused by name: the decoder would read past it, and
+	// what is inside its length, rows among it, would be lost with no
+	// error (the owner's ruling of 2 January 2027).
+	b.in.RefuseExtensions = true
 	b.in.Begin(message)
 	b.held, b.heldErr, b.holds = binxml.Item{}, nil, false
 	b.names, b.declared, b.closing = nil, nil, false
@@ -88,9 +92,19 @@ func (b *binaryRows) more(r *Rows) bool {
 	return err == nil && b.isRow(&it)
 }
 
-// isRow says whether an item among the rows begins one.
+// isRow says whether an item among the rows begins one. A row is known by
+// its name as written, as the text reader knows it: row, under no prefix.
 func (b *binaryRows) isRow(it *binxml.Item) bool {
-	return it.Kind == binxml.ElementStart && it.Name.Local == "row" && !b.closing
+	return it.Kind == binxml.ElementStart && it.Name.Local == "row" && it.Name.Prefix == "" && !b.closing
+}
+
+// written is an element's name as a text reply writes it: its prefix, if
+// it has one, a colon, and its local name.
+func written(name binxml.QName) string {
+	if name.Prefix == "" {
+		return name.Local
+	}
+	return name.Prefix + ":" + name.Local
 }
 
 // element reads the next item among the rows, or in one, past any
@@ -100,7 +114,7 @@ func (b *binaryRows) isRow(it *binxml.Item) bool {
 func (b *binaryRows) element(r *Rows, inRow bool) (binxml.Item, error) {
 	for {
 		it, err := b.item(r.n)
-		if err != nil || it.Kind != binxml.ElementStart || !isReportName(it.Name.Local) || inRow && b.column(it.Name.Local, 0) >= 0 {
+		if err != nil || it.Kind != binxml.ElementStart || !isReportName(it.Name.Local) || inRow && it.Name.Prefix == "" && b.column(it.Name.Local, 0) >= 0 {
 			return it, err
 		}
 		failed := r.report.failed()
@@ -145,9 +159,14 @@ func (b *binaryRows) next(r *Rows) (bool, error) {
 		default:
 			return false, b.misplaced(&it, r.n)
 		}
-		i := b.column(it.Name.Local, at)
+		// A cell is known by its name as written too: under a prefix it
+		// is no column's.
+		i := -1
+		if it.Name.Prefix == "" {
+			i = b.column(it.Name.Local, at)
+		}
 		if i < 0 {
-			return false, responseError("row %d holds an element, %s, that the schema block does not declare", r.n, it.Name.Local)
+			return false, responseError("row %d holds an element, %s, that the schema block does not declare", r.n, written(it.Name))
 		}
 		if r.seen[i] {
 			return false, r.cellError(i, errors.New("the row holds the column twice"))
@@ -295,7 +314,7 @@ func (b *binaryRows) finish(r *Rows, it binxml.Item) error {
 		case binxml.ElementEnd:
 			b.closing = true
 		case binxml.ElementStart:
-			return responseError("an element, %s, follows the rows; only rows are read", it.Name.Local)
+			return responseError("an element, %s, follows the rows; only rows are read", written(it.Name))
 		case binxml.AtomicValue:
 			return responseError("a value follows the rows; only rows are read")
 		default:

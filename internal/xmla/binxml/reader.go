@@ -9,7 +9,8 @@ import (
 // builds no tree: it is what reads a reply's rows (the SSAS reader spec
 // #581, section 5). It holds the document to everything Decode holds it to,
 // the grammar, the rules of section 2 and the limits, and takes every choice
-// Decode takes, since both stand on one scanner.
+// Decode takes, since both stand on one scanner, but for the one its caller
+// may ask it to take otherwise: RefuseExtensions.
 //
 // What it keeps is the two tables of names and a buffer of the bytes not yet
 // read, which grows with the bytes that have arrived and never with a
@@ -19,6 +20,15 @@ import (
 //
 // The zero value is a Reader with no source: Begin gives it one.
 type Reader struct {
+	// RefuseExtensions has the Reader refuse an extension (2.1.10) by name,
+	// at its token, in the documents begun after it is set. The documents
+	// have a parser read past one, which Decode does, and so does a Reader
+	// that is not told: what is inside an extension's length is then never
+	// looked at. A reader of rows sets it, since an extension among the rows
+	// could hold rows, and they would be lost with no error (the owner's
+	// ruling of 2 January 2027).
+	RefuseExtensions bool
+
 	s      scanner
 	headed bool // the header has been read
 }
@@ -26,7 +36,10 @@ type Reader struct {
 // Begin begins a new document, read from src. The Reader keeps its buffer.
 // src's end, io.EOF, is the document's.
 func (r *Reader) Begin(src io.Reader) {
-	r.s = scanner{in: input{doc: r.s.in.doc[:0], src: src}, names: r.s.names[:0], qnames: r.s.qnames[:0], prefixes: r.s.prefixes}
+	r.s = scanner{
+		in: input{doc: r.s.in.doc[:0], src: src}, names: r.s.names[:0], qnames: r.s.qnames[:0], prefixes: r.s.prefixes,
+		refuseExtensions: r.RefuseExtensions,
+	}
 	r.headed = false
 }
 
