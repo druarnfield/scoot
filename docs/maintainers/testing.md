@@ -171,6 +171,15 @@ Go compiles each package's tests into one test binary. On SQL Server 2019 and 20
 
 Oracle is a source only: scoot keeps no state there, so there is nothing whose shape one checkout can change under another. Every binary shares the schema `SCOOT_TEST`, which the harness creates once and keeps, and each test's objects there have a prefix of their own. The first Oracle fixture of a binary sweeps what killed runs left: tables, views and types in `SCOOT_TEST` named `T_…` and users named `T_`, ten letters and `_…`, that are more than three hours old.
 
+## Each test binary has a temporary directory of its own
+
+`testdb.Main` also gives the binary a directory `scoot-testrun-…` in the system's temporary directory and points `TMPDIR` (`TMP` and `TEMP` on Windows) at it, so every `t.TempDir()`, and what a process the tests start writes there, is inside it. Go removes a test's folder when the test ends, whether it passed or failed, but not when a signal or a timeout stops it, and a crash-safety test builds scoot in one: 124 MB each time.
+
+- The directory goes when the binary exits: after the tests pass or fail, and on `SIGINT` or `SIGTERM`.
+- A binary that dies without the chance to clean up (a test timeout, `SIGKILL`) leaves it. Every binary's start-up removes each one that is more than three hours old, as it does the databases.
+- A `go-build…` directory beside it is the `go` command's own. `go` removes it after a pass, a failure, a timeout and Ctrl-C, and leaves it when `go` itself ends by `SIGTERM` or `SIGKILL`. Nothing in the repository removes those: one may be another program's that is running. Remove them by hand when no `go` command runs.
+- A package whose test main is not `testdb.Main` has none of this.
+
 ## Writing an integration test
 
 - Give the package a test main: `func TestMain(m *testing.M) { os.Exit(testdb.Main(m)) }`, in a file whose first line is `//go:debug x509negativeserial=1`. A SQL Server 2017 that is given no certificate, unlike the compose one, makes itself one with a random serial number when it starts, and Go refuses one that is negative even where the certificate is trusted unread; without the line `testdb.Main` fails and says so. Scoot itself is built to take such a certificate too, by the `godebug` line of `go.mod`, from the SQL Server read cutover on (whether it keeps that is the owner's to say); the line in the test main holds for the tests whatever becomes of that one. Before any test runs it checks that every database the variables name is reachable, waiting while one is still starting, and when the tests are done it drops the binary's database. A fixture fails in a package without it.
