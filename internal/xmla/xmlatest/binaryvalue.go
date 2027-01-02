@@ -16,8 +16,9 @@ import (
 // BinaryType is a type a value is sent as: the byte of its token.
 type BinaryType byte
 
-// The types SSAS 2022 was seen to send (spec #581, section 5), and below
-// them some it was not.
+// The types SSAS 2022 was seen to send (spec #581, section 5; the last of
+// them in its own rowsets alone), and below them some it was not. SQLBinary
+// is among the first by guess: see BinaryWriter.value.
 const (
 	SQLSmallInt      BinaryType = 0x01
 	SQLInt           BinaryType = 0x02
@@ -33,11 +34,11 @@ const (
 	XSDByte          BinaryType = 0x88
 	XSDUnsignedShort BinaryType = 0x89
 	XSDUnsignedInt   BinaryType = 0x8A
+	XSDUnsignedLong  BinaryType = 0x8B
 
-	SQLBit          BinaryType = 0x06
-	SQLTinyInt      BinaryType = 0x07
-	SQLDecimal      BinaryType = 0x0A
-	XSDUnsignedLong BinaryType = 0x8B
+	SQLBit     BinaryType = 0x06
+	SQLTinyInt BinaryType = 0x07
+	SQLDecimal BinaryType = 0x0A
 )
 
 var binaryTypeNames = map[BinaryType]string{
@@ -58,12 +59,13 @@ func (t BinaryType) String() string {
 
 // sentAs is the type SSAS sends a value as whose declared type, or whose
 // xsi:type, is the given one. xsd:double is the 8-byte number and xsd:float
-// the 4-byte one, which Microsoft's table has the other way round. A type no
-// statement was seen to return is sent as a string, but for
-// xsd:unsignedLong, which one of the server's own rowsets sent as this.
+// the 4-byte one, which Microsoft's table has the other way round. No
+// statement was seen to return an xsd:unsignedLong: the server's own rowsets
+// do, and sent it as this but for one column, which was SQL-BIGINT (#578). A
+// type that was seen in neither is sent as a string.
 func sentAs(xsdType string) BinaryType {
 	switch xsdType {
-	case "xsd:long", "xsd:unsignedLong":
+	case "xsd:long":
 		return SQLBigInt
 	case "xsd:int":
 		return SQLInt
@@ -75,6 +77,8 @@ func sentAs(xsdType string) BinaryType {
 		return XSDUnsignedShort
 	case "xsd:unsignedInt":
 		return XSDUnsignedInt
+	case "xsd:unsignedLong":
+		return XSDUnsignedLong
 	case "xsd:double":
 		return SQLFloat
 	case "xsd:float":

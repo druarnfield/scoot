@@ -1,0 +1,4 @@
+# The replies are bytes a server sent, the text ones too: no line ending in
+# them is ever changed.
+*.binxml binary
+*.xml -text

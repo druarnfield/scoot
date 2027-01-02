@@ -2,7 +2,7 @@ package xmlatest_test
 
 // The fake's binary XML writer, held to Microsoft's documents and to what
 // real SSAS sent. What it writes is read back by the decoder in
-// ../binxml/fake_test.go.
+// ../binxml/fake_server_test.go.
 
 import (
 	"bytes"
@@ -37,28 +37,57 @@ func binary(t *testing.T, document string, o xmlatest.BinaryOptions) []byte {
 	return out
 }
 
-// SSAS 2022 answered each of these statements once as text and once as
-// binary XML, and the run's report holds both lengths (#572, the branch
-// research/ssas-binxml). A writer that left out a declaration, sent a value
-// as another type or named a column otherwise gives another length.
+// SSAS 2022 answered the same statement once as text and once as binary XML
+// (the replies of ../testdata/binary, whose statements are listed in
+// ../binxml/real_replies_test.go), and the fake makes the one from the other.
+// The replies in differ part in one value, which the text does not tell
+// whole: it prints a negative zero as 0, and a NaN without its bits.
+func TestABinaryReplyIsTheServersByteForByte(t *testing.T) {
+	differ := map[string]struct{ server, fake string }{
+		"tabular-dax-negative-zero": {"04 0000000000000080", "04 0000000000000000"},
+		"md-dax-negative-zero":      {"04 0000000000000080", "04 0000000000000000"},
+		"tabular-dax-nan":           {"04 000000000000F8FF", "04 010000000000F87F"},
+	}
+	files, err := filepath.Glob("../testdata/binary/*.binxml")
+	if err != nil || len(files) < 14 {
+		t.Fatalf("the real replies are not where they were: %d files, %v", len(files), err)
+	}
+	for _, file := range files {
+		name := strings.TrimSuffix(filepath.Base(file), ".binxml")
+		t.Run(name, func(t *testing.T) {
+			want := fixture(t, "binary/"+name+".binxml")
+			if d, ok := differ[name]; ok {
+				server := hexBytes(t, d.server)
+				if n := strings.Count(want, server); n != 1 {
+					t.Fatalf("the server's reply holds the value %s %d times, want once", d.server, n)
+				}
+				want = strings.Replace(want, server, hexBytes(t, d.fake), 1)
+			}
+			got := string(binary(t, fixture(t, "binary/"+name+".xml"), xmlatest.BinaryOptions{}))
+			if got != want {
+				at := 0
+				for at < min(len(got), len(want)) && got[at] == want[at] {
+					at++
+				}
+				t.Errorf("of %d bytes, and the server's %d, the first that differs is byte %d:\n got % X\nwant % X", len(got), len(want), at,
+					got[max(0, at-8):min(len(got), at+24)], want[max(0, at-8):min(len(want), at+24)])
+			}
+		})
+	}
+}
+
+// Of these replies the repository holds the server's text, the last one's
+// rebuilt, and the length of the binary twin alone (#572, the branch
+// research/ssas-binxml; its report gives the lengths). A writer
+// that left out a declaration or named a column otherwise gives another
+// length; one that sent a value as another type of the same size does not.
 func TestABinaryReplyHasTheLengthTheServerSent(t *testing.T) {
 	for _, c := range []struct {
 		name, document string
 		text, binary   int
 	}{
-		{"no rows, DAX", fixture(t, "tabular-dax-empty.xml"), 1404, 2314},
 		{"no rows, MDX", fixture(t, "md-mdx-empty.xml"), 1255, 2194},
 		{"a fault, Tabular", fixture(t, "tabular-dax-bad-syntax.xml"), 3021, 6016},
-		{"a fault, Multidimensional", fixture(t, "md-dax-bad-syntax.xml"), 3037, 6048},
-		{"nulls", nullsReply, 2040, 2623},
-		{"column names", namesReply, 1865, 2519},
-		// The server's text is 18 bytes longer: how it escapes white space and
-		// quotes is not in the report, and binary XML escapes nothing.
-		{"every DAX type, 44 columns", typesReply, 8035 - 18, 6513},
-		{"every MDX type, undeclared", mdxTypesReply, 3761, 3155},
-		{"a 4-byte real", mdxAlone("p_csng", "xsd:float", "1.00000001E-1"), 1397, 2223},
-		{"an unsigned byte", mdxAlone("p_cbyte", "xsd:unsignedByte", "200"), 1398, 2222},
-		{"a fault with no Location", xmlatest.Fault(xmlatest.Error{Code: 0xC10E0001, Description: "The end of the input was reached."}), 439, 866},
 		{"a fault after 299,998 rows", lateFaultReply(t), 15492779, 4507750},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -72,9 +101,6 @@ func TestABinaryReplyHasTheLengthTheServerSent(t *testing.T) {
 	}
 }
 
-// The replies below are the reports' statements answered, rebuilt cell for
-// cell from the tables of cells there.
-
 // cellOf is a cell of a declared column.
 func cellOf(column, text string) string {
 	name := xmlatest.ElementName("[" + column + "]")
@@ -83,55 +109,6 @@ func cellOf(column, text string) string {
 	}
 	return "<" + name + ">" + text + "</" + name + ">"
 }
-
-var nullsReply = strings.Replace(xmlatest.Rowset([]xmlatest.Field{
-	{Name: "[i]", Type: "xsd:long"}, {Name: "[d]", Type: "xsd:double"}, {Name: "[c]", Type: "xsd:decimal"},
-	{Name: "[s]", Type: "xsd:string"}, {Name: "[t]", Type: "xsd:double"}, {Name: "[b]", Type: "xsd:long"},
-},
-	cellOf("i", "1")+cellOf("d", "5.E-1")+cellOf("c", "1.5")+cellOf("s", "a")+cellOf("t", "4.3832E4")+cellOf("b", "1"),
-	"",
-	cellOf("i", "2")+cellOf("c", "2")+cellOf("s", "")+cellOf("b", "0"),
-), "<row></row>", "<row/>", 1)
-
-var namesReply = xmlatest.Rowset([]xmlatest.Field{
-	{Name: "[a b]", Type: "xsd:long"}, {Name: "[é col]", Type: "xsd:long"}, {Name: "[x.y]", Type: "xsd:long"},
-	{Name: "[1st]", Type: "xsd:long"}, {Name: "[a<b]", Type: "xsd:long"},
-}, cellOf("a b", "1")+cellOf("é col", "2")+cellOf("x.y", "3")+cellOf("1st", "4")+cellOf("a<b", "5"))
-
-// mdxCell is a cell of an undeclared column, and mdxField its column.
-func mdxCell(member, xsiType, text string) string {
-	name := xmlatest.ElementName("[Measures].[" + member + "]")
-	if xsiType != "" {
-		xsiType = ` xsi:type="` + xsiType + `"`
-	}
-	if text == "" {
-		return "<" + name + xsiType + "/>"
-	}
-	return "<" + name + xsiType + ">" + text + "</" + name + ">"
-}
-
-func mdxField(member string) xmlatest.Field {
-	return xmlatest.Field{Name: "[Measures].[" + member + "]"}
-}
-
-func mdxAlone(member, xsiType, text string) string {
-	return xmlatest.Rowset([]xmlatest.Field{mdxField(member)}, mdxCell(member, xsiType, text))
-}
-
-var mdxTypesReply = func() string {
-	var fields []xmlatest.Field
-	row := ""
-	for _, c := range [][3]string{
-		{"p_int", "xsd:short", "42"}, {"p_big", "xsd:long", "9007199254740993"}, {"p_dbl", "xsd:double", "1.E-1"},
-		{"p_third", "xsd:double", "3.333333333333333E-1"}, {"p_huge", "xsd:double", "1.5E300"}, {"p_16m", "xsd:double", "1.67772175E7"},
-		{"p_str", "", "héllo &lt;&amp;&gt; 日本 😀"}, {"p_empty", "", ""}, {"p_date", "xsd:dateTime", "2024-02-29T13:14:15"},
-		{"p_bool", "xsd:boolean", "true"}, {"p_false", "xsd:boolean", "false"},
-	} {
-		fields = append(fields, mdxField(c[0]))
-		row += mdxCell(c[0], c[1], c[2])
-	}
-	return xmlatest.Rowset(append(fields, mdxField("p_null")), row)
-}()
 
 // lateFaultReply is the reply to GENERATESERIES(1, 300000) with an error in
 // its row 299,999: the recorded late error's messages, with the statement's
@@ -148,39 +125,6 @@ func lateFaultReply(t *testing.T) string {
 	return xmlatest.AfterRows(xmlatest.Rowset([]xmlatest.Field{{Name: "[v]", Type: "xsd:long"}}, rows...), messages)
 }
 
-// typesCells are the cells of the report's statement dax-types, in order.
-var typesCells = []struct{ column, xsdType, text string }{
-	{"i_zero", "xsd:long", "0"}, {"i_one", "xsd:long", "1"}, {"i_minus", "xsd:long", "-1"},
-	{"i_max", "xsd:long", "9223372036854775807"}, {"i_min", "xsd:long", "-9223372036854775808"},
-	{"i_2p53", "xsd:long", "9007199254740993"}, {"i_2p31", "xsd:long", "2147483648"},
-	{"d_tenth", "xsd:double", "1.E-1"}, {"d_sum", "xsd:double", "3.0000000000000004E-1"},
-	{"d_third", "xsd:double", "3.333333333333333E-1"}, {"d_huge", "xsd:double", "1.5E300"},
-	{"d_max", "xsd:double", "1.7976931348623157E308"}, {"d_16m", "xsd:double", "1.6777217E7"},
-	{"d_eps", "xsd:double", "1.0000000000000002"},
-	{"c_four", "xsd:decimal", "1234.5678"}, {"c_small", "xsd:decimal", "0.0001"}, {"c_neg", "xsd:decimal", "-1234.5678"},
-	{"c_big", "xsd:decimal", "900000000000000.5807"}, {"c_eight", "xsd:decimal", "1.2346"}, {"c_third", "xsd:decimal", "0.3333"},
-	{"t_date", "xsd:dateTime", "2024-02-29T00:00:00"}, {"t_time", "xsd:dateTime", "2024-02-29T13:14:15"},
-	{"t_ms1", "xsd:dateTime", "2024-01-01T00:00:00"}, {"t_ms2", "xsd:dateTime", "2024-01-01T00:00:00.003333"},
-	{"t_ms5", "xsd:dateTime", "2024-01-01T00:00:00.006667"}, {"t_ms789", "xsd:dateTime", "2024-01-01T12:34:56.79"},
-	{"t_ms999", "xsd:dateTime", "2024-01-02T00:00:00"}, {"t_1899", "xsd:dateTime", "1899-12-31T00:00:00"},
-	{"t_1900", "xsd:dateTime", "1900-03-01T00:00:00"}, {"t_9999", "xsd:dateTime", "9999-12-31T00:00:00"},
-	{"b_true", "xsd:boolean", "true"}, {"b_false", "xsd:boolean", "false"},
-	{"s_empty", "xsd:string", ""}, {"s_space", "xsd:string", " "}, {"s_pad", "xsd:string", "  a  "},
-	{"s_xml", "xsd:string", `&lt;&amp;&gt;"'`}, {"s_white", "xsd:string", "a\tb\nc&#xD;d"},
-	{"s_latin", "xsd:string", "héllo wörld"}, {"s_cjk", "xsd:string", "日本語"}, {"s_astral", "xsd:string", "😀"},
-	{"s_comb", "xsd:string", "e\u0301"}, {"s_127", "xsd:string", strings.Repeat("a", 127)}, {"s_128", "xsd:string", strings.Repeat("a", 128)},
-}
-
-var typesReply = func() string {
-	var fields []xmlatest.Field
-	row := ""
-	for _, c := range typesCells {
-		fields = append(fields, xmlatest.Field{Name: "[" + c.column + "]", Type: c.xsdType})
-		row += cellOf(c.column, c.text)
-	}
-	return xmlatest.Rowset(append(fields, xmlatest.Field{Name: "[blank]", Type: "xsd:long"}), row)
-}()
-
 // utf16le is ASCII text as binary XML holds it.
 func utf16le(text string) string {
 	var b strings.Builder
@@ -194,7 +138,8 @@ func utf16le(text string) string {
 // columns are C00 to C09: a reply of 150,000 rows of ten columns, whose every
 // value its statement gives, was 40 bytes longer than C0 to C9 makes it
 // (dax-wide in the report), which is one more letter in each name's
-// declaration and in the schema block.
+// declaration and in the schema block. That reply is too long to be a
+// fixture; those of 12, 19 and 44 columns are.
 func TestAColumnsNumberIsAsWideAsTheNumberOfColumns(t *testing.T) {
 	for columns, want := range map[int][]string{1: {"C0"}, 9: {"C0", "C8"}, 10: {"C00", "C09"}, 11: {"C00", "C10"}} {
 		var fields []xmlatest.Field
@@ -224,7 +169,8 @@ func hexBytes(t *testing.T, text string) string {
 const headerBytes = "DFFF 01 B004 FE 03 31002E003000 FD 06 5500540046002D0031003600 00"
 
 // The bytes are written here from the grammar of [MS-BINXML] 2.1 and 2.2, in
-// the order its example 3.2 takes.
+// the order its example 3.2 takes, but for the end of the attributes, which
+// is where the server puts it.
 func TestADocumentIsWrittenInTheGrammarsTokens(t *testing.T) {
 	got := binary(t, "<?xml version=\"1.0\"?>\n<p:a xmlns:p=\"ns\" b=\"&lt;\" c=\"\">\n <d>x &amp; y</d><!--z--><?t u?><![CDATA[<]]>\n</p:a>", xmlatest.BinaryOptions{})
 	want := hexBytes(t, headerBytes+
@@ -232,8 +178,8 @@ func TestADocumentIsWrittenInTheGrammarsTokens(t *testing.T) {
 		"F0 07 78006D006C006E0073003A007000"+"EF 00 04 00"+"F6 02"+"0E 02 6E007300"+ // xmlns:p="ns"
 		"F0 01 6200"+"EF 00 00 05"+"F6 03"+"0E 01 3C00"+ // b="&lt;"
 		"F0 01 6300"+"EF 00 00 06"+ // c, which is empty and left out
-		"F5"+
-		"F0 01 6400"+"EF 00 00 07"+"F8 05"+"11 05 78002000260020007900"+"F7"+ // <d>
+		"F0 01 6400"+"EF 00 00 07"+"F5"+ // the next element's name, then the end of the attributes
+		"F8 05"+"11 05 78002000260020007900"+"F7"+ // <d>
 		"F3 01 7A00"+"F0 01 7400"+"F4 08 01 7500"+"F2 01 3C00 F1"+"F7")
 	if string(got) != want {
 		t.Errorf("got  %X\nwant %X", got, want)
@@ -287,6 +233,8 @@ func TestAValueIsWrittenInItsTypesBytes(t *testing.T) {
 		{"xsd:unsignedByte", "200", 0, "88 C8"},
 		{"xsd:unsignedShort", "65535", 0, "89 FFFF"},
 		{"xsd:unsignedInt", "4294967295", 0, "8A FFFFFFFF"},
+		{"xsd:unsignedLong", "7", 0, "8B 0700000000000000"},
+		{"xsd:unsignedLong", "18446744073709551615", 0, "8B FFFFFFFFFFFFFFFF"},
 		{"xsd:double", "1.5", 0, "04 000000000000F83F"},
 		{"xsd:double", "-0.", 0, "04 0000000000000080"},
 		{"xsd:float", "1.5", 0, "03 0000C03F"},
@@ -303,8 +251,10 @@ func TestAValueIsWrittenInItsTypesBytes(t *testing.T) {
 		{"xsd:string", "&#x1;", 0, "11 01 0100"},
 		{"", "a", 0, "11 01 6100"},
 
+		// The server sent this pair in one column of one of its own rowsets.
+		{"xsd:unsignedLong", "7", xmlatest.SQLBigInt, "08 0700000000000000"},
+
 		// Pairs no server was seen to send.
-		{"xsd:unsignedLong", "18446744073709551615", xmlatest.XSDUnsignedLong, "8B FFFFFFFFFFFFFFFF"},
 		{"xsd:decimal", "-20.003", xmlatest.SQLDecimal, "0A 07 26 03 00 234E0000"},
 		{"xsd:decimal", "4294967296", xmlatest.SQLDecimal, "0A 0B 26 00 01 0000000001000000"},
 		{"xsd:long", "-128", xmlatest.SQLTinyInt, "07 80"},
@@ -374,24 +324,29 @@ func TestANameIsDeclaredWhereATestAsksForIt(t *testing.T) {
 }
 
 // A reply's first bytes are the same whether the rest comes or not, so a
-// test that cuts a text reply has its binary twin.
+// test that cuts a text reply has its binary twin. The second reply has
+// attributes after its rows, whose list ends with the next element.
 func TestACutReplyIsWrittenAsFarAsItGoes(t *testing.T) {
-	document := xmlatest.Rowset([]xmlatest.Field{{Name: "[a]", Type: "xsd:long"}}, cellOf("a", "1"), cellOf("a", "22"))
-	whole := string(binary(t, document, xmlatest.BinaryOptions{}))
-	rows := strings.Index(document, "<row>")
-	for cut := rows; cut < len(document); cut++ {
-		got := string(binary(t, document[:cut], xmlatest.BinaryOptions{}))
-		if !strings.HasPrefix(whole, got) {
-			t.Fatalf("cut at %d of %d, the reply is not the start of the whole one", cut, len(document))
+	for name, document := range map[string]string{
+		"rows":                xmlatest.Rowset([]xmlatest.Field{{Name: "[a]", Type: "xsd:long"}}, cellOf("a", "1"), cellOf("a", "22")),
+		"an error after rows": fixture(t, "tabular-dax-late-error.xml"),
+	} {
+		whole := string(binary(t, document, xmlatest.BinaryOptions{}))
+		rows := strings.Index(document, "<row>")
+		for cut := rows; cut < len(document); cut++ {
+			got := string(binary(t, document[:cut], xmlatest.BinaryOptions{}))
+			if !strings.HasPrefix(whole, got) {
+				t.Fatalf("%s: cut at %d of %d, the reply is not the start of the whole one", name, cut, len(document))
+			}
+			if len(got) == len(whole) {
+				t.Fatalf("%s: cut at %d of %d, the reply is whole", name, cut, len(document))
+			}
 		}
-		if len(got) == len(whole) {
-			t.Fatalf("cut at %d of %d, the reply is whole", cut, len(document))
-		}
-	}
-	// Inside the schema block the columns are not yet counted.
-	for cut := range rows {
-		if got := binary(t, document[:cut], xmlatest.BinaryOptions{}); len(got) >= len(whole) {
-			t.Fatalf("cut at %d, before the rows, the reply is %d bytes", cut, len(got))
+		// Inside the schema block the columns are not yet counted.
+		for cut := range rows {
+			if got := binary(t, document[:cut], xmlatest.BinaryOptions{}); len(got) >= len(whole) {
+				t.Fatalf("%s: cut at %d, before the rows, the reply is %d bytes", name, cut, len(got))
+			}
 		}
 	}
 }

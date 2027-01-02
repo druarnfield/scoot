@@ -8,16 +8,21 @@ package xmlatest
 //
 //   - A reply is version 1, and opens with an XML declaration.
 //   - A name is declared once, before its first use. A rowset's columns are
-//     declared after its schema block and before its first row.
+//     declared before its schema block, and the names of an element that
+//     follows a list of attributes inside that list, before its end.
 //   - A column's element is its number: C0, C1, and with ten or more
 //     columns C00, C01. The schema block's name says the same, and sql:field
 //     the real name.
 //   - A cell has no xsi:type: its value is sent as the type the attribute
 //     says, or as the one its column declares.
 //   - Every other value is a string, but for the numbers of an error's
-//     Location and the login's token.
+//     Location.
 //   - An attribute with no text is left out, though its name is declared,
 //     and an element with none has no value.
+//
+// A reply made so is the server's byte for byte, but for a value its text does
+// not tell whole: a negative zero and the bits of a NaN. The type of the
+// login's token is a guess (value, below).
 //
 // It is made from the text so that a test writes one reply and has both. It
 // imports nothing of scoot's, so that it shares no mistake with the decoder.
@@ -86,7 +91,7 @@ type BinaryOptions struct {
 	// tokens after the end of the schema block: 1 is inside the first row. A
 	// name that is used sooner is declared right before its first use, so a
 	// number past the reply's end declares every name as late as it can be.
-	// Zero is before the first row, as SSAS does.
+	// Zero is before the schema block, as SSAS does.
 	DeclareAfter int
 }
 
@@ -131,6 +136,8 @@ type BinaryWriter struct {
 	columns []binaryColumn
 	byName  map[string]int
 	row     int // rows begun
+
+	attributesOpen bool // an attribute was written, and its list's end was not
 
 	late   bool // the columns' names are still to be declared
 	tokens int  // tokens since the schema block ended
@@ -185,8 +192,9 @@ func (b *BinaryWriter) Write(text []byte) (int, error) {
 	return len(text), b.flush()
 }
 
-// Close writes what is left of a document that is cut. It does not close the
-// writer below.
+// Close writes what is left of a document that is cut, but for the end of a
+// list of attributes: the names that come before it are not known. It does
+// not close the writer below.
 func (b *BinaryWriter) Close() error {
 	if b.err != nil {
 		return b.err
@@ -438,10 +446,7 @@ func (b *BinaryWriter) end() {
 			items := b.schema
 			b.schema = nil
 			b.writeSchema(items)
-			b.late = true
-			if b.o.DeclareAfter <= 0 {
-				b.declareColumns()
-			}
+			b.late = b.o.DeclareAfter > 0
 		}
 		return
 	}
@@ -472,6 +477,8 @@ func (b *BinaryWriter) value(e *openElement) {
 	case e.name.uri == nsEngine && errorNumbers[e.name.local]:
 		b.out = appendValueOrString(b.out, SQLInt, text)
 	case e.name.uri == nsExt2003 && e.name.local == "SspiHandshake":
+		// A guess: no server was seen to send the login's token in binary XML,
+		// which the client never asks for on the login.
 		b.out = appendValueOrString(b.out, SQLBinary, text)
 	default:
 		b.out = appendValueOrString(b.out, SQLNVarChar, text)
@@ -520,10 +527,6 @@ func (b *BinaryWriter) writeSchema(items []schemaItem) {
 	}
 	width := len(strconv.Itoa(columns))
 	for _, item := range items {
-		if !item.start {
-			b.out = append(b.out, tokenEndElement)
-			continue
-		}
 		if at, column, ok := field(item); ok {
 			element := fmt.Sprintf("C%0*d", width, len(b.columns))
 			if _, taken := b.byName[column.element]; !taken {
@@ -531,6 +534,16 @@ func (b *BinaryWriter) writeSchema(items []schemaItem) {
 			}
 			column.element, item.attributes[at].value = element, element
 			b.columns = append(b.columns, column)
+		}
+	}
+	if b.o.DeclareAfter <= 0 {
+		b.declareColumns()
+	}
+	for _, item := range items {
+		if !item.start {
+			b.before()
+			b.out = append(b.out, tokenEndElement)
+			continue
 		}
 		b.writeStart(item.name, item.attributes)
 	}
@@ -544,8 +557,15 @@ func (b *BinaryWriter) declareColumns() {
 	}
 }
 
-// before is called before each token that is not a declaration.
+// before is called before each token that is not a declaration. A list of
+// attributes ends here, right before the token that follows it, because the
+// server declares the names of the next element inside the list.
 func (b *BinaryWriter) before() {
+	if b.attributesOpen {
+		b.attributesOpen = false
+		b.before()
+		b.out = append(b.out, tokenEndAttributes)
+	}
 	if !b.late {
 		return
 	}
@@ -557,25 +577,22 @@ func (b *BinaryWriter) before() {
 
 // writeStart writes an element's start and its attributes (2.1.6).
 func (b *BinaryWriter) writeStart(name qname, attributes []attribute) {
-	b.before()
 	n := b.qnameNumber(name)
+	b.before()
 	b.out = appendMB32(append(b.out, tokenElement), n)
-	any := false
+	open := false
 	for _, a := range attributes {
 		n := b.qnameNumber(a.name)
 		if a.value == "" && a.name.prefix != "xmlns" {
 			continue
 		}
-		any = true
 		b.before()
 		b.out = appendMB32(append(b.out, tokenAttribute), n)
 		b.before()
 		b.out = appendText(append(b.out, byte(SQLNChar)), a.value)
+		open = true
 	}
-	if any {
-		b.before()
-		b.out = append(b.out, tokenEndAttributes)
-	}
+	b.attributesOpen = open
 }
 
 // nameNumber is a name's number, which it is given here if it has none
