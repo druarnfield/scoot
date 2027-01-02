@@ -117,7 +117,7 @@ func (s *Server) serveBrowser(conn net.Conn) {
 		case b.Reply == BrowserSendsNoRowset:
 			reply = envelope("", "")
 		case b.Reply == BrowserFaults, req.Restrictions.Instance == nil:
-			reply = Fault(Error{0xC10C002E, "XML for Analysis parser: The INSTANCE_NAME restriction is required but is missing from the request."})
+			reply = noInstanceName
 		case strings.EqualFold(*req.Restrictions.Instance, b.Instance):
 			port, state := strconv.Itoa(s.Port()), 4
 			if b.Port != "" {
@@ -129,8 +129,7 @@ func (s *Server) serveBrowser(conn net.Conn) {
 			if b.State != 0 {
 				state = b.State
 			}
-			reply = instances(fmt.Sprintf("<row><INSTANCE_NAME>%s</INSTANCE_NAME><INSTANCE_PORT_NUMBER>%s</INSTANCE_PORT_NUMBER><INSTANCE_STATE>%d</INSTANCE_STATE></row>",
-				b.Instance, port, state))
+			reply = instances(instanceRow(b.Instance, port, state))
 			if e := s.opts.Expanding; e != nil && e.Reply == ExpandLookup {
 				if p.sendData(expanding(strings.Replace(reply, "<row>", "<Padding>"+expandAt+"</Padding><row>", 1), e.Bytes)) != nil {
 					return
@@ -144,6 +143,12 @@ func (s *Server) serveBrowser(conn net.Conn) {
 			return
 		}
 	}
+}
+
+var noInstanceName = Fault(Error{0xC10C002E, "XML for Analysis parser: The INSTANCE_NAME restriction is required but is missing from the request."})
+
+func instanceRow(name, port string, state int) string {
+	return fmt.Sprintf("<row><INSTANCE_NAME>%s</INSTANCE_NAME><INSTANCE_PORT_NUMBER>%s</INSTANCE_PORT_NUMBER><INSTANCE_STATE>%d</INSTANCE_STATE></row>", name, port, state)
 }
 
 // instances is the DISCOVER_INSTANCES rowset around its rows. The namespace

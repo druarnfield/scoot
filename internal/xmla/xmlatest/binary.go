@@ -278,7 +278,7 @@ func (b *BinaryWriter) token(text string) {
 		if n := len(b.open); n > 0 {
 			b.open[n-1].text = append(b.open[n-1].text, unescape(text)...)
 		}
-	case strings.HasPrefix(text, "<?xml "):
+	case strings.HasPrefix(text, "<?xml ") && len(b.open) == 0:
 		// The binary declaration is already written.
 	case strings.HasPrefix(text, "<?"):
 		b.textBefore()
@@ -469,7 +469,7 @@ func (b *BinaryWriter) value(e *openElement) {
 		b.out = out
 	case e.cell != nil:
 		b.out = appendValueOrString(b.out, e.cell.usual, text)
-	case e.name.uri == nsEngine && locationNumber[e.name.local]:
+	case e.name.uri == nsEngine && errorNumbers[e.name.local]:
 		b.out = appendValueOrString(b.out, SQLInt, text)
 	case e.name.uri == nsExt2003 && e.name.local == "SspiHandshake":
 		b.out = appendValueOrString(b.out, SQLBinary, text)
@@ -478,8 +478,8 @@ func (b *BinaryWriter) value(e *openElement) {
 	}
 }
 
-// locationNumber are the elements of an error's Location that hold a number.
-var locationNumber = map[string]bool{"Line": true, "Column": true, "LineOffset": true, "TextLength": true}
+// errorNumbers are the elements of an error's Location that hold a number.
+var errorNumbers = map[string]bool{"Line": true, "Column": true, "LineOffset": true, "TextLength": true}
 
 // textBefore writes the text that stands before a child, a comment or the
 // like, or after the last child. White space there only lays the document

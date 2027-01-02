@@ -468,7 +468,7 @@ func (p *peer) login() bool {
 
 	final := authenticateResponse("")
 	if o.OmitFinalHandshake {
-		final = envelope("", `<AuthenticateResponse xmlns="http://schemas.microsoft.com/analysisservices/2003/ext"><return/></AuthenticateResponse>`)
+		final = noHandshake
 	}
 	if p.write(final, o.LoginContentType) != nil {
 		return false
@@ -506,7 +506,6 @@ func (p *peer) answer(body []byte) bool {
 			st.TimeoutProperties++
 		}
 	})
-	const empty = `<ExecuteResponse xmlns="urn:schemas-microsoft-com:xml-analysis"><return><root xmlns="urn:schemas-microsoft-com:xml-analysis:empty"/></return></ExecuteResponse>`
 	switch {
 	case req.begin && o.BeginSessionReply != "":
 		return p.write(o.BeginSessionReply, o.ContentType) == nil
@@ -517,9 +516,9 @@ func (p *peer) answer(body []byte) bool {
 		p.s.sessions[id] = true
 		p.s.stats.SessionsBegun++
 		p.s.mu.Unlock()
-		header := `<Session xmlns="urn:schemas-microsoft-com:xml-analysis" SessionId="` + id + `"/>`
+		header := sessionHeader(id)
 		if e := o.Expanding; e != nil && e.Reply == ExpandBeginSession {
-			return p.sendData(expanding(envelope(header, "<Padding>"+expandAt+"</Padding>"), e.Bytes)) == nil
+			return p.sendData(expanding(envelope(header, paddingStart+expandAt+paddingEnd), e.Bytes)) == nil
 		}
 		return p.write(envelope(header, empty), o.ContentType) == nil
 
@@ -535,7 +534,7 @@ func (p *peer) answer(body []byte) bool {
 		case EndSessionNeverReplies:
 			return true
 		case EndSessionFaults:
-			return p.write(Fault(Error{0xC1000007, "Internal error: The operation terminated unsuccessfully."}), o.ContentType) == nil
+			return p.write(endSessionFault, o.ContentType) == nil
 		case EndSessionHangsUp:
 			_ = p.conn.Close()
 			return false
@@ -558,9 +557,9 @@ func (p *peer) answer(body []byte) bool {
 			_, err := p.conn.Write(raw)
 			return err == nil
 		case o.Databases != nil && !slices.Contains(o.Databases, req.catalog):
-			r = reply{document: Fault(Error{0xC1180001, "Either the user, 'FAKE\\reader', does not have access to the '" + req.catalog + "' database, or the database does not exist."})}
+			r = reply{document: unknownDatabase(req.catalog)}
 		case !ok:
-			r = reply{document: Fault(Error{0xC10A0049, "Query (1, 1) The fake server holds no reply for this statement."})}
+			r = reply{document: noReply}
 		case req.format != "Tabular":
 			// Without Format=Tabular SSAS answers with a cellset.
 			r = reply{document: envelope("", cellset)}
@@ -940,6 +939,53 @@ func authenticateResponse(token string) string {
 	}
 	return envelope("", `<AuthenticateResponse xmlns="http://schemas.microsoft.com/analysisservices/2003/ext"><return>`+
 		handshake+`</return></AuthenticateResponse>`)
+}
+
+// The replies the fake writes of itself, apart from those to a statement a
+// test gave it one for.
+const (
+	empty = `<ExecuteResponse xmlns="urn:schemas-microsoft-com:xml-analysis"><return><root xmlns="urn:schemas-microsoft-com:xml-analysis:empty"/></return></ExecuteResponse>`
+	// An Expanding reply to BeginSession grows between these.
+	paddingStart, paddingEnd = "<Padding>", "</Padding>"
+)
+
+var (
+	noHandshake     = envelope("", `<AuthenticateResponse xmlns="http://schemas.microsoft.com/analysisservices/2003/ext"><return/></AuthenticateResponse>`)
+	endSessionFault = Fault(Error{0xC1000007, "Internal error: The operation terminated unsuccessfully."})
+	noReply         = Fault(Error{0xC10A0049, "Query (1, 1) The fake server holds no reply for this statement."})
+)
+
+func sessionHeader(id string) string {
+	return `<Session xmlns="urn:schemas-microsoft-com:xml-analysis" SessionId="` + id + `"/>`
+}
+
+func unknownDatabase(catalog string) string {
+	return Fault(Error{0xC1180001, "Either the user, 'FAKE\\reader', does not have access to the '" + catalog + "' database, or the database does not exist."})
+}
+
+// OwnReplies returns one of each reply the fake writes of itself, by name:
+// what it sends during a login, for a session, for a statement it has no
+// reply for and as the SQL Server Browser. Rowset, Fault and the functions beside them write the others.
+func OwnReplies() map[string]string {
+	challenge, _ := newChallenge(challengeFlags)
+	session := newSessionID()
+	return map[string]string{
+		"the challenge":             authenticateResponse(wrap76(base64.StdEncoding.EncodeToString(challenge))),
+		"the login's end":           authenticateResponse(""),
+		"no handshake":              noHandshake,
+		"a session begun":           envelope(sessionHeader(session), empty),
+		"a session begun, expanded": envelope(sessionHeader(session), paddingStart+"AAA"+paddingEnd),
+		"a session ended":           envelope("", empty),
+		"a session not ended":       endSessionFault,
+		"an unknown session":        unknownSession(session),
+		"an unknown database":       unknownDatabase("nowhere"),
+		"a statement with no reply": noReply,
+		"a cellset":                 envelope("", cellset),
+		"an instance found":         instances(instanceRow("TABULAR", "2383", 4)),
+		"no instance found":         instances(""),
+		"no instance named":         noInstanceName,
+		"no rowset":                 envelope("", ""),
+	}
 }
 
 // unknownSession is the fault for a session id the server does not hold,
