@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/druarnfield/scoot/internal/mssql"
@@ -15,9 +16,16 @@ import (
 // the cancel. A piece's context ends half a second before the limit: a
 // statement in flight then has the half second scoot gives the server to
 // confirm a cancel, and is over by the limit, its connection closed.
+//
+// The times are exact, and the clock is the test's own (testing/synctest): it
+// moves only when everything in a subtest waits, so no timer is late however
+// busy the machine is, and a limit counted from any other moment than the
+// cancel gives another time (#559).
 func TestWhatTidiesUpAfterAStopEndsAtTheStopsLimit(t *testing.T) {
 	t.Parallel()
-	const slack = 200 * time.Millisecond
+	subtest := func(name string, test func(t *testing.T)) {
+		t.Run(name, func(t *testing.T) { synctest.Test(t, test) })
+	}
 	left := func(t *testing.T, ctx context.Context) time.Duration {
 		t.Helper()
 		by, ok := ctx.Deadline()
@@ -27,8 +35,7 @@ func TestWhatTidiesUpAfterAStopEndsAtTheStopsLimit(t *testing.T) {
 		return time.Until(by)
 	}
 
-	t.Run("a piece that fits has its own time", func(t *testing.T) {
-		t.Parallel()
+	subtest("a piece that fits has its own time", func(t *testing.T) {
 		run, cancel := context.WithCancel(context.Background())
 		run, release := mssql.WithStopLimit(run, time.Minute)
 		defer release()
@@ -38,7 +45,7 @@ func TestWhatTidiesUpAfterAStopEndsAtTheStopsLimit(t *testing.T) {
 		if err := piece.Err(); err != nil {
 			t.Fatalf("the piece's context is already over: %v", err)
 		}
-		if got := left(t, piece); got > 2*time.Second || got < 2*time.Second-slack {
+		if got := left(t, piece); got != 2*time.Second {
 			t.Errorf("the piece has %s, want its own 2s", got)
 		}
 		if err := mssql.StopGaveUp(run); err != nil {
@@ -46,8 +53,7 @@ func TestWhatTidiesUpAfterAStopEndsAtTheStopsLimit(t *testing.T) {
 		}
 	})
 
-	t.Run("a piece that would pass the limit ends half a second before it", func(t *testing.T) {
-		t.Parallel()
+	subtest("a piece that would pass the limit ends half a second before it", func(t *testing.T) {
 		run, cancel := context.WithCancel(context.Background())
 		run, release := mssql.WithStopLimit(run, 2*time.Second)
 		defer release()
@@ -55,7 +61,7 @@ func TestWhatTidiesUpAfterAStopEndsAtTheStopsLimit(t *testing.T) {
 		time.Sleep(600 * time.Millisecond)
 		piece, done := mssql.AfterStop(run, 2*time.Second)
 		defer done()
-		if got := left(t, piece); got > 900*time.Millisecond || got < 900*time.Millisecond-slack {
+		if got := left(t, piece); got != 900*time.Millisecond {
 			t.Errorf("0.6s after the cancel of a run with a limit of 2s the piece has %s, want 0.9s: what is left, less the half second a statement in flight has to end in", got)
 		}
 		if err := mssql.StopGaveUp(run); err != nil {
@@ -63,8 +69,7 @@ func TestWhatTidiesUpAfterAStopEndsAtTheStopsLimit(t *testing.T) {
 		}
 	})
 
-	t.Run("a piece that starts in the last half second has no time", func(t *testing.T) {
-		t.Parallel()
+	subtest("a piece that starts in the last half second has no time", func(t *testing.T) {
 		run, cancel := context.WithCancel(context.Background())
 		run, release := mssql.WithStopLimit(run, time.Second)
 		defer release()
@@ -81,8 +86,7 @@ func TestWhatTidiesUpAfterAStopEndsAtTheStopsLimit(t *testing.T) {
 		}
 	})
 
-	t.Run("a piece that starts after the limit has no time", func(t *testing.T) {
-		t.Parallel()
+	subtest("a piece that starts after the limit has no time", func(t *testing.T) {
 		run, cancel := context.WithCancel(context.Background())
 		run, release := mssql.WithStopLimit(run, 100*time.Millisecond)
 		defer release()
@@ -99,8 +103,7 @@ func TestWhatTidiesUpAfterAStopEndsAtTheStopsLimit(t *testing.T) {
 		}
 	})
 
-	t.Run("the limit counts from the cancel, not from the first piece", func(t *testing.T) {
-		t.Parallel()
+	subtest("the limit counts from the cancel, not from the first piece", func(t *testing.T) {
 		run, cancel := context.WithCancel(context.Background())
 		run, release := mssql.WithStopLimit(run, 2*time.Second)
 		defer release()
@@ -108,15 +111,14 @@ func TestWhatTidiesUpAfterAStopEndsAtTheStopsLimit(t *testing.T) {
 		time.Sleep(600 * time.Millisecond)
 		piece, done := mssql.AfterStop(run, time.Minute)
 		defer done()
-		if got := left(t, piece); got > 900*time.Millisecond {
-			t.Errorf("the first piece, 0.6s after the cancel, has %s of a limit of 2s, want 0.9s at most", got)
+		if got := left(t, piece); got != 900*time.Millisecond {
+			t.Errorf("the first piece, 0.6s after the cancel, has %s of a limit of 2s, want 0.9s", got)
 		}
 	})
 
 	// The drop of what a failed pipeline run made has half a minute, and
 	// the run may be stopped during it.
-	t.Run("a piece begun before the stop ends at the limit of a stop that comes meanwhile", func(t *testing.T) {
-		t.Parallel()
+	subtest("a piece begun before the stop ends at the limit of a stop that comes meanwhile", func(t *testing.T) {
 		run, cancel := context.WithCancel(context.Background())
 		run, release := mssql.WithStopLimit(run, 800*time.Millisecond)
 		defer release()
@@ -130,7 +132,7 @@ func TestWhatTidiesUpAfterAStopEndsAtTheStopsLimit(t *testing.T) {
 		stopped := time.Now()
 		select {
 		case <-piece.Done():
-			if took := time.Since(stopped); took < 300*time.Millisecond-slack || took > 300*time.Millisecond+slack {
+			if took := time.Since(stopped); took != 300*time.Millisecond {
 				t.Errorf("the piece ended %s after the stop, want 0.3s after: half a second before its limit of 0.8s", took)
 			}
 		case <-time.After(5 * time.Second):
@@ -138,13 +140,12 @@ func TestWhatTidiesUpAfterAStopEndsAtTheStopsLimit(t *testing.T) {
 		}
 	})
 
-	t.Run("a run with no limit gives each piece its own time", func(t *testing.T) {
-		t.Parallel()
+	subtest("a run with no limit gives each piece its own time", func(t *testing.T) {
 		run, cancel := context.WithCancel(context.Background())
 		cancel()
 		piece, done := mssql.AfterStop(run, 2*time.Second)
 		defer done()
-		if got := left(t, piece); got > 2*time.Second || got < 2*time.Second-slack {
+		if got := left(t, piece); got != 2*time.Second {
 			t.Errorf("the piece has %s, want its own 2s", got)
 		}
 		if err := mssql.StopGaveUp(run); err != nil {
@@ -152,8 +153,7 @@ func TestWhatTidiesUpAfterAStopEndsAtTheStopsLimit(t *testing.T) {
 		}
 	})
 
-	t.Run("a run that was not stopped has passed no limit", func(t *testing.T) {
-		t.Parallel()
+	subtest("a run that was not stopped has passed no limit", func(t *testing.T) {
 		run, release := mssql.WithStopLimit(context.Background(), time.Millisecond)
 		defer release()
 		time.Sleep(20 * time.Millisecond)
