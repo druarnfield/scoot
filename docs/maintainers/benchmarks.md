@@ -264,7 +264,7 @@ The ratio against 0.3.2 says that this build is faster than the last release. It
 
 ### What it has measured
 
-The four jobs run side by side, after the minute that the Linux binaries take to build. A job of the floor's statements took 9 to 15 minutes. One of what is reported took 19 to 23 before it had the line from Linux, and 26 to 28 and a half with it.
+The four jobs run side by side, after the minute that the Linux binaries take to build. A job of the floor's statements took 9 to 15 minutes, and 17 to 20 since it also reads each statement beside its playback. One of what is reported took 19 to 23 before it had the line from Linux, and 26 to 28 and a half with it.
 
 Compressed text, read by the text reader, in four attempts, each the middle of its rounds. Attempts 1 and 2 are Actions runs 53232357494 and 53232358220 (#585, at `0659f38`). Attempt 3 is run 53238637817 (#586, at `da51c0e`, whose reader is the same). Attempt 4 is run 53244241627, at `0463f52`, the first with the new reading of a 4-byte real and of zero in the build (#587). Its Tabular reported job was first stopped at the limit of that day, 45 minutes, and left no log, so neither its processor nor what held it up is known. Started again it took 26 minutes, and those are the figures below.
 
@@ -354,6 +354,40 @@ The line from Linux, the middle of three rounds (#586). It was measured in attem
 From Linux too that build cost the server less CPU than 0.3.2, by 34 to 46%, and the two held the same memory: 107 and 115 MiB on Tabular, 146 to 154 MiB on Multidimensional, to within 1 MiB in each job.
 
 Setting up WSL 2 took 48 to 57 seconds in those four jobs, 30 to 37 of them the update of WSL.
+
+The headroom and where the time goes, for the text reader as it is on `main`, reading compressed text (#618). One attempt, Actions run 53287901539, at `038f8a7`, whose read path is `main`'s at `14b79b1`. The Tabular job drew an AMD EPYC 9V74 and the Multidimensional one an Intel Xeon Platinum 8573C. Each time is the middle of three rounds, and each headroom the middle of the rounds' own:
+
+| Statement | From the server | Rows a second | From the playback | Rows a second | Headroom, middle (least to most) |
+|---|---|---|---|---|---|
+| Tabular, `dense` | 13.48 s | 74,195 | 4.12 s | 242,903 | 3.28 (3.26 to 3.28) |
+| Tabular, `mostly empty` | 12.99 s | 77,008 | 2.11 s | 473,140 | 6.16 (6.14 to 6.18) |
+| Multidimensional, `dense` | 12.84 s | 155,732 | 7.93 s | 252,260 | 1.62 (1.60 to 1.65) |
+| Multidimensional, `mostly empty` | 9.76 s | 204,991 | 5.01 s | 399,428 | 1.95 (1.93 to 1.97) |
+
+- **On Tabular the server is the limit.** scoot lands the same reply in a third and a sixth of the time when nothing holds the bytes back.
+- **On Multidimensional scoot is near it.** With the server taken away the read is not twice as fast.
+- **A trial before it,** run 53286203720, gave 3.23 (3.22 to 3.31) for the Tabular `dense` statement on a Xeon Platinum 8573C: 13.12 s from the server and 4.07 s from the playback.
+
+The share of the read's time in each part, by the build that measures, the three rounds together:
+
+| Statement | Read from | Whole | Waiting for bytes | Unsealing | Decompression | XML | Values | Batches | Waiting for DuckDB | The rest | Samples |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Tabular, `dense` | The server | 14.48 s | 93.3% | 0.3% | 0.3% | 4.9% | 0.9% | 0.2% | 0.0% | 0.1% | 41,044 |
+| | The playback | 4.41 s | 1.1% | 5.1% | 6.0% | 76.4% | 7.5% | 3.6% | 0.1% | 0.1% | 13,077 |
+| Tabular, `mostly empty` | The server | 13.65 s | 94.0% | 0.1% | 0.2% | 4.7% | 0.6% | 0.3% | 0.0% | 0.1% | 40,092 |
+| | The playback | 2.23 s | 1.0% | 3.9% | 4.8% | 77.5% | 7.4% | 4.8% | 0.4% | 0.2% | 6,573 |
+| Multidimensional, `dense` | The server | 13.27 s | 43.5% | 2.9% | 4.3% | 43.2% | 3.9% | 2.1% | 0.1% | 0.1% | 35,536 |
+| | The playback | 8.45 s | 1.3% | 5.6% | 7.1% | 73.2% | 8.6% | 4.0% | 0.1% | 0.0% | 25,266 |
+| Multidimensional, `mostly empty` | The server | 9.69 s | 57.6% | 1.1% | 2.0% | 34.2% | 3.0% | 1.8% | 0.1% | 0.1% | 23,665 |
+| | The playback | 5.40 s | 1.0% | 4.1% | 5.3% | 77.5% | 7.3% | 4.4% | 0.4% | 0.2% | 16,081 |
+
+- **From a Tabular server, 93 to 94% of the read is waiting for its bytes.** From a Multidimensional one it is 44 and 58%, and finding the rows in the XML is 43 and 34%.
+- **Of scoot's own work, finding the rows in the XML is about three quarters:** 73 to 78% of every read from the playback. Unsealing and decompression together are 9 to 13%, reading the cells into values 7 to 9%, and setting them into batches 4 to 5%.
+- **The rest is 0.2% at most,** and it is counted, not left over.
+- **DuckDB limits nothing.** The reader waited for it for 0.4% of a read at most. On its own side the table function was waiting for the reader's rows for 91 to 95% of the extract from the server, and for 75 to 88% from the playback, where copying batches into chunks was 8 to 18% and DuckDB's own work 4 to 7%.
+- **The measuring cost 0 to 8% of a read from the server and 6 to 8% from the playback:** the time of the build that measures over this build's, the middle of three rounds, was 1.08, 1.05, 1.03 and 1.00 from the server and 1.07, 1.06, 1.07 and 1.08 from the playback. The marks are in the XML and the values, so those two shares are a little larger than they are in the build the ratio is of.
+- **The ratios of the same jobs were 0.66, 0.73, 0.66 and 0.56,** where attempts 1 to 3 above gave 0.65 to 0.66, 0.74, 0.67 and 0.56 to 0.59. On the Xeon Platinum 8573C, which attempt 3 also drew for Multidimensional, this build took 13.04 s and 9.57 s where it took 13.05 s and 9.75 s then.
+- **The replies** were 54.1 MB (Tabular `dense`), 21.1 MB (Tabular `mostly empty`), 125.1 MB (Multidimensional `dense`) and 54.2 MB (Multidimensional `mostly empty`) below the seal, each in one sealed frame to a DIME record. The Tabular `dense` reply had the same SHA-256 in the trial and in the attempt, on two runners.
 
 An earlier run, 53221927955, measured a build whose reader was still 0.3.2's own, so its ratios show how far two equal sides can stand apart (#584, at `9c93b0c`, the middle of five rounds):
 
