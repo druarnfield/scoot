@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"context"
 	"math/rand/v2"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -124,18 +125,47 @@ func TestTheOperatingPageHasTheRefusalsOfALongReply(t *testing.T) {
 	pageHas(t, operatingSSAS, "", "A statement's reply has no such limit")
 }
 
-// Each ruling of the decompressor's cases is an entry of the departures page,
-// under the heading of its kind and by the case's name, and what scoot
-// refuses by design is not said to be left alone elsewhere on the page.
+// rulingTables are the tables of rulings on the documents' cases, each by
+// its file and its declaration: the decompressor's and the binary XML
+// decoder's.
+var rulingTables = []struct{ file, declaration string }{
+	{"internal/xmla/documents_test.go", "var decompressRulings = map[string]ruling{"},
+	{"internal/xmla/binxml/documents_test.go", "var binxmlRulings = map[string]ruling{"},
+}
+
+// rulingsIn are the rulings of a table of a test file, each the case's name
+// and its kind, and whether the table was found there at all.
+func rulingsIn(source, declaration string) (rulings [][2]string, found bool) {
+	_, table, found := strings.Cut(source, declaration)
+	// The table ends at the first closing brace: an empty one is closed
+	// on the line it opens on.
+	table, _, _ = strings.Cut(table, "}")
+	for _, m := range regexp.MustCompile(`(?m)^\t"([a-z0-9-]+)": +(serverDeparts|refusedByDesign),$`).FindAllStringSubmatch(table, -1) {
+		rulings = append(rulings, [2]string{m[1], m[2]})
+	}
+	return rulings, found
+}
+
+// Each ruling of the documents' cases, the decompressor's and the decoder's,
+// is an entry of the departures page, under the heading of its kind and by
+// the case's name, and what scoot refuses by design is not said to be left
+// alone elsewhere on the page.
 func TestTheDeparturesPageHasEveryRuling(t *testing.T) {
 	t.Parallel()
 	heading := map[string]string{"serverDeparts": "## Departures", "refusedByDesign": "## Refused by design"}
-	rulings := regexp.MustCompile(`(?m)^\t"([a-z0-9-]+)": +(serverDeparts|refusedByDesign),$`).FindAllStringSubmatch(readDoc(t, "internal/xmla/documents_test.go"), -1)
-	if len(rulings) < 3 {
-		t.Fatalf("%d rulings were found, want at least 3: this test does not read the table", len(rulings))
-	}
-	for _, m := range rulings {
-		pageHas(t, departuresPage, heading[m[2]], "`"+m[1]+"`")
+	for _, table := range rulingTables {
+		rulings, found := rulingsIn(readDoc(t, table.file), table.declaration)
+		if !found {
+			t.Fatalf("%s no longer has %q: this test does not read the table", table.file, table.declaration)
+		}
+		// The decompressor's table has three rulings; the decoder's may
+		// have none.
+		if table.file == "internal/xmla/documents_test.go" && len(rulings) < 3 {
+			t.Fatalf("%d rulings were found in %s, want at least 3: this test does not read the table", len(rulings), table.file)
+		}
+		for _, r := range rulings {
+			pageHas(t, departuresPage, heading[r[1]], "`"+r[0]+"`")
+		}
 	}
 	pageHas(t, departuresPage, "## Refused by design",
 		"[MS-SSAS] section 3.2.5", "exactly four bytes", "every flag of the last flag word read has been used",
@@ -147,6 +177,27 @@ func TestTheDeparturesPageHasEveryRuling(t *testing.T) {
 		"[MS-SSAS] section 3.2.5", "[MS-XCA] section 2.4.4", "below 22", "`klauspost/compress/xpress`",
 		"`match-length-24-in-16-bits`", "`match-length-11-in-16-bits`", "`match-length-3-in-16-bits`")
 	pageLacks(t, departuresPage, "None yet.\n", "does not look at what the algorithm left unread", "**The size of a block.**")
+}
+
+// The decoder's table of rulings is read in the form it is written in: one
+// ruling, several that gofmt has lined up, and none, and nothing of a map
+// that follows the table.
+func TestARulingOfTheDecodersCasesIsRead(t *testing.T) {
+	t.Parallel()
+	const declaration = "var binxmlRulings = map[string]ruling{"
+	for source, want := range map[string][][2]string{
+		"// binxmlRulings are the ruled cases.\nvar binxmlRulings = map[string]ruling{}\n\nvar other = map[string]ruling{\n\t\"not-of-the-table\": serverDeparts,\n}\n": nil,
+		"var binxmlRulings = map[string]ruling{\n\t\"nested-document\": refusedByDesign,\n}\n":                                                                          {{"nested-document", "refusedByDesign"}},
+		"var binxmlRulings = map[string]ruling{\n\t\"a\":              serverDeparts,\n\t\"version-2-type\": refusedByDesign,\n}\n":                                     {{"a", "serverDeparts"}, {"version-2-type", "refusedByDesign"}},
+	} {
+		got, found := rulingsIn(source, declaration)
+		if !found || !reflect.DeepEqual(got, want) {
+			t.Errorf("the rulings of %q were read as %v (found %v), want %v", source, got, found, want)
+		}
+	}
+	if _, found := rulingsIn("var rulings = map[string]ruling{}", declaration); found {
+		t.Error("a file with no such table was read as having it")
+	}
 }
 
 // What the second decoder read, and where: a block that came stored is held to
