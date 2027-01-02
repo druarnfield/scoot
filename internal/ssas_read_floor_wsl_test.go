@@ -55,7 +55,7 @@ func TestTheSSASReadFloorReadsFromLinuxWhereWSLComesUp(t *testing.T) {
 	for file, words := range map[string][]string{
 		"scripts/ssas-runner/wsl.ps1":    {"Get-FileHash", "--import scoot", "SCOOT_TEST_SSAS_WSL_HOST=", "SCOOT_TEST_SSAS_WSL_FAILED="},
 		"scripts/ssas-runner/floor.sh":   {"SCOOT_TEST_SSAS_WSL_HOST", "/opt/ssas-read-floor"},
-		"docs/maintainers/benchmarks.md": {"`dense from Linux`", "WSL 2", "`scripts/ssas-runner/wsl.ps1`", "not measured", "does not fail"},
+		"docs/maintainers/benchmarks.md": {"`dense from Linux`", "WSL 2", "`scripts/ssas-runner/wsl.ps1`", "not measured", "does not fail", "or the binaries cannot be copied into it"},
 	} {
 		text := readDoc(t, file)
 		for _, w := range words {

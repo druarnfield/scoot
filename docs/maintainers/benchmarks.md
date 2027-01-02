@@ -188,6 +188,8 @@ An SSAS source is read by scoot's own XMLA client. Its floor (the SSAS reader sp
 - What is timed is the extract stage as a pipeline runs it with no key set: from opening the connection to the last row in the extract table. Each read is a process of its own. Starting it and opening DuckDB are left out, for both sides alike.
 - Each statement is read once by each side, not counted, and then five times by each, the side that goes first changing every round. The figure is the middle one of the five rounds' ratios, this build's time over 0.3.2's.
 - On the read that is not counted the two extract tables must give the same digest, which is of the columns, their types and the rows in any order. Where they do not, or where a statement lands another number of rows than it should, or a read fails or is tried again, the job fails whatever the times. It fails for the same reasons on a line that is only reported.
+- The digest does not hold every line alike. The .NET driver lands nothing, so on its lines only the number of rows and columns is compared. The line from Linux holds the two Linux builds to each other, and not to the Windows ones.
+- No statement of the floor may return a 4-byte real (`xsd:float`). Since 0.3.2, scoot lands such a value as the real itself, where 0.3.2 lands the nine digits the server prints, so a real that nine digits do not name exactly gives the two builds different digests and fails its line, as intended (#587).
 - The summary names the runner's processor, and the jobs often draw different ones. The times move with it. Compare ratios, and within a job.
 - A change to the XMLA client, to either reader, to the decoder or to the table function, or a move of Go or DuckDB, is a reason to measure it again. A move of Go changes both sides, since one Go builds both. A move of DuckDB changes this build's alone.
 
@@ -214,7 +216,7 @@ The workflow also measures these lines, in a job of their own for each server mo
 
 - **The relay** is a part of `internal/tools/ssasfloor` and runs on the same runner. Neither build knows of it. It holds bandwidth only, with no latency and no loss. The summary says how much it carried for each build.
 - **The .NET driver** is read by `internal/tools/ssasfloor/adomdread`, through a data reader, in a process that logs in as the same account. It takes every cell to its value and drops its rows while scoot lands them, so it does less than scoot does. Each process of it pays over a second for its start, so it is read on no statement that takes it under about 4 seconds.
-- **The line from Linux** is read in the distribution that `scripts/ssas-runner/wsl.ps1` sets up under WSL 2, and reaches the server over the virtual network between the two. Its binaries are built in a job of their own on Linux, before the others start. Where WSL 2 does not come up on the runner, or does not reach the server, the line says "not measured" with the reason, and the job does not fail. Where Linux has reached the server, a read that then fails does fail the job.
+- **The line from Linux** is read in the distribution that `scripts/ssas-runner/wsl.ps1` sets up under WSL 2, and reaches the server over the virtual network between the two. Its binaries are built in a job of their own on Linux, before the others start. Where WSL 2 does not come up on the runner, or does not reach the server, or the binaries cannot be copied into it, the line says "not measured" with the reason, and the job does not fail. Where Linux has reached the server, a read that then fails does fail the job.
 - **The sample cube's statements** are mostly the server's own work, which a faster reader does not shorten.
 - **Each arm's peak memory** is its process's own peak working set, or on Linux its peak resident set, until the last row. For scoot it takes in DuckDB's table.
 - **The server's CPU** is what its process, `msmdsrv`, used over each read. Where that cannot be read, or has not moved over a read, the job stops the timing and fails.
@@ -225,42 +227,86 @@ What is measured is declared in `internal/tools/ssasfloor/lines.go`.
 
 The four jobs run side by side, after the minute that the Linux binaries take to build. A job of the floor's statements took 9 to 15 minutes. One of what is reported took 19 to 23 before it had the line from Linux, and 26 and 28 and a half with it.
 
-Compressed text, read by the text reader (#585, at `0659f38`, Actions runs 53232357494 and 53232358220, the middle of the rounds):
+Compressed text, read by the text reader, in three attempts, each the middle of its rounds. Attempts 1 and 2 are Actions runs 53232357494 and 53232358220 (#585, at `0659f38`). Attempt 3 is run 53238637817 (#586, at `da51c0e`, whose reader is the same).
 
 | The floor's statements | Attempt | Processor | 0.3.2 | That build | Ratio, middle (least to most) |
 |---|---|---|---|---|---|
 | Tabular, `dense` | 1 | AMD EPYC 9V45 | 11.67 s | 7.67 s | 0.65 (0.63 to 0.66) |
 | | 2 | AMD EPYC 9V45 | 12.23 s | 8.21 s | 0.66 (0.66 to 0.67) |
+| | 3 | AMD EPYC 9V74 | 15.57 s | 10.21 s | 0.66 (0.65 to 0.66) |
 | Tabular, `mostly empty` | 1 | AMD EPYC 9V45 | 10.44 s | 7.76 s | 0.74 (0.73 to 0.74) |
 | | 2 | AMD EPYC 9V45 | 10.74 s | 7.96 s | 0.74 (0.74 to 0.75) |
+| | 3 | AMD EPYC 9V74 | 13.67 s | 10.17 s | 0.74 (0.74 to 0.75) |
 | Multidimensional, `dense` | 1 | AMD EPYC 9V74 | 16.09 s | 10.78 s | 0.67 (0.66 to 0.68) |
 | | 2 | AMD EPYC 9V74 | 16.04 s | 10.78 s | 0.67 (0.66 to 0.68) |
+| | 3 | Intel Xeon Platinum 8573C | 19.72 s | 13.05 s | 0.67 (0.66 to 0.69) |
 | Multidimensional, `mostly empty` | 1 | AMD EPYC 9V74 | 13.29 s | 7.76 s | 0.58 (0.58 to 0.61) |
 | | 2 | AMD EPYC 9V74 | 13.12 s | 7.75 s | 0.59 (0.58 to 0.60) |
+| | 3 | Intel Xeon Platinum 8573C | 17.27 s | 9.75 s | 0.56 (0.55 to 0.57) |
 
-| Reported, and held to nothing | The other arm | Ratio, attempt 1 | Ratio, attempt 2 |
-|---|---|---|---|
-| Tabular, `dense at 100 Mbit/s` | 0.3.2 | 0.22 | 0.17 |
-| Tabular, `dense beside the .NET driver` | ADOMD.NET | 1.04 | 0.97 |
-| Tabular, `mostly empty beside the .NET driver` | ADOMD.NET | 1.01 | 0.98 |
-| Tabular, `DAX fact table` | 0.3.2 | 0.69 | 0.74 |
-| Multidimensional, `dense at 100 Mbit/s` | 0.3.2 | 0.10 | 0.10 |
-| Multidimensional, `dense beside the .NET driver` | ADOMD.NET | 0.64 | 0.63 |
-| Multidimensional, `mostly empty beside the .NET driver` | ADOMD.NET | 0.66 | 0.61 |
-| Multidimensional, `sample cube sales` | 0.3.2 | 0.86 | 0.83 |
-| Multidimensional, `sample cube mostly empty` | 0.3.2 | 0.92 | 0.91 |
-| Multidimensional, `DAX customers table` | 0.3.2 | 0.59 | 0.61 |
+| Reported, and held to nothing | The other arm | Ratio, attempt 1 | Ratio, attempt 2 | Ratio, attempt 3 |
+|---|---|---|---|---|
+| Tabular, `dense at 100 Mbit/s` | 0.3.2 | 0.22 | 0.17 | 0.23 |
+| Tabular, `dense beside the .NET driver` | ADOMD.NET | 1.04 | 0.97 | 1.06 |
+| Tabular, `mostly empty beside the .NET driver` | ADOMD.NET | 1.01 | 0.98 | 1.04 |
+| Tabular, `DAX fact table` | 0.3.2 | 0.69 | 0.74 | 0.75 |
+| Multidimensional, `dense at 100 Mbit/s` | 0.3.2 | 0.10 | 0.10 | 0.13 |
+| Multidimensional, `dense beside the .NET driver` | ADOMD.NET | 0.64 | 0.63 | 0.72 |
+| Multidimensional, `mostly empty beside the .NET driver` | ADOMD.NET | 0.66 | 0.61 | 0.70 |
+| Multidimensional, `sample cube sales` | 0.3.2 | 0.86 | 0.83 | 0.84 |
+| Multidimensional, `sample cube mostly empty` | 0.3.2 | 0.92 | 0.91 | 0.88 |
+| Multidimensional, `DAX customers table` | 0.3.2 | 0.59 | 0.61 | 0.59 |
 
-The reported jobs drew an Intel Xeon Platinum 8573C in attempt 1. In attempt 2 they drew an AMD EPYC 9V74 (Tabular) and a 9V45 (Multidimensional).
+- **The processors of the reported jobs:** an Intel Xeon Platinum 8573C for both modes in attempt 1, an AMD EPYC 9V74 (Tabular) and a 9V45 (Multidimensional) in attempt 2, and a Xeon Platinum 8573C (Tabular) and an AMD EPYC 7763 (Multidimensional) in attempt 3.
+- **Attempt 3 was worse than both others on seven of the ten reported lines:** all four beside the .NET driver, both at 100 Mbit/s, and `DAX fact table`. The floor's own statements did not move with it. Its Multidimensional job drew the EPYC 7763, the slowest processor seen in these runs, but its Tabular job drew the one attempt 1 had. Nobody has looked into why.
 
-The line from Linux, by the same reader (#586, at `da51c0e`, Actions runs 53238637817 and 53238637878, the middle of three rounds). Both builds landed the same digest each time:
+The server's CPU in the same three attempts, in seconds, the other arm's and then that build's:
 
-| `dense from Linux` | Attempt | Processor | 0.3.2 on Linux | That build on Linux | Ratio, middle (least to most) |
+| Line | The other arm | Attempt 1 | Attempt 2 | Attempt 3 | That build used |
 |---|---|---|---|---|---|
-| Tabular | 1 | Intel Xeon Platinum 8573C | 24.55 s | 15.29 s | 0.63 (0.61 to 0.63) |
-| | 2 | AMD EPYC 7763 | 29.76 s | 16.40 s | 0.55 (0.53 to 0.56) |
-| Multidimensional | 1 | AMD EPYC 7763 | 30.44 s | 15.38 s | 0.50 (0.49 to 0.51) |
-| | 2 | Intel Xeon Platinum 8573C | 26.25 s | 13.91 s | 0.53 (0.52 to 0.54) |
+| Tabular, `dense` | 0.3.2 | 11.73 / 7.70 | 12.42 / 8.22 | 15.78 / 11.08 | 30 to 34% less |
+| Tabular, `mostly empty` | 0.3.2 | 10.58 / 7.78 | 10.81 / 8.03 | 13.80 / 11.28 | 18 to 26% less |
+| Multidimensional, `dense` | 0.3.2 | 24.16 / 17.34 | 23.84 / 17.55 | 28.81 / 21.64 | 25 to 28% less |
+| Multidimensional, `mostly empty` | 0.3.2 | 22.16 / 14.84 | 21.97 / 14.72 | 28.28 / 18.06 | 33 to 36% less |
+| Tabular, `dense at 100 Mbit/s` | 0.3.2 | 17.41 / 14.45 | 13.73 / 11.61 | 19.06 / 15.12 | 15 to 21% less |
+| Tabular, `DAX fact table` | 0.3.2 | 53.14 / 34.55 | 40.67 / 28.56 | 54.45 / 38.92 | 29 to 35% less |
+| Multidimensional, `dense at 100 Mbit/s` | 0.3.2 | 21.36 / 18.50 | 13.69 / 11.31 | 25.91 / 24.39 | 6 to 17% less |
+| Multidimensional, `sample cube sales` | 0.3.2 | 2.36 / 1.97 | 1.52 / 1.23 | 2.77 / 2.23 | 17 to 19% less |
+| Multidimensional, `sample cube mostly empty` | 0.3.2 | 14.92 / 12.05 | 10.30 / 8.12 | 19.08 / 14.12 | 19 to 26% less |
+| Multidimensional, `DAX customers table` | 0.3.2 | 1.17 / 0.70 | 0.78 / 0.45 | 1.64 / 0.88 | 40 to 46% less |
+| Tabular, `dense beside the .NET driver` | ADOMD.NET | 11.84 / 12.81 | 10.22 / 11.22 | 12.52 / 13.66 | 8 to 10% more |
+| Tabular, `mostly empty beside the .NET driver` | ADOMD.NET | 11.81 / 12.17 | 10.62 / 11.00 | 12.48 / 13.19 | 3 to 6% more |
+| Multidimensional, `dense beside the .NET driver` | ADOMD.NET | 15.72 / 18.44 | 11.16 / 13.47 | 21.09 / 24.00 | 14 to 21% more |
+| Multidimensional, `mostly empty beside the .NET driver` | ADOMD.NET | 13.52 / 15.31 | 9.08 / 10.52 | 17.16 / 20.00 | 13 to 17% more |
+
+- **Against 0.3.2 that build cost the server less CPU on every line.**
+- **Against the .NET driver it cost the server more on all four statements, in every attempt,** also where it took less time. Nobody has looked into why.
+
+The peak memory in the same three attempts, the lowest and the highest of them:
+
+| Read | 0.3.2 | That build | The .NET driver |
+|---|---|---|---|
+| Tabular, `dense` and `mostly empty` | 77 to 78 MiB | 77 to 78 MiB | 59 to 124 MiB |
+| Tabular, `DAX fact table` | 605 MiB | 605 MiB | not read |
+| Multidimensional, `dense` | 115 to 117 MiB | 115 to 117 MiB | 59 to 124 MiB |
+| Multidimensional, `mostly empty` | 126 MiB | 126 MiB | 59 to 124 MiB |
+| Multidimensional, `sample cube sales` | 45 to 46 MiB | 45 MiB | not read |
+| Multidimensional, `sample cube mostly empty` | 77 MiB | 77 MiB | not read |
+| Multidimensional, `DAX customers table` | 55 MiB | 55 to 56 MiB | not read |
+
+- **The two builds of scoot held the same memory,** to within 1 MiB in each job.
+- **The .NET driver held 59 MiB on the AMD processors and 123 to 124 MiB on the Intel one.** Nobody has looked into why.
+
+The line from Linux, by the same reader, the middle of three rounds (#586). It was measured in attempt 3 above, run 53238637817 at `da51c0e`, and alone in run 53238637878, at `af727bb`, a throwaway commit on `da51c0e` that changes the workflow's file and nothing else. Both builds landed the same digest each time:
+
+| `dense from Linux` | Run | Processor | 0.3.2 on Linux | That build on Linux | Ratio, middle (least to most) |
+|---|---|---|---|---|---|
+| Tabular | 53238637817 | Intel Xeon Platinum 8573C | 24.55 s | 15.29 s | 0.63 (0.61 to 0.63) |
+| | 53238637878 | AMD EPYC 7763 | 29.76 s | 16.40 s | 0.55 (0.53 to 0.56) |
+| Multidimensional | 53238637817 | AMD EPYC 7763 | 30.44 s | 15.38 s | 0.50 (0.49 to 0.51) |
+| | 53238637878 | Intel Xeon Platinum 8573C | 26.25 s | 13.91 s | 0.53 (0.52 to 0.54) |
+
+From Linux too that build cost the server less CPU than 0.3.2, by 34 to 46%, and the two held the same memory: 107 and 115 MiB on Tabular, 146 and 154 MiB on Multidimensional.
 
 Setting up WSL 2 took 48 to 57 seconds in those four jobs, 30 to 37 of them the update of WSL.
 
