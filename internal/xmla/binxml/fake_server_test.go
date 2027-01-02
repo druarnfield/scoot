@@ -172,6 +172,8 @@ func (tw *twin) element(t *testing.T, e *Element, path []*Element) *Element {
 	}
 	switch e.Name {
 	case QName{"http://schemas.microsoft.com/analysisservices/2003/ext", "", "SspiHandshake"}:
+		// The fake writer's guess, and no evidence of what a server sends: no
+		// capture holds the login's token in binary XML.
 		typ = SQLBinary
 	}
 	switch e.Name.Local {
