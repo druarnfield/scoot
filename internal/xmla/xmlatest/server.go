@@ -102,6 +102,10 @@ type Options struct {
 	// Zero is SSASBlockBytes, what SSAS sends.
 	BlockBytes int
 
+	// Expanding, when set, makes one reply of the login or the lookup small
+	// on the wire and large as text.
+	Expanding *Expanding
+
 	// NoConfidentiality leaves NTLMSSP_NEGOTIATE_SEAL out of the CHALLENGE.
 	NoConfidentiality bool
 	// StallLogin reads the first Authenticate and never answers it.
@@ -432,6 +436,11 @@ func (p *peer) login() bool {
 		flags &^= flagSeal
 	}
 	challenge, serverChallenge := newChallenge(flags)
+	if e := o.Expanding; e != nil && e.Reply == ExpandChallenge {
+		_ = p.sendData(expanding(authenticateResponse(expandAt), e.Bytes))
+		_, _ = io.Copy(io.Discard, p.r)
+		return false
+	}
 	if p.write(authenticateResponse(wrap76(base64.StdEncoding.EncodeToString(challenge))), o.LoginContentType) != nil {
 		return false
 	}
@@ -509,6 +518,9 @@ func (p *peer) answer(body []byte) bool {
 		p.s.stats.SessionsBegun++
 		p.s.mu.Unlock()
 		header := `<Session xmlns="urn:schemas-microsoft-com:xml-analysis" SessionId="` + id + `"/>`
+		if e := o.Expanding; e != nil && e.Reply == ExpandBeginSession {
+			return p.sendData(expanding(envelope(header, "<Padding>"+expandAt+"</Padding>"), e.Bytes)) == nil
+		}
 		return p.write(envelope(header, empty), o.ContentType) == nil
 
 	case req.end != "":
@@ -645,10 +657,6 @@ func (p *peer) send(document, contentType string, end bool, damage Damage, frame
 	if document == "" && !end {
 		return nil
 	}
-	o := p.s.opts
-	p.s.mu.Lock()
-	split := p.s.split
-	p.s.mu.Unlock()
 	contentType, options := p.replyAs(contentType)
 	badBlock := p.badBlock
 	p.badBlock = 0
@@ -664,6 +672,27 @@ func (p *peer) send(document, contentType string, end bool, damage Damage, frame
 		}
 		plain = p.blocks
 	}
+	return p.sendMessage(plain, contentType, options, end, damage, frame)
+}
+
+// sendData sends the data of a compressed message as it is, under the TYPE
+// of one, whatever the request asked.
+func (p *peer) sendData(data []byte) error {
+	p.replies++
+	p.s.count(func(st *Stats) {
+		st.Replies++
+		st.CompressedReplies++
+	})
+	return p.sendMessage(data, ContentTypeCompressed, optionCompressedReply, true, Undamaged, 0)
+}
+
+// sendMessage sends a message's data: sealed once logged in, then cut into
+// DIME records, then into socket writes.
+func (p *peer) sendMessage(plain []byte, contentType string, options byte, end bool, damage Damage, frame int) error {
+	o := p.s.opts
+	p.s.mu.Lock()
+	split := p.s.split
+	p.s.mu.Unlock()
 	payload := plain
 	if p.sec != nil {
 		payload = nil

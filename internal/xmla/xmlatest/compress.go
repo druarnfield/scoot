@@ -183,3 +183,113 @@ func Compress(plain []byte, blockBytes int) []byte {
 	}
 	return out
 }
+
+// Expanding is one reply of the login or the lookup sent as a compressed
+// message that is small on the wire and large as text: a well-formed reply
+// of its kind, with Bytes of the letter A in one element of it. A run of one
+// letter costs about 5 bytes for each 65,538 of them, so 256 MiB is some 23
+// KB. It is sent whatever the request asked.
+type Expanding struct {
+	Reply ExpandingReply
+	Bytes int
+}
+
+// ExpandingReply names the reply an Expanding takes the place of.
+type ExpandingReply int
+
+const (
+	// ExpandChallenge is the reply to the login's first token: the letters
+	// are its SspiHandshake. It is not sealed.
+	ExpandChallenge ExpandingReply = iota + 1
+	// ExpandBeginSession is the reply to BeginSession: the session's id,
+	// and the letters in an element of the body. It is sealed.
+	ExpandBeginSession
+	// ExpandLookup is the SQL Server Browser's reply: the letters in an
+	// element before the instance's row. It is not sealed.
+	ExpandLookup
+)
+
+// expandAt marks, in a document given to expanding, where the letters go.
+const expandAt = "\x00"
+
+// expanding returns the data of a compressed message whose text is the
+// document with n of the letter A at expandAt.
+func expanding(document string, n int) []byte {
+	var c compressor
+	at := len(document)
+	for i := range len(document) {
+		if document[i] == expandAt[0] {
+			at = i
+		}
+	}
+	out := c.appendBlock(nil, []byte(document[:at]))
+	// 16 MiB is the most the client reads in one block.
+	for most := 16 << 20; n > 0; n -= min(n, most) {
+		out = appendRun(out, min(n, most))
+	}
+	if at < len(document) {
+		out = c.appendBlock(out, []byte(document[at+1:]))
+	}
+	return out
+}
+
+// appendRun appends one block of n of the letter A: a literal, and matches
+// one byte back of the longest length an item holds, 65,538.
+func appendRun(out []byte, n int) []byte {
+	const (
+		longest = 0xFFFF + 3
+		// The shortest match written in the longest form: 3, and 7 of the
+		// word, 15 of the nibble and 255 of the byte.
+		long = 3 + 7 + 15 + 255
+	)
+	start := len(out)
+	out = binary.LittleEndian.AppendUint32(out, uint32(n))
+	out = append(out, 0, 0, 0, 0) // COMPRESSED_SIZE, once known
+
+	flagsAt := len(out)
+	out = append(out, 0, 0, 0, 0)
+	var flags uint32
+	used := 0
+	flag := func(match bool) {
+		flags <<= 1
+		if match {
+			flags |= 1
+		}
+		if used++; used == 32 {
+			binary.LittleEndian.PutUint32(out[flagsAt:], flags)
+			flagsAt, flags, used = len(out), 0, 0
+			out = append(out, 0, 0, 0, 0)
+		}
+	}
+	nibbleAt := -1
+	for written := 0; written < n; {
+		if left := n - written; written == 0 || left < long {
+			out = append(out, 'A')
+			flag(false)
+			written++
+			continue
+		}
+		length := min(n-written, longest)
+		out = append(out, 7, 0) // one byte back, a length of 7 or more
+		if nibbleAt < 0 {
+			nibbleAt = len(out)
+			out = append(out, 15)
+		} else {
+			out[nibbleAt] |= 15 << 4
+			nibbleAt = -1
+		}
+		out = append(out, 255)
+		out = binary.LittleEndian.AppendUint16(out, uint16(length-3))
+		flag(true)
+		written += length
+	}
+	for ; used > 0 && used < 32; used++ {
+		flags = flags<<1 | 1
+	}
+	if used == 0 {
+		flags = 0xFFFFFFFF
+	}
+	binary.LittleEndian.PutUint32(out[flagsAt:], flags)
+	binary.LittleEndian.PutUint32(out[start+4:], uint32(len(out)-start-8))
+	return out
+}
