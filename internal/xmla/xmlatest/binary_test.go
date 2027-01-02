@@ -287,6 +287,8 @@ func TestAValueIsWrittenInItsTypesBytes(t *testing.T) {
 		{"xsd:unsignedByte", "200", 0, "88 C8"},
 		{"xsd:unsignedShort", "65535", 0, "89 FFFF"},
 		{"xsd:unsignedInt", "4294967295", 0, "8A FFFFFFFF"},
+		{"xsd:unsignedLong", "7", 0, "8B 0700000000000000"},
+		{"xsd:unsignedLong", "18446744073709551615", 0, "8B FFFFFFFFFFFFFFFF"},
 		{"xsd:double", "1.5", 0, "04 000000000000F83F"},
 		{"xsd:double", "-0.", 0, "04 0000000000000080"},
 		{"xsd:float", "1.5", 0, "03 0000C03F"},
@@ -303,8 +305,10 @@ func TestAValueIsWrittenInItsTypesBytes(t *testing.T) {
 		{"xsd:string", "&#x1;", 0, "11 01 0100"},
 		{"", "a", 0, "11 01 6100"},
 
+		// The server sent this pair in one column of one of its own rowsets.
+		{"xsd:unsignedLong", "7", xmlatest.SQLBigInt, "08 0700000000000000"},
+
 		// Pairs no server was seen to send.
-		{"xsd:unsignedLong", "18446744073709551615", xmlatest.XSDUnsignedLong, "8B FFFFFFFFFFFFFFFF"},
 		{"xsd:decimal", "-20.003", xmlatest.SQLDecimal, "0A 07 26 03 00 234E0000"},
 		{"xsd:decimal", "4294967296", xmlatest.SQLDecimal, "0A 0B 26 00 01 0000000001000000"},
 		{"xsd:long", "-128", xmlatest.SQLTinyInt, "07 80"},

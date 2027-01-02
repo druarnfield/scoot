@@ -199,7 +199,7 @@ func (tw *twin) element(t *testing.T, e *Element, path []*Element) *Element {
 // twinTypes is the spec's table of the types a declared type is sent as.
 var twinTypes = map[string]Type{
 	"": SQLNVarChar, "xsd:string": SQLNVarChar, "xsd:long": SQLBigInt, "xsd:int": SQLInt, "xsd:short": SQLSmallInt,
-	"xsd:unsignedByte": XSDByte, "xsd:unsignedShort": XSDUnsignedShort, "xsd:unsignedInt": XSDUnsignedInt,
+	"xsd:unsignedByte": XSDByte, "xsd:unsignedShort": XSDUnsignedShort, "xsd:unsignedInt": XSDUnsignedInt, "xsd:unsignedLong": XSDUnsignedLong,
 	"xsd:double": SQLFloat, "xsd:float": SQLReal, "xsd:decimal": SQLMoney, "xsd:dateTime": SQLDateTime, "xsd:boolean": XSDBoolean,
 }
 
@@ -241,6 +241,12 @@ func twinValue(t *testing.T, typ Type, text string) Value {
 		return Value{typ, uint16(whole())}
 	case XSDUnsignedInt:
 		return Value{typ, uint32(whole())}
+	case XSDUnsignedLong:
+		n, err := strconv.ParseUint(text, 10, 64)
+		if err != nil {
+			t.Fatalf("%s %q: %v", typ, text, err)
+		}
+		return Value{typ, n}
 	case SQLFloat:
 		return Value{typ, real()}
 	case SQLReal:
@@ -328,6 +334,7 @@ func everyType() string {
 		{"xsd:unsignedByte", []string{"0", "255", "1"}},
 		{"xsd:unsignedShort", []string{"0", "65535", "1"}},
 		{"xsd:unsignedInt", []string{"0", "4294967295", "1"}},
+		{"xsd:unsignedLong", []string{"0", "18446744073709551615", "1"}},
 		{"xsd:double", []string{"1.7976931348623157E308", "-0.", "NaN"}},
 		{"xsd:float", []string{"3.40282347E38", "1.00000001E-1", "-INF"}},
 		{"xsd:decimal", []string{"-922337203685477.5808", "922337203685477.5807", "1.5"}},
