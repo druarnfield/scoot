@@ -21,6 +21,10 @@ const (
 	// two counted together, between two flushes: both tables are kept
 	// until a flush or the document's end, whatever is read meanwhile.
 	maxNames = 1 << 16
+	// maxNamesBytes bounds the names defined between two flushes, in the
+	// bytes the document stores them in, all of them together: 16 MiB.
+	// With maxNames it bounds what the two tables hold.
+	maxNamesBytes = 16 << 20
 )
 
 // The tokens of the grammar that are no atomic type.
@@ -123,7 +127,8 @@ const (
 // grammar and the rules of section 2 as it goes. It keeps the two tables of
 // names, how deep it is and where in the grammar, and nothing of what it
 // has handed over: what it needs is in proportion to the names defined,
-// which maxNames bounds in number, and not to the document.
+// which maxNames bounds in number and maxNamesBytes in size, and not to the
+// document.
 //
 // It is what a reader of a reply as it arrives would stand on, in place of
 // the tree (the SSAS reader spec #581, section 5).
@@ -138,10 +143,11 @@ type scanner struct {
 	version int
 	xmlDecl *XMLDecl
 
-	names  []string
-	qnames []QName
-	depth  int
-	place  place
+	names     []string
+	qnames    []QName
+	nameBytes int // the names since the last flush, in the bytes the document stores them in
+	depth     int
+	place     place
 
 	// The open element's attributes, for the rules of 2.1.6 and 2.1.7.
 	element  QName             // the element whose attributes are read
@@ -281,7 +287,9 @@ func (s *scanner) metadata(b byte, at int) (bool, error) {
 	case tokFlush:
 		// 2.2: both tables are emptied. What was read of them is held by
 		// value, so nothing read is lost.
-		s.names, s.qnames = s.names[:0], s.qnames[:0]
+		// The scanner lets go of them: a table emptied in place would keep
+		// every old name reachable.
+		s.names, s.qnames, s.nameBytes = nil, nil, 0
 		return true, nil
 	case tokExtn:
 		return true, s.extension()
@@ -547,11 +555,17 @@ func (s *scanner) nameDef() error {
 	if 2*n > maxNameBytes {
 		return refuse(at, "a name of %d UTF-16 code units: a name is at most 1 MiB, which is %d", n, maxNameBytes/2)
 	}
+	// n is 524,288 at most here. The name that would take the names past
+	// their bound together is refused by its length, before its text.
+	if s.nameBytes+2*int(n) > maxNamesBytes {
+		return refuse(at, "a name of %d UTF-16 code units after %d bytes of names: the names defined between two flushes are at most 16 MiB together, which is %d bytes", n, s.nameBytes, maxNamesBytes)
+	}
 	name, err := s.text(n, what)
 	if err != nil {
 		return err
 	}
 	s.names = append(s.names, name)
+	s.nameBytes += 2 * int(n)
 	return nil
 }
 
