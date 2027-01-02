@@ -279,7 +279,7 @@ func blocksOfReplies(t *testing.T, cfg xmla.Config, statements []blockStatement)
 	xmla.SeeBlocks(t, func(b xmla.Block) {
 		blocks = append(blocks, aBlock{original: b.Original, data: slices.Clone(b.Data), plain: slices.Clone(b.Plain)})
 	})
-	xmla.SeeReplies(t, func(activity xmla.Activity, contentType string) {
+	xmla.SeeReplies(t, func(_ *xmla.Conn, activity xmla.Activity, contentType string) {
 		if activity == xmla.ActivityStatement {
 			types = append(types, contentType)
 		}
@@ -375,7 +375,7 @@ func TestTheRecordedBlocksAreReadAlikeByASecondDecoder(t *testing.T) {
 // checkRecordedBlocks is the test of a folder of recorded blocks.
 func checkRecordedBlocks(t *testing.T, blocksDir string) {
 	t.Helper()
-	files, err := filepath.Glob(filepath.Join(blocksDir, "*"))
+	files, err := filepath.Glob(filepath.Join(blocksDir, "*.block"))
 	if err != nil {
 		t.Fatal(err)
 	}

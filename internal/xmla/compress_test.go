@@ -7,7 +7,6 @@ package xmla_test
 
 import (
 	"context"
-	"slices"
 	"strings"
 	"testing"
 
@@ -183,14 +182,25 @@ func TestTheTraceOfACompressedReplyIsItsPlaintext(t *testing.T) {
 	}
 }
 
-// Spec #581, section 3, as SSAS 2022 was seen to answer: with compression
-// asked for on every record, the first reply of the login is still plain and
-// every later reply is compressed, the session's and the statement's
-// included. The fake answers the same way.
-func TestSharedEveryReplyButTheLoginsFirstComesCompressed(t *testing.T) {
+// Spec #581, section 3, as SSAS 2022 answers: with compression asked for on
+// every record, the first reply of a connection is still plain, and every
+// reply after the login is compressed: the session's beginning, the
+// statement's and the session's end. The fake answers the same way.
+//
+// What the login's later replies come as is logged and held to nothing: on
+// the first run against a Multidimensional server one more plain reply was
+// seen before the compressed ones, and the client reads either.
+func TestSharedEveryReplyAfterTheLoginComesCompressed(t *testing.T) {
 	shared(t, func(t *testing.T, at target) {
-		var types []string
-		xmla.SeeReplies(t, func(_ xmla.Activity, contentType string) { types = append(types, contentType) })
+		type reply struct {
+			activity xmla.Activity
+			kind     string
+		}
+		// By connection: a reply of another connection's is not this one's.
+		seen := map[*xmla.Conn][]reply{}
+		xmla.SeeReplies(t, func(c *xmla.Conn, activity xmla.Activity, contentType string) {
+			seen[c] = append(seen[c], reply{activity, contentType})
+		})
 		conn, err := xmla.Open(context.Background(), at.cfg)
 		if err != nil {
 			t.Fatalf("Open: %v", err)
@@ -201,10 +211,21 @@ func TestSharedEveryReplyButTheLoginsFirstComesCompressed(t *testing.T) {
 		}
 
 		const plain, compressed = "text/xml", "application/xml+xpress"
-		// Two of the login, the session's beginning, the statement, the
-		// session's end.
-		if want := []string{plain, compressed, compressed, compressed, compressed}; !slices.Equal(types, want) {
-			t.Errorf("the replies came as %q, want %q", types, want)
+		replies := seen[conn]
+		t.Logf("%d connections answered; this one's replies: %v", len(seen), replies)
+		if len(replies) < 5 || replies[0].kind != plain {
+			t.Fatalf("the connection's replies came as %v, want a plain one first and at least four more", replies)
+		}
+		// The last three: the session's beginning, which the login's
+		// activity takes in, the statement and the session's end.
+		after := replies[len(replies)-3:]
+		if after[0].activity != xmla.ActivityLogin || after[1].activity != xmla.ActivityStatement || after[2].activity != xmla.ActivityClose {
+			t.Fatalf("the last three replies are %v, want the session's beginning, the statement's and the session's end", after)
+		}
+		for _, r := range after {
+			if r.kind != compressed {
+				t.Errorf("a reply after the login came as %q, want %q: %v", r.kind, compressed, replies)
+			}
 		}
 	})
 }

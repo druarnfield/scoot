@@ -274,7 +274,7 @@ func (c *Conn) receive() (io.Reader, error) {
 		return nil, err
 	}
 	if replySeen != nil {
-		replySeen(c.activity, m.Type)
+		replySeen(c, c.activity, m.Type)
 	}
 	// The trace is of plaintext: a compressed message is traced by its
 	// decode stage, a block at a time, and not below it.
@@ -304,6 +304,6 @@ func (c *Conn) receive() (io.Reader, error) {
 // replySeen and blockSeen, when set, are given the TYPE of every message
 // received and every compression block read. Only tests set them.
 var (
-	replySeen func(activity Activity, contentType string)
+	replySeen func(c *Conn, activity Activity, contentType string)
 	blockSeen func(readBlock)
 )

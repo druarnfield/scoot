@@ -38,8 +38,8 @@ func SetDatabase(c *Conn, database string) { c.database = database }
 func Decompress(message []byte) ([]byte, error) { return decompress(message) }
 
 // SeeReplies calls seen with the TYPE of every message received, on any
-// connection, until the test ends.
-func SeeReplies(t *testing.T, seen func(activity Activity, contentType string)) {
+// connection, and the connection it came on, until the test ends.
+func SeeReplies(t *testing.T, seen func(c *Conn, activity Activity, contentType string)) {
 	replySeen = seen
 	t.Cleanup(func() { replySeen = nil })
 }
