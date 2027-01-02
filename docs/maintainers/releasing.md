@@ -14,7 +14,7 @@ For release maintainers. The decisions behind this are in the step 1 spec, secti
 | go-ora | `third_party/go-ora/`: go-ora v3 at master commit `827975e` (`v3.0.2-0.20261219212846-827975e1f242` at the Go proxy) with scoot's eight changes, named in `go.mod` by a `replace`. `third_party/go-ora.manifest` names the version and its `h1:` hash. It moves by hand: [The changed drivers](#the-changed-drivers) |
 | go-mssqldb | `third_party/go-mssqldb/`: go-mssqldb v1.12.0 with scoot's five changes, named in `go.mod` by a `replace`. `third_party/go-mssqldb.manifest` names the version and its `h1:` hash. It moves by hand: [The changed drivers](#the-changed-drivers) |
 
-A test (`internal/pins_test.go`) fails if anything a build reads names the DuckDB version a second time.
+A test (`internal/pins_test.go`) fails if anything a build reads names the DuckDB version a second time. It skips the folder `harness/`, whose module imports nothing of scoot's and so cannot pin DuckDB: a number there can hold the version's digits by chance.
 
 ## Licence texts
 
