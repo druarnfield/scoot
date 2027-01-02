@@ -8,7 +8,7 @@ Steps:
 2. Call the Skill tool with `mattpocock-skills:tdd` and build the ticket test-first until every acceptance criterion is met.
 3. Commit on {{BRANCH}}. No attribution of any kind in commit messages.
 4. Run `make check`, the tests that need no database for the packages you touched and for `./internal`, and `make test-one` for the database tests of what you touched.
-5. Write your report to `{{REPORT_FILE}}` in the format of `docs/agents/parallel-runs.md`, with first line `DONE #{{TICKET}}` or `BLOCKED #{{TICKET}}`. Write it last: the orchestrator starts the full run when it appears, and sends you what fails.
+5. Write your report to `{{REPORT_FILE}}` in the format of `docs/agents/parallel-runs.md`, with first line `DONE #{{TICKET}}` or `BLOCKED #{{TICKET}}`, then `Owner decisions`, `What an author or operator meets`, `Rule amendments`, `Not run`, `What the pages now say` (each new or changed sentence on a user page, with the test or run that holds it, or `held by nothing`), `What was built`, `How it was verified` and `Calls made`. Write it last: the orchestrator starts the full run when it appears, and sends you what fails.
 
 Flake ledger: `{{LEDGER_FILE}}`.
 
