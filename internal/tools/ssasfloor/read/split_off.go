@@ -5,13 +5,13 @@ package main
 import "errors"
 
 // The builds the floor's ratio is of measure nothing beside the read: every
-// step is empty, and the compiler leaves nothing of a call to one.
+// call here is empty, and the compiler leaves nothing of a call to one.
 
 const (
-	stepConnect = iota + 1
-	stepOpen
-	stepExtract
-	stepDone
+	spanConnect = iota + 1
+	spanOpen
+	spanExtract
+	spanDone
 )
 
 type measuring struct{}
@@ -23,7 +23,7 @@ func measure(r request) (measuring, error) {
 	return measuring{}, nil
 }
 
-func (measuring) step(int) {}
+func (measuring) begins(int) {}
 
 func (measuring) end() {}
 

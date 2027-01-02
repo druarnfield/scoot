@@ -24,13 +24,13 @@ type Recorded struct {
 // sealTokenBytes is the token of a frame the fake seals: NTLM's signature.
 const sealTokenBytes = 16
 
-// Replay makes the fake answer the statement with a recorded reply: the
+// PlayBack makes the fake answer the statement with a recorded reply: the
 // same frames, each sealed anew under this connection's keys, which are
 // each login's own, in DIME records of the same sizes. Nothing is
 // compressed and nothing is held back: a frame is sealed and sent as soon
 // as the client has taken what came before. A recording whose records and
 // frames do not come to the same bytes is refused.
-func (s *Server) Replay(statement string, r *Recorded) error {
+func (s *Server) PlayBack(statement string, r *Recorded) error {
 	frames, records := 0, 0
 	for _, f := range r.Frames {
 		if len(f) > 0xFFFF {
@@ -44,12 +44,12 @@ func (s *Server) Replay(statement string, r *Recorded) error {
 	if frames != records || len(r.Records) == 0 {
 		return fmt.Errorf("xmlatest: the recording's %d frames are %d bytes sealed, and its %d records hold %d", len(r.Frames), frames, len(r.Records), records)
 	}
-	s.setReply(statement, reply{replay: r})
+	s.setReply(statement, reply{recorded: r})
 	return nil
 }
 
-// replay sends a recorded reply.
-func (p *peer) replay(r *Recorded) error {
+// playBack sends a recorded reply.
+func (p *peer) playBack(r *Recorded) error {
 	if p.sec == nil {
 		return fmt.Errorf("xmlatest: a recorded reply is sealed, and this connection is not")
 	}

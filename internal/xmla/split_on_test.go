@@ -241,7 +241,7 @@ func TestARecordedReplyIsPlayedBackAsItWasHeard(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(second.Close)
-	if err := second.Replay("SELECT it", kept); err != nil {
+	if err := second.PlayBack("SELECT it", kept); err != nil {
 		t.Fatal(err)
 	}
 	again := read(second)
@@ -259,7 +259,7 @@ func TestARecordedReplyIsPlayedBackAsItWasHeard(t *testing.T) {
 
 	short := was.Recorded
 	short.Records = short.Records[:len(short.Records)-1]
-	if err := second.Replay("SELECT it", &short); err == nil {
+	if err := second.PlayBack("SELECT it", &short); err == nil {
 		t.Error("a recording whose records hold less than its frames was taken")
 	}
 }

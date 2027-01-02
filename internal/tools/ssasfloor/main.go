@@ -101,6 +101,7 @@ func (s server) address(ctx context.Context) (string, error) {
 
 // process reads through the program of an arm, in a process of its own.
 func process(ctx context.Context, programs string, direct server) reader {
+	kept := &recordings{folder: programs}
 	return func(l line, a arm, digest bool) (r reading, err error) {
 		defer func() {
 			if err != nil && ctx.Err() != nil {
@@ -131,7 +132,18 @@ func process(ctx context.Context, programs string, direct server) reader {
 			// relay does not listen, costs a second or more to find closed.
 			at = server{host: "127.0.0.1", port: through.port()}
 		}
+		if a.played {
+			if at, err = kept.play(l, text); err != nil {
+				return r, err
+			}
+		}
 		cmd := command(ctx, programs, at, l, a, digest)
+		if a.splits && !a.played && digest {
+			cmd.Args = append(cmd.Args, "-record", kept.file(l))
+		}
+		if a.played {
+			cmd.Env = append(os.Environ(), senderAccount()...)
+		}
 		// A program it started in its turn may hold its output open.
 		cmd.WaitDelay = 10 * time.Second
 		var said bytes.Buffer

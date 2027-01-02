@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
-# floor-build.sh OUTPUT
+# floor-build.sh OUTPUT [split]
 #
 # Builds the two sides of the SSAS read floor (docs/maintainers/benchmarks.md)
 # for the machine it runs on, into the folder OUTPUT: read-0.3.2, the release
 # the floor is measured against, and read-this-build, this checkout. Both are
 # the one program internal/tools/ssasfloor/read, laid over a copy of the
-# release's tag for the first. A third, read-split, is this checkout with the
-# build tag scoot_readsplit: it says where a read's time goes and records a
-# reply, and no ratio is of it. It needs a C compiler, as scoot does.
+# release's tag for the first. With split a third is built, read-split: this
+# checkout with the build tag scoot_readsplit, which says where a read's time
+# goes and records a reply, and which no ratio is of. It needs a C compiler,
+# as scoot does.
 set -euo pipefail
-[ $# -eq 1 ] || { sed -n '2,10p' "$0"; exit 2; }
+{ [ $# -eq 1 ] || { [ $# -eq 2 ] && [ "$2" = split ]; }; } || { sed -n '2,11p' "$0"; exit 2; }
 release=v0.3.2
 program=internal/tools/ssasfloor/read
 
@@ -35,4 +36,6 @@ build() {
 }
 build "$copy" "read-${release#v}" "$(git rev-parse --short=12 "$release^{commit}")"
 build "$root" read-this-build "$(git describe --always --abbrev=12 --exclude='*' --dirty)"
-build "$root" read-split "$(git describe --always --abbrev=12 --exclude='*' --dirty)" scoot_readsplit
+if [ $# -eq 2 ]; then
+  build "$root" read-split "$(git describe --always --abbrev=12 --exclude='*' --dirty)" scoot_readsplit
+fi

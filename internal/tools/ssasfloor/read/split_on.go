@@ -31,10 +31,10 @@ import (
 )
 
 const (
-	stepConnect = iota + 1
-	stepOpen
-	stepExtract
-	stepDone
+	spanConnect = iota + 1
+	spanOpen
+	spanExtract
+	spanDone
 )
 
 // partNames are the parts of the reading goroutine, by their number.
@@ -59,8 +59,8 @@ var duckNames = map[uint32]string{
 const every = time.Millisecond
 
 type measuring struct {
-	at      atomic.Int32 // the step
-	began   [stepDone + 1]time.Time
+	at      atomic.Int32 // the span
+	began   [spanDone + 1]time.Time
 	stop    chan struct{}
 	stopped chan struct{}
 
@@ -71,7 +71,7 @@ type measuring struct {
 	heard *heard
 }
 
-// measure starts the goroutine that looks. It counts from the first step.
+// measure starts the goroutine that looks. It counts from the first span.
 func measure(r request) (*measuring, error) {
 	m := &measuring{stop: make(chan struct{}), stopped: make(chan struct{})}
 	if r.digest || r.record != "" {
@@ -99,21 +99,21 @@ func (m *measuring) look() {
 			return
 		case <-tick.C:
 		}
-		step := m.at.Load()
-		if step < stepConnect || step >= stepDone {
+		span := m.at.Load()
+		if span < spanConnect || span >= spanDone {
 			continue
 		}
 		m.samples++
 		m.parts[xmla.At.Load()%uint32(len(m.parts))]++
-		if step == stepExtract {
+		if span == spanExtract {
 			m.duck[tablefunc.At.Load()%uint32(len(m.duck))]++
 		}
 	}
 }
 
-func (m *measuring) step(step int) {
-	m.began[step] = time.Now()
-	m.at.Store(int32(step))
+func (m *measuring) begins(span int) {
+	m.began[span] = time.Now()
+	m.at.Store(int32(span))
 }
 
 // end stops the looking. It may be called twice.
@@ -143,10 +143,10 @@ func (m *measuring) result(res *result) error {
 	if kept != nil {
 		return kept
 	}
-	s := &split{Samples: m.samples, Parts: map[string]int64{}, DuckDB: map[string]int64{}, Steps: map[string]float64{
-		"connect": m.began[stepOpen].Sub(m.began[stepConnect]).Seconds(),
-		"open":    m.began[stepExtract].Sub(m.began[stepOpen]).Seconds(),
-		"extract": m.began[stepDone].Sub(m.began[stepExtract]).Seconds(),
+	s := &split{Samples: m.samples, Parts: map[string]int64{}, DuckDB: map[string]int64{}, Spans: map[string]float64{
+		"connect": m.began[spanOpen].Sub(m.began[spanConnect]).Seconds(),
+		"open":    m.began[spanExtract].Sub(m.began[spanOpen]).Seconds(),
+		"extract": m.began[spanDone].Sub(m.began[spanExtract]).Seconds(),
 	}}
 	for part, name := range partNames {
 		s.Parts[name] = m.parts[part]

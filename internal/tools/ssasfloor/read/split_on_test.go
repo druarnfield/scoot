@@ -65,8 +65,8 @@ func TestTheBuildThatMeasuresSaysWhereTheTimeWent(t *testing.T) {
 	if duck == 0 || duck > s.Samples || len(s.DuckDB) != 3 {
 		t.Errorf("DuckDB's side is %v of %d samples", s.DuckDB, s.Samples)
 	}
-	if took := s.Steps["connect"] + s.Steps["open"] + s.Steps["extract"]; took <= 0 || took > got.Seconds+0.001 || s.Steps["open"] < 0.5 {
-		t.Errorf("the steps are %v of %.3f s", s.Steps, got.Seconds)
+	if took := s.Spans["connect"] + s.Spans["open"] + s.Spans["extract"]; took <= 0 || took > got.Seconds+0.001 || s.Spans["open"] < 0.5 {
+		t.Errorf("the spans are %v of %.3f s", s.Spans, got.Seconds)
 	}
 	if got.Below != nil {
 		t.Errorf("a read that was asked for no digest heard its reply: %+v", got.Below)
@@ -101,7 +101,7 @@ func TestTheBuildThatMeasuresRecordsAReplyThatPlaysBackTheSame(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(again.Close)
-	if err := again.Replay(sales, recorded); err != nil {
+	if err := again.PlayBack(sales, recorded); err != nil {
 		t.Fatal(err)
 	}
 	got := readFrom(t, again.Host(), again.Port(), true, "")

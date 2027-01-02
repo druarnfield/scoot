@@ -83,8 +83,8 @@ type split struct {
 	// extract alone: waiting for a batch, copying one into its chunk, or at
 	// DuckDB's own work.
 	DuckDB map[string]int64 `json:"duckdb"`
-	// Steps are the seconds of connect, open and extract.
-	Steps map[string]float64 `json:"steps"`
+	// Spans are the seconds of connect, open and extract.
+	Spans map[string]float64 `json:"spans"`
 }
 
 // below is the statement's reply as it arrived below its decode stage, on a
@@ -164,22 +164,22 @@ func read(ctx context.Context, r request) (result, error) {
 	progress := extract.Progress{Retried: func(again extract.Retry) { retried.Store(&again) }}
 
 	started := time.Now()
-	measured.step(stepConnect)
+	measured.begins(spanConnect)
 	conn, err := extract.Connect(ctx, db, src, lookup, extract.ConnectOptions{Retry: true, Progress: progress})
 	if err != nil {
 		return res, err
 	}
 	defer conn.Close()
-	measured.step(stepOpen)
+	measured.begins(spanOpen)
 	query, err := conn.Open(ctx, extract.Query{Statement: r.statement, Language: r.language}, extract.Options{Progress: progress})
 	if err != nil {
 		return res, err
 	}
 	res.Columns = len(query.Columns())
-	measured.step(stepExtract)
+	measured.begins(spanExtract)
 	res.Rows, err = query.Extract(ctx, "extract")
 	res.Seconds = time.Since(started).Seconds()
-	measured.step(stepDone)
+	measured.begins(spanDone)
 	if err != nil {
 		return res, err
 	}

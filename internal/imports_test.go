@@ -240,12 +240,16 @@ var allowed = map[string][]string{
 	"internal/tools/pack": {},
 
 	// The program that measures the SSAS read floor (the SSAS reader spec
-	// #581, section 11) imports the standard library only. read is one read
-	// of it, in a process of its own: a pipeline's extract stage over an SSAS
-	// source. It is built a second time over a checkout of the release the
-	// floor is measured against.
-	"internal/tools/ssasfloor":      {},
-	"internal/tools/ssasfloor/read": in("project", "duck", "extract"),
+	// #581, section 11) imports the fake server, which plays a recorded
+	// reply back for the headroom (#618), and otherwise the standard library
+	// only. read is one read of it, in a process of its own: a pipeline's
+	// extract stage over an SSAS source. It is built a second time over a
+	// checkout of the release the floor is measured against. Its build that
+	// measures, made with the tag scoot_readsplit, reads the marks that the
+	// client, the SSAS reader and the table function set under that tag, and
+	// writes its recording in the fake server's form.
+	"internal/tools/ssasfloor":      in("xmla/xmlatest"),
+	"internal/tools/ssasfloor/read": in("project", "duck", "extract", "ssas", "tablefunc", "xmla", "xmla/xmlatest"),
 
 	// "sqltext and numtext import the standard library only."
 	"internal/sqltext": {},

@@ -292,8 +292,8 @@ type reply struct {
 	badBlock int
 	// stream, when set, writes the document in place of document.
 	stream func(w io.Writer) error
-	// replay, when set, is sent in place of document (replay.go).
-	replay *Recorded
+	// recorded, when set, is played back in place of document (recorded.go).
+	recorded *Recorded
 }
 
 func (s *Server) setReply(statement string, r reply) {
@@ -568,8 +568,8 @@ func (p *peer) answer(body []byte) bool {
 			r = reply{document: envelope("", cellset)}
 		}
 		time.Sleep(r.delay)
-		if r.replay != nil {
-			return p.replay(r.replay) == nil
+		if r.recorded != nil {
+			return p.playBack(r.recorded) == nil
 		}
 		if r.stream != nil {
 			return p.stream(r.stream, o.ContentType) == nil
