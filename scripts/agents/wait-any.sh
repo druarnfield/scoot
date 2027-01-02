@@ -8,8 +8,10 @@
 #   - its request mid-task, `<name>-ready.md`, written or rewritten after this
 #     script started.
 #
-# A report or a request that was there at the start is passed over: name only
-# the implementers you are still waiting on. NAME is a ticket number or the
+# A report that is there at the start is returned at once: name only the
+# implementers you are still waiting on. A request that is there at the start
+# is passed over, since its file stays after you have answered it, and the
+# script says so on standard error. NAME is a ticket number or the
 # name work without a ticket was launched under.
 #
 # Environment: AGENT_STATE (required), SCOOT_REPO, WAIT_SECONDS (default
@@ -18,21 +20,21 @@ set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=lib.sh
 . "$here/lib.sh"
-[ $# -ge 1 ] || { sed -n '2,16p' "$0"; exit 2; }
+[ $# -ge 1 ] || { sed -n '2,18p' "$0"; exit 2; }
 start=$(date +%s)
 end=$((SECONDS + ${WAIT_SECONDS:-14400}))
-declare -A had
 for n in "$@"; do
-  n=${n#t}
-  f=$(report_file "$n")
-  if [ -f "$f" ]; then had[$n]=1; fi
+  r=$(report_file "${n#t}"); r=${r%.md}-ready.md
+  if [ -f "$r" ] && [ "$(stat -c %Y "$r")" -lt "$start" ]; then
+    echo "passed over, there before this wait: $r" >&2
+  fi
 done
 while :; do
   for n in "$@"; do
     n=${n#t}
     f=$(report_file "$n")
     r=${f%.md}-ready.md
-    if [ -z "${had[$n]:-}" ] && [ -f "$f" ] && grep -Eq "^(DONE|BLOCKED) #$n\$" < <(head -1 "$f"); then
+    if [ -f "$f" ] && grep -Eq "^(DONE|BLOCKED) #$n\$" < <(head -1 "$f"); then
       echo "REPORT $f"
       cat "$f"
       exit 0
